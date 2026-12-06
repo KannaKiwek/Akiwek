@@ -402,34 +402,53 @@
                                                         <ItemsControl.ItemTemplate>
                                                             <DataTemplate x:DataType="local:EventChapterProgress">
                                                                 <StackPanel Margin="0,4" Spacing="3">
-                                                                    <Grid ColumnDefinitions="*,Auto">
-                                                                        <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center" Margin="0,0,8,0">
-                                                                            <TextBlock Text="{Binding ChapterName}"
-                                                                                       FontSize="12"
-                                                                                       FontWeight="SemiBold"
-                                                                                       Foreground="{DynamicResource SkuaTextBrush}"
-                                                                                       VerticalAlignment="Center" />
-                                                                            <Border IsVisible="{Binding ShowNewTag}"
-                                                                                    Background="#EA580C"
-                                                                                    CornerRadius="3"
-                                                                                    Padding="5,1"
-                                                                                    VerticalAlignment="Center">
-                                                                                <TextBlock Text="NEW / UPDATE"
-                                                                                           FontSize="9"
-                                                                                           FontWeight="Bold"
-                                                                                           Foreground="White" />
-                                                                            </Border>
+                                                                    <Grid ColumnDefinitions="*,Auto,Auto">
+                                                                        <StackPanel Grid.Column="0" Spacing="1" VerticalAlignment="Center" Margin="0,0,8,0">
+                                                                            <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                                                                <TextBlock Text="{Binding ChapterName}"
+                                                                                           FontSize="12"
+                                                                                           FontWeight="SemiBold"
+                                                                                           Foreground="{DynamicResource SkuaTextBrush}"
+                                                                                           VerticalAlignment="Center" />
+                                                                                <Border IsVisible="{Binding ShowNewTag}"
+                                                                                        Background="#EA580C"
+                                                                                        CornerRadius="3"
+                                                                                        Padding="5,1"
+                                                                                        VerticalAlignment="Center">
+                                                                                    <TextBlock Text="NEW / UPDATE"
+                                                                                               FontSize="9"
+                                                                                               FontWeight="Bold"
+                                                                                               Foreground="White" />
+                                                                                </Border>
+                                                                            </StackPanel>
+                                                                            <TextBlock IsVisible="{Binding HasScript}"
+                                                                                       Text="{Binding ScriptLabel}"
+                                                                                       FontSize="10"
+                                                                                       Foreground="{DynamicResource SkuaMutedTextBrush}"
+                                                                                       TextTrimming="CharacterEllipsis" />
                                                                         </StackPanel>
                                                                         <Border Grid.Column="1"
                                                                                 Background="{Binding StatusBrush}"
                                                                                 CornerRadius="4"
                                                                                 Padding="6,2"
+                                                                                Margin="0,0,6,0"
                                                                                 VerticalAlignment="Center">
                                                                             <TextBlock Text="{Binding StatusLabel}"
                                                                                        FontSize="10"
                                                                                        FontWeight="SemiBold"
                                                                                        Foreground="White" />
                                                                         </Border>
+                                                                        <Button Grid.Column="2"
+                                                                                Classes="skua-button"
+                                                                                Content="Start"
+                                                                                Height="24"
+                                                                                Padding="10,0"
+                                                                                FontSize="11"
+                                                                                FontWeight="SemiBold"
+                                                                                VerticalAlignment="Center"
+                                                                                IsVisible="{Binding HasScript}"
+                                                                                Click="StartScriptItem_Click"
+                                                                                Tag="{Binding ScriptFullPath}" />
                                                                     </Grid>
                                                                     <TextBlock IsVisible="{Binding HasMissingSummary}"
                                                                                Text="{Binding MissingSummaryText}"

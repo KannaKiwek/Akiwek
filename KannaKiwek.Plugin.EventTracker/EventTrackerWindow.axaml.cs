@@ -178,7 +178,8 @@ public partial class EventTrackerWindow : Window
                     bool activeNext = !activeNow && AqwEventCatalog.IsActiveInMonth(def, nextYear, nextMonth);
 
                     (List<EventScriptItem> scripts, DateTime latestWrite, string latestFile) = DiscoverScripts(def);
-                    List<TrackedChapterDefinition> chapters = EventProgressService.DiscoverChapters(def, loadedLookup);
+                    string primaryFullPath = ResolvePrimaryScriptPath(def, scripts);
+                    List<TrackedChapterDefinition> chapters = EventProgressService.DiscoverChapters(def, loadedLookup, primaryFullPath);
                     EventProgressSnapshot snapshot = EventProgressService.EvaluateProgress(_bot, chapters, slotCache);
 
                     string folderFullPath = Path.GetFullPath(Path.Combine(rootDir, def.ScriptFolder));
@@ -223,6 +224,18 @@ public partial class EventTrackerWindow : Window
             RefreshBtn.IsEnabled = true;
             _isRefreshing = false;
         }
+    }
+
+    private static string ResolvePrimaryScriptPath(AqwEventDefinition def, List<EventScriptItem> scripts)
+    {
+        EventScriptItem? primary = null;
+        if (!string.IsNullOrWhiteSpace(def.PrimaryScript))
+        {
+            primary = scripts.FirstOrDefault(s =>
+                string.Equals(s.RelativePath, def.PrimaryScript, StringComparison.OrdinalIgnoreCase));
+        }
+        primary ??= scripts.FirstOrDefault(s => s.IsFeatured) ?? scripts.FirstOrDefault();
+        return primary?.FullPath ?? string.Empty;
     }
 
     private static string DetectAllSeasonalScript(string scriptsRoot)

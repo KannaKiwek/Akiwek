@@ -14,7 +14,13 @@ namespace Skua.Plugin.EventTracker;
 
 public sealed record TrackedQuestStep(int QuestId, string QuestName, int Slot, int Value);
 
-public sealed record TrackedChapterDefinition(int Slot, string ChapterName, int MaxQuestId, List<TrackedQuestStep> Steps);
+public sealed record TrackedChapterDefinition(
+    int Slot,
+    string ChapterName,
+    int MaxQuestId,
+    List<TrackedQuestStep> Steps,
+    string ScriptFullPath,
+    string ScriptFileName);
 
 public sealed record EventChapterProgress(
     int Slot,
@@ -23,7 +29,9 @@ public sealed record EventChapterProgress(
     int CompletedCount,
     int TotalCount,
     bool IsNewestChapter,
-    List<TrackedQuestStep> MissingSteps)
+    List<TrackedQuestStep> MissingSteps,
+    string ScriptFullPath,
+    string ScriptFileName)
 {
     private static readonly IBrush _completeBrush = new SolidColorBrush(Color.Parse("#15803D"));
     private static readonly IBrush _newestIncompleteBrush = new SolidColorBrush(Color.Parse("#EA580C"));
@@ -32,6 +40,8 @@ public sealed record EventChapterProgress(
     public int RemainingCount => Math.Max(0, TotalCount - CompletedCount);
     public bool IsComplete => TotalCount > 0 && RemainingCount == 0;
     public bool ShowNewTag => IsNewestChapter && !IsComplete;
+    public bool HasScript => !string.IsNullOrEmpty(ScriptFullPath);
+    public string ScriptLabel => string.IsNullOrEmpty(ScriptFileName) ? string.Empty : $"Script: {ScriptFileName}";
 
     public string StatusLabel => IsComplete
         ? $"SELESAI ({CompletedCount}/{TotalCount})"
@@ -75,6 +85,12 @@ public sealed record EventProgressSnapshot(
 
 internal sealed record QuestLookupEntry(string Name, int Slot, int Value);
 
+internal sealed record ExtractedQuestOrigin(
+    string Hint,
+    string RawMethodName,
+    string SourceFilePath,
+    bool IsCoreFile);
+
 internal static partial class EventProgressService
 {
     private static readonly object _lookupLock = new();
@@ -83,6 +99,11 @@ internal static partial class EventProgressService
     private static readonly HashSet<string> _genericMethodNames = new(StringComparer.OrdinalIgnoreCase)
     {
         "ScriptMain", "Main", "DoAll", "DoAllStories", "StoryLine", "CompleteAll", "Run", "Execute"
+    };
+
+    private static readonly HashSet<string> _ignoredWrapperCalls = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "SetOptions", "Logger", "Sleep", "Join", "EnsureAccept", "EnsureComplete", "PreLoad", "Dispose", "ToString"
     };
 
     [GeneratedRegex(@"Story\.(?:KillQuest|MapItemQuest|BuyQuest|ChainQuest|QuestProgression)\s*\(\s*(\d+)", RegexOptions.Compiled)]
@@ -99,6 +120,9 @@ internal static partial class EventProgressService
 
     [GeneratedRegex(@"(?:public|private|internal)\s+(?:static\s+)?void\s+([A-Za-z0-9_]+)\s*\(", RegexOptions.Compiled)]
     private static partial Regex MethodDeclRegex();
+
+    [GeneratedRegex(@"\.([A-Za-z0-9_]+)\s*\(", RegexOptions.Compiled)]
+    private static partial Regex MemberCallRegex();
 
     public static IReadOnlyDictionary<int, QuestLookupEntry> LoadQuestLookup(IScriptInterface? bot)
     {
@@ -181,7 +205,8 @@ internal static partial class EventProgressService
 
     public static List<TrackedChapterDefinition> DiscoverChapters(
         AqwEventDefinition def,
-        IReadOnlyDictionary<int, QuestLookupEntry> questLookup)
+        IReadOnlyDictionary<int, QuestLookupEntry> questLookup,
+        string primaryScriptFullPath = "")
     {
         string rootDir = Path.GetFullPath(ClientFileSources.SkuaScriptsDIR);
         string folderPath = Path.GetFullPath(Path.Combine(rootDir, def.ScriptFolder));
@@ -189,21 +214,49 @@ internal static partial class EventProgressService
             return [];
 
         string[] files = Directory.GetFiles(folderPath, "*.cs", SearchOption.AllDirectories);
-        Dictionary<int, string> extractedIds = new();
-        Dictionary<int, string> fallbackIds = new();
+        Dictionary<string, string> methodToWrapperScript = new(StringComparer.OrdinalIgnoreCase);
+        Dictionary<string, string> normalizedFileToScript = new(StringComparer.OrdinalIgnoreCase);
+        Dictionary<int, ExtractedQuestOrigin> extractedIds = new();
+        Dictionary<int, ExtractedQuestOrigin> fallbackIds = new();
 
+        List<(string FullPath, string Content)> loadedFiles = new(files.Length);
         foreach (string fullPath in files)
         {
-            string content;
             try
             {
-                content = File.ReadAllText(fullPath);
+                loadedFiles.Add((fullPath, File.ReadAllText(fullPath)));
             }
             catch
             {
-                continue;
+                // Skip unreadable script file.
             }
+        }
 
+        // Index runnable single-chapter wrapper scripts first (shortest first so dedicated chapter wrappers win).
+        foreach ((string fullPath, string content) in loadedFiles
+                     .OrderBy(x => x.FullPath.Contains("Merge", StringComparison.OrdinalIgnoreCase))
+                     .ThenBy(x => x.Content.Length))
+        {
+            string fileName = Path.GetFileName(fullPath);
+            if (IsAggregateOrCoreFile(fileName))
+                continue;
+
+            RegisterNormalizedFileKeys(normalizedFileToScript, fullPath);
+
+            foreach (Match m in MemberCallRegex().Matches(content))
+            {
+                string called = m.Groups[1].Value;
+                if (_genericMethodNames.Contains(called) || _ignoredWrapperCalls.Contains(called))
+                    continue;
+
+                methodToWrapperScript.TryAdd(called, fullPath);
+            }
+        }
+
+        foreach ((string fullPath, string content) in loadedFiles)
+        {
+            string fileName = Path.GetFileName(fullPath);
+            bool isCoreFile = fileName.StartsWith("Core", StringComparison.OrdinalIgnoreCase);
             string cleanFileName = CleanScriptFileName(fullPath);
             int[] lineStarts = BuildLineStartOffsets(content);
             List<(int LineIndex, string MethodName)> methods = ExtractMethodPositions(content, lineStarts);
@@ -212,18 +265,18 @@ internal static partial class EventProgressService
             {
                 if (int.TryParse(m.Groups[1].Value, out int qid) && questLookup.ContainsKey(qid))
                 {
-                    string hint = ResolveChapterHint(m.Index, lineStarts, methods, cleanFileName);
-                    RegisterQuestHint(extractedIds, qid, hint);
+                    (string hint, string rawMethod) = ResolveChapterOrigin(m.Index, lineStarts, methods, cleanFileName);
+                    RegisterQuestOrigin(extractedIds, qid, new ExtractedQuestOrigin(hint, rawMethod, fullPath, isCoreFile));
                 }
             }
 
             foreach (Match m in LegacyQuestManagerRegex().Matches(content))
             {
-                string hint = ResolveChapterHint(m.Index, lineStarts, methods, cleanFileName);
+                (string hint, string rawMethod) = ResolveChapterOrigin(m.Index, lineStarts, methods, cleanFileName);
                 foreach (Match num in NumberRegex().Matches(m.Groups[1].Value))
                 {
                     if (int.TryParse(num.Value, out int qid) && questLookup.ContainsKey(qid))
-                        RegisterQuestHint(extractedIds, qid, hint);
+                        RegisterQuestOrigin(extractedIds, qid, new ExtractedQuestOrigin(hint, rawMethod, fullPath, isCoreFile));
                 }
             }
 
@@ -233,35 +286,35 @@ internal static partial class EventProgressService
                 {
                     if (int.TryParse(m.Groups[1].Value, out int qid) && questLookup.ContainsKey(qid))
                     {
-                        string hint = ResolveChapterHint(m.Index, lineStarts, methods, cleanFileName);
-                        RegisterQuestHint(fallbackIds, qid, hint);
+                        (string hint, string rawMethod) = ResolveChapterOrigin(m.Index, lineStarts, methods, cleanFileName);
+                        RegisterQuestOrigin(fallbackIds, qid, new ExtractedQuestOrigin(hint, rawMethod, fullPath, isCoreFile));
                     }
                 }
             }
         }
 
-        Dictionary<int, string> source = extractedIds.Count > 0 ? extractedIds : fallbackIds;
+        Dictionary<int, ExtractedQuestOrigin> source = extractedIds.Count > 0 ? extractedIds : fallbackIds;
         if (source.Count == 0)
             return [];
 
-        Dictionary<int, List<(TrackedQuestStep Step, string Hint)>> bySlot = new();
-        foreach ((int qid, string hint) in source)
+        Dictionary<int, List<(TrackedQuestStep Step, ExtractedQuestOrigin Origin)>> bySlot = new();
+        foreach ((int qid, ExtractedQuestOrigin origin) in source)
         {
             if (!questLookup.TryGetValue(qid, out QuestLookupEntry? entry))
                 continue;
 
-            if (!bySlot.TryGetValue(entry.Slot, out List<(TrackedQuestStep, string)>? list))
+            if (!bySlot.TryGetValue(entry.Slot, out List<(TrackedQuestStep, ExtractedQuestOrigin)>? list))
             {
                 list = [];
                 bySlot[entry.Slot] = list;
             }
-            list.Add((new TrackedQuestStep(qid, entry.Name, entry.Slot, entry.Value), hint));
+            list.Add((new TrackedQuestStep(qid, entry.Name, entry.Slot, entry.Value), origin));
         }
 
         List<TrackedChapterDefinition> chapters = [];
-        foreach ((int slot, List<(TrackedQuestStep Step, string Hint)> rawSteps) in bySlot)
+        foreach ((int slot, List<(TrackedQuestStep Step, ExtractedQuestOrigin Origin)> rawSteps) in bySlot)
         {
-            List<(TrackedQuestStep Step, string Hint)> deduped = rawSteps
+            List<(TrackedQuestStep Step, ExtractedQuestOrigin Origin)> deduped = rawSteps
                 .GroupBy(x => x.Step.Value)
                 .Select(g => g.OrderBy(x => x.Step.QuestId).First())
                 .OrderBy(x => x.Step.Value)
@@ -272,7 +325,7 @@ internal static partial class EventProgressService
             int maxId = steps.Max(s => s.QuestId);
 
             string? chapterName = deduped
-                .Select(x => x.Hint)
+                .Select(x => x.Origin.Hint)
                 .FirstOrDefault(h => !string.IsNullOrWhiteSpace(h));
 
             if (string.IsNullOrWhiteSpace(chapterName))
@@ -282,7 +335,15 @@ internal static partial class EventProgressService
                     : $"{steps[0].QuestName} → {steps[^1].QuestName}";
             }
 
-            chapters.Add(new TrackedChapterDefinition(slot, chapterName, maxId, steps));
+            string scriptFullPath = ResolveChapterScriptPath(
+                deduped.Select(x => x.Origin),
+                chapterName,
+                methodToWrapperScript,
+                normalizedFileToScript,
+                primaryScriptFullPath);
+            string scriptFileName = string.IsNullOrEmpty(scriptFullPath) ? string.Empty : Path.GetFileName(scriptFullPath);
+
+            chapters.Add(new TrackedChapterDefinition(slot, chapterName, maxId, steps, scriptFullPath, scriptFileName));
         }
 
         return chapters
@@ -321,7 +382,9 @@ internal static partial class EventProgressService
                     0,
                     c.Steps.Count,
                     c.MaxQuestId == newestMaxId,
-                    []))
+                    [],
+                    c.ScriptFullPath,
+                    c.ScriptFileName))
                 .ToList();
 
             return new EventProgressSnapshot(false, totalQuests, 0, chapters.Count, 0, false, offlineChapters);
@@ -351,7 +414,9 @@ internal static partial class EventProgressService
                 done,
                 chapter.Steps.Count,
                 chapter.MaxQuestId == newestMaxId,
-                missing));
+                missing,
+                chapter.ScriptFullPath,
+                chapter.ScriptFileName));
         }
 
         List<EventChapterProgress> ordered = evaluated
@@ -369,6 +434,77 @@ internal static partial class EventProgressService
             completedChapters,
             hasNewChapterUpdate,
             ordered);
+    }
+
+    private static bool IsAggregateOrCoreFile(string fileName)
+    {
+        return fileName.StartsWith("Core", StringComparison.OrdinalIgnoreCase)
+            || fileName.Contains("00DoAll", StringComparison.OrdinalIgnoreCase)
+            || fileName.Contains("0DoAll", StringComparison.OrdinalIgnoreCase)
+            || fileName.StartsWith("00Complete", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static void RegisterNormalizedFileKeys(Dictionary<string, string> map, string fullPath)
+    {
+        string stem = Path.GetFileNameWithoutExtension(fullPath);
+        string key = NormalizeMatchKey(stem);
+        if (string.IsNullOrEmpty(key))
+            return;
+
+        map.TryAdd(key, fullPath);
+        if (key.EndsWith("story", StringComparison.Ordinal) && key.Length > 5)
+            map.TryAdd(key[..^5], fullPath);
+    }
+
+    private static string ResolveChapterScriptPath(
+        IEnumerable<ExtractedQuestOrigin> origins,
+        string chapterName,
+        IReadOnlyDictionary<string, string> methodToWrapperScript,
+        IReadOnlyDictionary<string, string> normalizedFileToScript,
+        string primaryScriptFullPath)
+    {
+        List<ExtractedQuestOrigin> list = origins.ToList();
+
+        string? directRunnable = list
+            .Where(o => !o.IsCoreFile && File.Exists(o.SourceFilePath))
+            .Select(o => o.SourceFilePath)
+            .FirstOrDefault();
+        if (!string.IsNullOrEmpty(directRunnable))
+            return directRunnable;
+
+        foreach (ExtractedQuestOrigin origin in list)
+        {
+            if (!string.IsNullOrWhiteSpace(origin.RawMethodName)
+                && methodToWrapperScript.TryGetValue(origin.RawMethodName, out string? wrapped))
+            {
+                return wrapped;
+            }
+        }
+
+        foreach (ExtractedQuestOrigin origin in list)
+        {
+            string methodKey = NormalizeMatchKey(origin.RawMethodName);
+            if (!string.IsNullOrEmpty(methodKey) && normalizedFileToScript.TryGetValue(methodKey, out string? matched))
+                return matched;
+        }
+
+        string chapterKey = NormalizeMatchKey(chapterName);
+        if (!string.IsNullOrEmpty(chapterKey) && normalizedFileToScript.TryGetValue(chapterKey, out string? byChapter))
+            return byChapter;
+
+        return !string.IsNullOrEmpty(primaryScriptFullPath) && File.Exists(primaryScriptFullPath)
+            ? primaryScriptFullPath
+            : string.Empty;
+    }
+
+    private static string NormalizeMatchKey(string value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+            return string.Empty;
+
+        string stripped = Regex.Replace(value, @"\[[^\]]*\]", string.Empty);
+        stripped = Regex.Replace(stripped, @"^\d+", string.Empty);
+        return Regex.Replace(stripped, @"[^A-Za-z0-9]", string.Empty).ToLowerInvariant();
     }
 
     private static int GetSlotValue(IScriptInterface bot, int slot, Dictionary<int, int> cache)
@@ -390,33 +526,38 @@ internal static partial class EventProgressService
         return value;
     }
 
-    private static void RegisterQuestHint(Dictionary<int, string> map, int qid, string hint)
+    private static void RegisterQuestOrigin(Dictionary<int, ExtractedQuestOrigin> map, int qid, ExtractedQuestOrigin origin)
     {
-        if (!map.TryGetValue(qid, out string? existing) || string.IsNullOrWhiteSpace(existing))
-            map[qid] = hint;
+        if (!map.TryGetValue(qid, out ExtractedQuestOrigin? existing)
+            || (existing.IsCoreFile && !origin.IsCoreFile)
+            || string.IsNullOrWhiteSpace(existing.Hint))
+        {
+            map[qid] = origin;
+        }
     }
 
-    private static string ResolveChapterHint(
+    private static (string Hint, string RawMethodName) ResolveChapterOrigin(
         int charIndex,
         int[] lineStarts,
         List<(int LineIndex, string MethodName)> methods,
         string fallbackFileName)
     {
         int line = FindLineIndex(lineStarts, charIndex);
-        string? methodName = null;
+        string rawMethod = string.Empty;
         for (int i = methods.Count - 1; i >= 0; i--)
         {
             if (methods[i].LineIndex <= line)
             {
-                methodName = methods[i].MethodName;
+                rawMethod = methods[i].MethodName;
                 break;
             }
         }
 
-        if (!string.IsNullOrWhiteSpace(methodName) && !_genericMethodNames.Contains(methodName))
-            return FormatIdentifier(methodName);
+        string hint = !string.IsNullOrWhiteSpace(rawMethod) && !_genericMethodNames.Contains(rawMethod)
+            ? FormatIdentifier(rawMethod)
+            : fallbackFileName;
 
-        return fallbackFileName;
+        return (hint, rawMethod);
     }
 
     private static List<(int LineIndex, string MethodName)> ExtractMethodPositions(string content, int[] lineStarts)
@@ -450,13 +591,8 @@ internal static partial class EventProgressService
     private static string CleanScriptFileName(string fullPath)
     {
         string raw = Path.GetFileNameWithoutExtension(fullPath);
-        if (raw.Equals("00DoAll", StringComparison.OrdinalIgnoreCase)
-            || raw.StartsWith("00DoAll", StringComparison.OrdinalIgnoreCase)
-            || raw.StartsWith("00Complete", StringComparison.OrdinalIgnoreCase)
-            || raw.StartsWith("Core", StringComparison.OrdinalIgnoreCase))
-        {
+        if (IsAggregateOrCoreFile(raw))
             return string.Empty;
-        }
 
         raw = Regex.Replace(raw, @"^\d+", string.Empty);
         return FormatIdentifier(raw);
