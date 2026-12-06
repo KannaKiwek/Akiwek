@@ -1,0 +1,522 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:materialIcons="clr-namespace:Material.Icons.Avalonia;assembly=Material.Icons.Avalonia"
+        xmlns:shell="clr-namespace:Skua.Shared.Avalonia.Controls.Shell;assembly=Skua.Shared.Avalonia"
+        xmlns:local="clr-namespace:Skua.Plugin.EventTracker"
+        x:Class="Skua.Plugin.EventTracker.EventTrackerWindow"
+        Classes="skua"
+        Title="Seasonal Event Tracker"
+        Width="740" Height="790"
+        MinWidth="640" MinHeight="560"
+        WindowDecorations="BorderOnly"
+        ExtendClientAreaToDecorationsHint="True"
+        ExtendClientAreaTitleBarHeightHint="32"
+        WindowStartupLocation="Manual">
+
+    <Border BorderBrush="{DynamicResource SkuaBorderBrush}"
+            BorderThickness="1"
+            Background="{DynamicResource SkuaSurfaceBrush}">
+        <Grid RowDefinitions="Auto,*">
+            <shell:WindowTitleBar Grid.Row="0" TitleText="Event Tracker" />
+
+            <Grid Grid.Row="1" Margin="16" RowDefinitions="Auto,Auto,Auto,*,Auto">
+                <!-- Header Row -->
+                <DockPanel Grid.Row="0" Margin="0,0,0,10">
+                    <StackPanel DockPanel.Dock="Left" Spacing="2">
+                        <TextBlock Text="Seasonal Event Tracker"
+                                   FontSize="20"
+                                   FontWeight="Bold"
+                                   Foreground="{DynamicResource SkuaTextBrush}" />
+                        <TextBlock x:Name="ServerDateText"
+                                   Text="AQW Server Time: checking..."
+                                   FontSize="12"
+                                   Foreground="{DynamicResource SkuaMutedTextBrush}" />
+                    </StackPanel>
+
+                    <StackPanel DockPanel.Dock="Right"
+                                Orientation="Horizontal"
+                                Spacing="6"
+                                HorizontalAlignment="Right"
+                                VerticalAlignment="Center">
+                        <Button x:Name="RunAllSeasonalBtn"
+                                Classes="skua-button skua-primary"
+                                Height="32"
+                                Padding="10,0"
+                                IsVisible="False"
+                                Click="RunAllSeasonal_Click">
+                            <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                                <materialIcons:MaterialIcon Kind="PlayCircleOutline" Width="15" Height="15" />
+                                <TextBlock Text="Run All Seasonal" VerticalAlignment="Center" FontWeight="SemiBold" FontSize="11" />
+                            </StackPanel>
+                        </Button>
+                        <Button x:Name="CheckAllLiveBtn"
+                                Classes="skua-button"
+                                Height="32"
+                                Padding="10,0"
+                                Click="CheckAllLive_Click">
+                            <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                                <materialIcons:MaterialIcon Kind="CrosshairsGps" Width="15" Height="15" Foreground="{DynamicResource SkuaAccentBrush}" />
+                                <TextBlock x:Name="CheckAllLiveText" Text="Check Semua Live" VerticalAlignment="Center" FontWeight="SemiBold" FontSize="11" />
+                            </StackPanel>
+                        </Button>
+                        <Button x:Name="StopScriptBtn"
+                                Classes="skua-button"
+                                Height="32"
+                                Padding="10,0"
+                                IsVisible="False"
+                                Click="StopScript_Click">
+                            <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                                <materialIcons:MaterialIcon Kind="StopCircleOutline" Width="15" Height="15" Foreground="#EF4444" />
+                                <TextBlock Text="Stop Script" VerticalAlignment="Center" FontWeight="SemiBold" FontSize="11" />
+                            </StackPanel>
+                        </Button>
+                        <Button x:Name="RefreshBtn"
+                                Classes="skua-button"
+                                Height="32"
+                                Padding="10,0"
+                                Click="Refresh_Click">
+                            <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                                <materialIcons:MaterialIcon Kind="Refresh" Width="15" Height="15" />
+                                <TextBlock x:Name="RefreshText" Text="Refresh" VerticalAlignment="Center" FontWeight="SemiBold" FontSize="11" />
+                            </StackPanel>
+                        </Button>
+                    </StackPanel>
+                </DockPanel>
+
+                <!-- Live AQW Release Banner -->
+                <Border Grid.Row="1"
+                        Background="{DynamicResource SkuaSurfaceAltBrush}"
+                        BorderBrush="{DynamicResource SkuaAccentBrush}"
+                        BorderThickness="1"
+                        CornerRadius="8"
+                        Padding="12,10"
+                        Margin="0,0,0,12">
+                    <DockPanel>
+                        <materialIcons:MaterialIcon Kind="CalendarStar"
+                                                    Width="20" Height="20"
+                                                    Foreground="{DynamicResource SkuaAccentBrush}"
+                                                    DockPanel.Dock="Left"
+                                                    Margin="0,0,10,0"
+                                                    VerticalAlignment="Center" />
+                        <StackPanel Spacing="2">
+                            <TextBlock x:Name="LiveBannerTitle"
+                                       Text="Checking live AQW release..."
+                                       FontWeight="SemiBold"
+                                       FontSize="13"
+                                       Foreground="{DynamicResource SkuaTextBrush}" />
+                            <TextBlock x:Name="LiveBannerSub"
+                                       Text="Menampilkan event seasonal aktif sesuai kalender AQW (EST) dan script lokal"
+                                       FontSize="11"
+                                       Foreground="{DynamicResource SkuaMutedTextBrush}" />
+                        </StackPanel>
+                    </DockPanel>
+                </Border>
+
+                <!-- Filter Bar -->
+                <Grid Grid.Row="2" RowDefinitions="Auto,Auto" Margin="0,0,0,12">
+                    <DockPanel Grid.Row="0" Margin="0,0,0,8">
+                        <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" Spacing="6">
+                            <Button x:Name="BtnThisMonth"
+                                    Classes="skua-button skua-primary"
+                                    Content="Bulan Ini"
+                                    Height="30"
+                                    Padding="10,0"
+                                    FontSize="12"
+                                    FontWeight="SemiBold"
+                                    Click="FilterThisMonth_Click" />
+                            <Button x:Name="BtnRecentlyUpdated"
+                                    Classes="skua-button"
+                                    Content="Baru Diupdate"
+                                    Height="30"
+                                    Padding="10,0"
+                                    FontSize="12"
+                                    FontWeight="SemiBold"
+                                    Click="FilterRecentlyUpdated_Click" />
+                            <Button x:Name="BtnNextMonth"
+                                    Classes="skua-button"
+                                    Content="Bulan Depan"
+                                    Height="30"
+                                    Padding="10,0"
+                                    FontSize="12"
+                                    FontWeight="SemiBold"
+                                    Click="FilterNextMonth_Click" />
+                            <Button x:Name="BtnAllMonths"
+                                    Classes="skua-button"
+                                    Content="Semua (12 Bulan)"
+                                    Height="30"
+                                    Padding="10,0"
+                                    FontSize="12"
+                                    FontWeight="SemiBold"
+                                    Click="FilterAllMonths_Click" />
+                        </StackPanel>
+
+                        <ComboBox x:Name="MonthPickerCombo"
+                                  DockPanel.Dock="Right"
+                                  HorizontalAlignment="Right"
+                                  Width="150"
+                                  Height="30"
+                                  FontSize="12"
+                                  SelectionChanged="MonthPicker_SelectionChanged" />
+                    </DockPanel>
+
+                    <Grid Grid.Row="1" ColumnDefinitions="*,Auto">
+                        <TextBox x:Name="SearchBox"
+                                 Grid.Column="0"
+                                 PlaceholderText="Cari event, map (/join), atau nama script..."
+                                 Height="34"
+                                 FontSize="12"
+                                 TextChanged="SearchBox_TextChanged" />
+                        <CheckBox x:Name="OnlyIncompleteCheck"
+                                  Grid.Column="1"
+                                  Content="Belum Selesai Saja"
+                                  Margin="10,0,0,0"
+                                  FontSize="12"
+                                  VerticalAlignment="Center"
+                                  IsCheckedChanged="OnlyIncomplete_Changed" />
+                    </Grid>
+                </Grid>
+
+                <!-- Event Cards List -->
+                <ScrollViewer Grid.Row="3" VerticalScrollBarVisibility="Auto">
+                    <StackPanel Spacing="10">
+                        <TextBlock x:Name="EmptyStateText"
+                                   Text="Tidak ada event yang cocok dengan filter saat ini."
+                                   IsVisible="False"
+                                   Foreground="{DynamicResource SkuaMutedTextBrush}"
+                                   HorizontalAlignment="Center"
+                                   Margin="0,32" />
+
+                        <ItemsControl x:Name="EventsControl">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate x:DataType="local:EventCardItem">
+                                    <Border Background="{DynamicResource SkuaSurfaceAltBrush}"
+                                            BorderBrush="{DynamicResource SkuaBorderBrush}"
+                                            BorderThickness="1"
+                                            CornerRadius="8"
+                                            Padding="12"
+                                            Margin="0,0,0,10">
+                                        <StackPanel Spacing="8">
+                                            <!-- Card Header -->
+                                            <Grid ColumnDefinitions="*,Auto">
+                                                <StackPanel Grid.Column="0" Spacing="3" Margin="0,0,10,0">
+                                                    <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                                        <TextBlock Text="{Binding Name}"
+                                                                   FontSize="15"
+                                                                   FontWeight="Bold"
+                                                                   Foreground="{DynamicResource SkuaAccentBrush}"
+                                                                   VerticalAlignment="Center" />
+                                                        <Border Background="{DynamicResource SkuaSurfaceBrush}"
+                                                                BorderBrush="{DynamicResource SkuaBorderBrush}"
+                                                                BorderThickness="1"
+                                                                CornerRadius="4"
+                                                                Padding="6,2"
+                                                                VerticalAlignment="Center">
+                                                            <TextBlock Text="{Binding MonthLabel}"
+                                                                       FontSize="10"
+                                                                       FontWeight="SemiBold"
+                                                                       Foreground="{DynamicResource SkuaMutedTextBrush}" />
+                                                        </Border>
+                                                    </StackPanel>
+                                                    <TextBlock Text="{Binding Highlights}"
+                                                               FontSize="12"
+                                                               TextWrapping="Wrap"
+                                                               Foreground="{DynamicResource SkuaTextBrush}" />
+                                                    <TextBlock Text="{Binding MetaSummary}"
+                                                               FontSize="11"
+                                                               Foreground="{DynamicResource SkuaMutedTextBrush}" />
+                                                </StackPanel>
+
+                                                <StackPanel Grid.Column="1"
+                                                            HorizontalAlignment="Right"
+                                                            VerticalAlignment="Top"
+                                                            Spacing="4">
+                                                    <Border Background="{Binding StatusBrush}"
+                                                            CornerRadius="4"
+                                                            Padding="8,3"
+                                                            HorizontalAlignment="Right">
+                                                        <TextBlock Text="{Binding StatusText}"
+                                                                   Foreground="White"
+                                                                   FontWeight="SemiBold"
+                                                                   FontSize="10" />
+                                                    </Border>
+                                                    <Border Background="{Binding ProgressBadgeBrush}"
+                                                            CornerRadius="4"
+                                                            Padding="8,3"
+                                                            HorizontalAlignment="Right">
+                                                        <TextBlock Text="{Binding ProgressBadgeText}"
+                                                                   Foreground="White"
+                                                                   FontWeight="SemiBold"
+                                                                   FontSize="10" />
+                                                    </Border>
+                                                    <Border IsVisible="{Binding IsRecentlyUpdated}"
+                                                            Background="#4F46E5"
+                                                            CornerRadius="4"
+                                                            Padding="8,3"
+                                                            HorizontalAlignment="Right">
+                                                        <TextBlock Text="{Binding RecentlyUpdatedBadgeText}"
+                                                                   Foreground="White"
+                                                                   FontWeight="SemiBold"
+                                                                   FontSize="10" />
+                                                    </Border>
+                                                    <Border IsVisible="{Binding IsLiveReleaseFeatured}"
+                                                            Background="#7C3AED"
+                                                            CornerRadius="4"
+                                                            Padding="8,3"
+                                                            HorizontalAlignment="Right">
+                                                        <TextBlock Text="{Binding LiveReleaseBadgeText}"
+                                                                   Foreground="White"
+                                                                   FontWeight="SemiBold"
+                                                                   FontSize="10" />
+                                                    </Border>
+                                                    <Border IsVisible="{Binding HasNewUpstreamScripts}"
+                                                            Background="#0F766E"
+                                                            CornerRadius="4"
+                                                            Padding="8,3"
+                                                            HorizontalAlignment="Right">
+                                                        <TextBlock Text="{Binding UpstreamBadgeText}"
+                                                                   Foreground="White"
+                                                                   FontWeight="SemiBold"
+                                                                   FontSize="10" />
+                                                    </Border>
+                                                    <Border IsVisible="{Binding HasLiveStatus}"
+                                                            Background="{Binding LiveBrush}"
+                                                            CornerRadius="4"
+                                                            Padding="8,3"
+                                                            HorizontalAlignment="Right">
+                                                        <TextBlock Text="{Binding LiveText}"
+                                                                   Foreground="White"
+                                                                   FontWeight="SemiBold"
+                                                                   FontSize="10" />
+                                                    </Border>
+                                                </StackPanel>
+                                            </Grid>
+
+                                            <!-- Quest Progress Bar -->
+                                            <StackPanel IsVisible="{Binding HasTrackedQuests}" Spacing="4">
+                                                <ProgressBar Minimum="0"
+                                                             Maximum="100"
+                                                             Value="{Binding ProgressPercent}"
+                                                             Height="6"
+                                                             Foreground="{Binding ProgressBarBrush}"
+                                                             Background="{DynamicResource SkuaSurfaceBrush}" />
+                                                <TextBlock Text="{Binding ProgressSummaryText}"
+                                                           FontSize="11"
+                                                           Foreground="{DynamicResource SkuaMutedTextBrush}" />
+                                            </StackPanel>
+
+                                            <!-- Action Buttons -->
+                                            <WrapPanel Orientation="Horizontal">
+                                                <Button Classes="skua-button skua-primary"
+                                                        Content="Run Main"
+                                                        Height="28"
+                                                        Padding="10,0"
+                                                        Margin="0,0,6,4"
+                                                        FontSize="11"
+                                                        FontWeight="SemiBold"
+                                                        IsVisible="{Binding HasPrimaryScript}"
+                                                        Click="RunPrimary_Click"
+                                                        Tag="{Binding}" />
+                                                <Button Classes="skua-button"
+                                                        Content="{Binding JoinLabel}"
+                                                        Height="28"
+                                                        Padding="10,0"
+                                                        Margin="0,0,6,4"
+                                                        FontSize="11"
+                                                        FontWeight="SemiBold"
+                                                        Click="JoinMap_Click"
+                                                        Tag="{Binding}" />
+                                                <Button Classes="skua-button"
+                                                        Content="Check Live"
+                                                        Height="28"
+                                                        Padding="10,0"
+                                                        Margin="0,0,6,4"
+                                                        FontSize="11"
+                                                        IsEnabled="{Binding CanCheckLive}"
+                                                        Click="CheckLive_Click"
+                                                        Tag="{Binding}" />
+                                                <Button Classes="skua-button"
+                                                        Content="{Binding ProgressToggleLabel}"
+                                                        Height="28"
+                                                        Padding="10,0"
+                                                        Margin="0,0,6,4"
+                                                        FontSize="11"
+                                                        FontWeight="SemiBold"
+                                                        IsVisible="{Binding HasTrackedQuests}"
+                                                        Click="ToggleProgress_Click"
+                                                        Tag="{Binding}" />
+                                                <Button Classes="skua-button"
+                                                        Content="{Binding ScriptsToggleLabel}"
+                                                        Height="28"
+                                                        Padding="10,0"
+                                                        Margin="0,0,6,4"
+                                                        FontSize="11"
+                                                        IsEnabled="{Binding HasAnyScripts}"
+                                                        Click="ToggleScripts_Click"
+                                                        Tag="{Binding}" />
+                                                <Button Classes="skua-button"
+                                                        Height="28"
+                                                        Padding="10,0"
+                                                        Margin="0,0,6,4"
+                                                        FontSize="11"
+                                                        IsVisible="{Binding HasFolder}"
+                                                        Click="OpenFolder_Click"
+                                                        Tag="{Binding}">
+                                                    <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                                                        <materialIcons:MaterialIcon Kind="FolderOpen" Width="13" Height="13" />
+                                                        <TextBlock Text="Folder" VerticalAlignment="Center" />
+                                                    </StackPanel>
+                                                </Button>
+                                            </WrapPanel>
+
+                                            <!-- Expandable Quest Progress Detail -->
+                                            <Border IsVisible="{Binding IsProgressExpanded}"
+                                                    Background="{DynamicResource SkuaSurfaceBrush}"
+                                                    BorderBrush="{DynamicResource SkuaBorderBrush}"
+                                                    BorderThickness="1"
+                                                    CornerRadius="6"
+                                                    Padding="8">
+                                                <StackPanel Spacing="6">
+                                                    <DockPanel IsVisible="{Binding HasMissingQuests}">
+                                                        <TextBlock DockPanel.Dock="Left"
+                                                                   Text="Daftar Chapter &amp; Quest Belum Selesai"
+                                                                   FontSize="11"
+                                                                   FontWeight="SemiBold"
+                                                                   Foreground="{DynamicResource SkuaMutedTextBrush}"
+                                                                   VerticalAlignment="Center" />
+                                                        <Button DockPanel.Dock="Right"
+                                                                HorizontalAlignment="Right"
+                                                                Classes="skua-button"
+                                                                Height="24"
+                                                                Padding="8,0"
+                                                                FontSize="10"
+                                                                Click="CopyMissingQuests_Click"
+                                                                Tag="{Binding}">
+                                                            <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                                                                <materialIcons:MaterialIcon Kind="ContentCopy" Width="12" Height="12" />
+                                                                <TextBlock Text="Copy Quest Kurang" VerticalAlignment="Center" />
+                                                            </StackPanel>
+                                                        </Button>
+                                                    </DockPanel>
+
+                                                    <ItemsControl ItemsSource="{Binding Chapters}">
+                                                        <ItemsControl.ItemTemplate>
+                                                            <DataTemplate x:DataType="local:EventChapterProgress">
+                                                                <StackPanel Margin="0,4" Spacing="3">
+                                                                    <Grid ColumnDefinitions="*,Auto">
+                                                                        <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center" Margin="0,0,8,0">
+                                                                            <TextBlock Text="{Binding ChapterName}"
+                                                                                       FontSize="12"
+                                                                                       FontWeight="SemiBold"
+                                                                                       Foreground="{DynamicResource SkuaTextBrush}"
+                                                                                       VerticalAlignment="Center" />
+                                                                            <Border IsVisible="{Binding ShowNewTag}"
+                                                                                    Background="#EA580C"
+                                                                                    CornerRadius="3"
+                                                                                    Padding="5,1"
+                                                                                    VerticalAlignment="Center">
+                                                                                <TextBlock Text="NEW / UPDATE"
+                                                                                           FontSize="9"
+                                                                                           FontWeight="Bold"
+                                                                                           Foreground="White" />
+                                                                            </Border>
+                                                                        </StackPanel>
+                                                                        <Border Grid.Column="1"
+                                                                                Background="{Binding StatusBrush}"
+                                                                                CornerRadius="4"
+                                                                                Padding="6,2"
+                                                                                VerticalAlignment="Center">
+                                                                            <TextBlock Text="{Binding StatusLabel}"
+                                                                                       FontSize="10"
+                                                                                       FontWeight="SemiBold"
+                                                                                       Foreground="White" />
+                                                                        </Border>
+                                                                    </Grid>
+                                                                    <TextBlock IsVisible="{Binding HasMissingSummary}"
+                                                                               Text="{Binding MissingSummaryText}"
+                                                                               FontSize="11"
+                                                                               TextWrapping="Wrap"
+                                                                               Foreground="{DynamicResource SkuaMutedTextBrush}" />
+                                                                </StackPanel>
+                                                            </DataTemplate>
+                                                        </ItemsControl.ItemTemplate>
+                                                    </ItemsControl>
+                                                </StackPanel>
+                                            </Border>
+
+                                            <!-- Expandable Local Scripts List -->
+                                            <Border IsVisible="{Binding IsExpanded}"
+                                                    Background="{DynamicResource SkuaSurfaceBrush}"
+                                                    BorderBrush="{DynamicResource SkuaBorderBrush}"
+                                                    BorderThickness="1"
+                                                    CornerRadius="6"
+                                                    Padding="8">
+                                                <ItemsControl ItemsSource="{Binding Scripts}">
+                                                    <ItemsControl.ItemTemplate>
+                                                        <DataTemplate x:DataType="local:EventScriptItem">
+                                                            <Grid Margin="0,3" ColumnDefinitions="*,Auto">
+                                                                <StackPanel Grid.Column="0" Spacing="1" VerticalAlignment="Center" Margin="0,0,8,0">
+                                                                    <StackPanel Orientation="Horizontal" Spacing="6">
+                                                                        <TextBlock Text="{Binding DisplayName}"
+                                                                                   FontSize="12"
+                                                                                   FontWeight="SemiBold"
+                                                                                   Foreground="{DynamicResource SkuaTextBrush}" />
+                                                                        <Border IsVisible="{Binding HasCategoryTag}"
+                                                                                Background="{Binding CategoryBrush}"
+                                                                                CornerRadius="3"
+                                                                                Padding="5,1"
+                                                                                VerticalAlignment="Center">
+                                                                            <TextBlock Text="{Binding CategoryTag}"
+                                                                                       FontSize="9"
+                                                                                       FontWeight="Bold"
+                                                                                       Foreground="White" />
+                                                                        </Border>
+                                                                        <Border IsVisible="{Binding IsRecentlyUpdated}"
+                                                                                Background="#4F46E5"
+                                                                                CornerRadius="3"
+                                                                                Padding="5,1"
+                                                                                VerticalAlignment="Center">
+                                                                            <TextBlock Text="NEW"
+                                                                                       FontSize="9"
+                                                                                       FontWeight="Bold"
+                                                                                       Foreground="White" />
+                                                                        </Border>
+                                                                    </StackPanel>
+                                                                    <TextBlock Text="{Binding RelativePath}"
+                                                                               FontSize="10"
+                                                                               Foreground="{DynamicResource SkuaMutedTextBrush}"
+                                                                               TextTrimming="CharacterEllipsis" />
+                                                                </StackPanel>
+                                                                <Button Grid.Column="1"
+                                                                        Classes="skua-button"
+                                                                        Content="Start"
+                                                                        Height="24"
+                                                                        Padding="10,0"
+                                                                        FontSize="11"
+                                                                        FontWeight="SemiBold"
+                                                                        VerticalAlignment="Center"
+                                                                        Click="StartScriptItem_Click"
+                                                                        Tag="{Binding FullPath}" />
+                                                            </Grid>
+                                                        </DataTemplate>
+                                                    </ItemsControl.ItemTemplate>
+                                                </ItemsControl>
+                                            </Border>
+                                        </StackPanel>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+                </ScrollViewer>
+
+                <!-- Footer Status -->
+                <TextBlock x:Name="StatusText"
+                           Grid.Row="4"
+                           Margin="0,10,0,0"
+                           FontSize="11"
+                           Foreground="{DynamicResource SkuaMutedTextBrush}"
+                           Text="Siap." />
+            </Grid>
+        </Grid>
+    </Border>
+</Window>

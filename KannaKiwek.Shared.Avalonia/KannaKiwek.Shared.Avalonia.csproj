@@ -1,0 +1,34 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+    <PropertyGroup>
+    <RootNamespace>Skua.Shared.Avalonia</RootNamespace>
+    <AssemblyName>Skua.Shared.Avalonia</AssemblyName>
+        <TargetFramework>net9.0</TargetFramework>
+        <ImplicitUsings>enable</ImplicitUsings>
+        <Nullable>enable</Nullable>
+    </PropertyGroup>
+
+    <ItemGroup>
+      <PackageReference Include="Avalonia" />
+      <PackageReference Include="Avalonia.Controls.ColorPicker" />
+      <PackageReference Include="Avalonia.Controls.DataGrid" />
+      <PackageReference Include="Avalonia.Themes.Fluent" />
+      <PackageReference Include="Material.Avalonia" />
+      <PackageReference Include="Material.Icons.Avalonia" />
+      <PackageReference Include="AnimatedImage.Avalonia" />
+      <PackageReference Include="Velopack" />
+    </ItemGroup>
+
+    <ItemGroup>
+      <AvaloniaResource Include="Assets/**" />
+    </ItemGroup>
+
+    <ItemGroup>
+      <ProjectReference Include="..\KannaKiwek.Core.Generators\KannaKiwek.Core.Generators.csproj" />
+      <ProjectReference Include="..\KannaKiwek.Core.Interfaces\KannaKiwek.Core.Interfaces.csproj" />
+      <ProjectReference Include="..\KannaKiwek.Core.Models\KannaKiwek.Core.Models.csproj" />
+      <ProjectReference Include="..\KannaKiwek.Core.Utils\KannaKiwek.Core.Utils.csproj" />
+      <ProjectReference Include="..\KannaKiwek.Core\KannaKiwek.Core.csproj" />
+    </ItemGroup>
+
+</Project>

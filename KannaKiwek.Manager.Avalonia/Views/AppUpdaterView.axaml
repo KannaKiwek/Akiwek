@@ -1,0 +1,94 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:materialIcons="clr-namespace:Material.Icons.Avalonia;assembly=Material.Icons.Avalonia"
+             xmlns:managerVMs="clr-namespace:Skua.Manager.Avalonia.ViewModels"
+             x:Class="Skua.Manager.Avalonia.Views.AppUpdaterView"
+             d:DataContext="{d:DesignInstance managerVMs:AppUpdaterViewModel}"
+             mc:Ignorable="d"
+             d:DesignHeight="460"
+             d:DesignWidth="700">
+    <Grid Margin="14" RowDefinitions="Auto,Auto,Auto,*" RowSpacing="10">
+        <!-- Header & Patch Guard Status -->
+        <Border Grid.Row="0" Classes="card" Padding="14,12">
+            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
+                <materialIcons:MaterialIcon Grid.Column="0"
+                                            Kind="ShieldCheckOutline"
+                                            Width="34"
+                                            Height="34"
+                                            Foreground="{DynamicResource SkuaSuccessBrush}"
+                                            VerticalAlignment="Center" />
+                <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                    <TextBlock Text="KannaKiwek Safe Self-Updater &amp; Patch Guard"
+                               FontSize="16"
+                               FontWeight="SemiBold" />
+                    <TextBlock Text="{Binding CurrentVersionText}"
+                               FontSize="11"
+                               Foreground="{DynamicResource SkuaMutedTextBrush}" />
+                </StackPanel>
+                <Border Grid.Column="2" Classes="chip success" VerticalAlignment="Center">
+                    <TextBlock Text="Patch Guard Active" FontSize="10" FontWeight="SemiBold" />
+                </Border>
+            </Grid>
+        </Border>
+
+        <!-- Source Repo & Controls -->
+        <Border Grid.Row="1" Classes="card" Padding="12,10">
+            <StackPanel Spacing="8">
+                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
+                    <TextBlock Grid.Column="0" Classes="section-label" Text="SOURCE REPO:" VerticalAlignment="Center" />
+                    <TextBox Grid.Column="1" Text="{Binding SourceRepoPath}" PlaceholderText="Local source repository path" FontSize="11" />
+                </Grid>
+                <TextBlock Text="{Binding UpdateStatus}"
+                           FontSize="12"
+                           Foreground="{DynamicResource SkuaTextBrush}"
+                           TextWrapping="Wrap" />
+                <ProgressBar Value="{Binding ProgressValue}"
+                             Minimum="0"
+                             Maximum="100"
+                             Height="6"
+                             IsVisible="{Binding IsChecking}" />
+                <StackPanel Orientation="Horizontal" Spacing="10">
+                    <Button Command="{Binding CheckForUpdateCommand}"
+                            Content="Check Upstream"
+                            IsEnabled="{Binding !IsChecking}"
+                            Classes="skua-button" />
+                    <Button Command="{Binding DownloadAndInstallCommand}"
+                            Content="Sync, Rebuild &amp; Apply"
+                            IsVisible="{Binding UpdateAvailable}"
+                            IsEnabled="{Binding !IsChecking}"
+                            Classes="skua-button skua-primary" />
+                </StackPanel>
+            </StackPanel>
+        </Border>
+
+        <!-- Pending Upstream Commits -->
+        <Border Grid.Row="2" Classes="card" Padding="10,8" IsVisible="{Binding PendingCommits.Count}">
+            <StackPanel Spacing="4">
+                <TextBlock Classes="section-label" Text="UPSTREAM COMMITS TO MERGE" />
+                <ListBox ItemsSource="{Binding PendingCommits}" MaxHeight="110" Background="Transparent" BorderThickness="0">
+                    <ListBox.ItemTemplate>
+                        <DataTemplate>
+                            <TextBlock Text="{Binding}" FontFamily="Consolas" FontSize="11" />
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+            </StackPanel>
+        </Border>
+
+        <!-- Build / Sync Output Log -->
+        <Border Grid.Row="3" Classes="card" Padding="10,8">
+            <Grid RowDefinitions="Auto,*" RowSpacing="6">
+                <TextBlock Grid.Row="0" Classes="section-label" Text="SAFE SYNC &amp; BUILD LOG" />
+                <TextBox Grid.Row="1"
+                         Text="{Binding BuildLogText}"
+                         IsReadOnly="True"
+                         AcceptsReturn="True"
+                         TextWrapping="Wrap"
+                         FontFamily="Consolas"
+                         FontSize="11" />
+            </Grid>
+        </Border>
+    </Grid>
+</UserControl>

@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>Skua.Plugin.EventTracker</RootNamespace>
+    <AssemblyName>KannaKiwek.Plugin.EventTracker</AssemblyName>
+    <TargetFramework>net9.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Avalonia" />
+    <PackageReference Include="Material.Icons.Avalonia" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\KannaKiwek.Core.Interfaces\KannaKiwek.Core.Interfaces.csproj" />
+    <ProjectReference Include="..\KannaKiwek.Core.Models\KannaKiwek.Core.Models.csproj" />
+    <ProjectReference Include="..\KannaKiwek.Shared.Avalonia\KannaKiwek.Shared.Avalonia.csproj" />
+  </ItemGroup>
+
+  <Target Name="PostBuild" AfterTargets="PostBuildEvent">
+    <MakeDir Directories="..\Build\plugins" Condition="'$(Configuration)' == 'Release'" />
+    <Copy SourceFiles="$(TargetDir)KannaKiwek.Plugin.EventTracker.dll" DestinationFolder="..\Build\plugins" Condition="'$(Configuration)' == 'Release'" ContinueOnError="true" />
+  </Target>
+
+</Project>

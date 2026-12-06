@@ -1,0 +1,35 @@
+<Project>
+  <Target Name="AvaloniaStats" />
+
+  <Target Name="ValidateAvaloniaArchitecture" BeforeTargets="ResolveReferences">
+    <ItemGroup Condition="'$(MSBuildProjectName)' == 'KannaKiwek.Manager.Avalonia'">
+      <_ForbiddenManagerRefs
+        Include="@(ProjectReference)"
+        Condition="'%(ProjectReference.Filename)' == 'KannaKiwek.App.Avalonia'" />
+    </ItemGroup>
+
+    <Error
+      Condition="'$(MSBuildProjectName)' == 'KannaKiwek.Manager.Avalonia' and '@(_ForbiddenManagerRefs)' != ''"
+      Text="Architecture violation: KannaKiwek.Manager.Avalonia must not reference KannaKiwek.App.Avalonia." />
+
+    <ItemGroup Condition="'$(MSBuildProjectName)' == 'KannaKiwek.App.Avalonia'">
+      <_ForbiddenAppRefs
+        Include="@(ProjectReference)"
+        Condition="'%(ProjectReference.Filename)' == 'KannaKiwek.Manager.Avalonia'" />
+    </ItemGroup>
+
+    <Error
+      Condition="'$(MSBuildProjectName)' == 'KannaKiwek.App.Avalonia' and '@(_ForbiddenAppRefs)' != ''"
+      Text="Architecture violation: KannaKiwek.App.Avalonia must not reference KannaKiwek.Manager.Avalonia." />
+
+    <ItemGroup Condition="'$(MSBuildProjectName)' == 'KannaKiwek.Shared.Avalonia'">
+      <_ForbiddenSharedRefs
+        Include="@(ProjectReference)"
+        Condition="$([System.String]::Copy('%(ProjectReference.Filename)').Contains('.App.')) Or $([System.String]::Copy('%(ProjectReference.Filename)').StartsWith('KannaKiwek.Manager'))" />
+    </ItemGroup>
+
+    <Error
+      Condition="'$(MSBuildProjectName)' == 'KannaKiwek.Shared.Avalonia' and '@(_ForbiddenSharedRefs)' != ''"
+      Text="Architecture violation: KannaKiwek.Shared.Avalonia must not reference app/manager projects. Found: @(_ForbiddenSharedRefs->'%(Filename)', ', ')." />
+  </Target>
+</Project>

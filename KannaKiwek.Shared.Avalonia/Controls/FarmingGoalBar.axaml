@@ -1,0 +1,67 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:materialIcons="clr-namespace:Material.Icons.Avalonia;assembly=Material.Icons.Avalonia"
+             x:Class="Skua.Shared.Avalonia.Controls.FarmingGoalBar">
+    <Border Background="{DynamicResource SkuaSurfaceBrush}"
+            BorderBrush="{DynamicResource SkuaBorderBrush}"
+            BorderThickness="1"
+            CornerRadius="8"
+            Padding="10,8">
+        <StackPanel Spacing="6">
+            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
+                <CheckBox Grid.Column="0"
+                          IsChecked="{Binding IsEnabled}"
+                          FontSize="11"
+                          FontWeight="SemiBold"
+                          Content="Target Goal" />
+                <TextBlock Grid.Column="1"
+                           Text="{Binding StatusText}"
+                           FontSize="10"
+                           VerticalAlignment="Center"
+                           HorizontalAlignment="Right"
+                           TextTrimming="CharacterEllipsis"
+                           Foreground="{DynamicResource SkuaMutedTextBrush}" />
+                <ProgressBar Grid.Column="2"
+                             Width="56"
+                             Height="6"
+                             Minimum="0"
+                             Maximum="100"
+                             Value="{Binding ProgressRatio}"
+                             VerticalAlignment="Center"
+                             IsVisible="{Binding IsEnabled}" />
+            </Grid>
+
+            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="6">
+                <ComboBox Grid.Column="0"
+                          ItemsSource="{Binding GoalTypes}"
+                          SelectedIndex="{Binding SelectedGoalTypeIndex}"
+                          Width="126"
+                          FontSize="11" />
+                <TextBox Grid.Column="1"
+                         Text="{Binding TargetName}"
+                         PlaceholderText="Item / Faction name..."
+                         FontSize="11"
+                         IsVisible="{Binding NeedsTargetName}" />
+                <NumericUpDown Grid.Column="2"
+                               Value="{Binding TargetValue}"
+                               Minimum="1"
+                               Maximum="100000000"
+                               Width="105"
+                               FontSize="11"
+                               IsVisible="{Binding NeedsNumericTarget}" />
+            </Grid>
+
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
+                <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                    <CheckBox IsChecked="{Binding IncludeBank}" Content="+Bank" FontSize="10" IsVisible="{Binding IsItemGoal}" />
+                    <CheckBox IsChecked="{Binding UseMaxStack}" Content="Max Stack" FontSize="10" IsVisible="{Binding IsItemGoal}" />
+                </StackPanel>
+                <ComboBox Grid.Column="1"
+                          ItemsSource="{Binding CompletionActions}"
+                          SelectedIndex="{Binding SelectedActionIndex}"
+                          Width="156"
+                          FontSize="10" />
+            </Grid>
+        </StackPanel>
+    </Border>
+</UserControl>

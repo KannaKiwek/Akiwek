@@ -1,0 +1,104 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:materialIcons="clr-namespace:Material.Icons.Avalonia;assembly=Material.Icons.Avalonia"
+             x:Name="Root"
+             mc:Ignorable="d" d:DesignWidth="820" d:DesignHeight="480"
+             x:Class="Skua.Manager.Avalonia.UserControls.EmpireVaultUserControl">
+    <Grid Margin="12" RowDefinitions="Auto,Auto,*" RowSpacing="10">
+        <!-- Summary Strip -->
+        <Border Grid.Row="0" Classes="card" Padding="12,10">
+            <Grid ColumnDefinitions="Auto,Auto,Auto,*,Auto" ColumnSpacing="18">
+                <StackPanel Grid.Column="0">
+                    <TextBlock Classes="section-label" Text="INDEXED ACCOUNTS" />
+                    <TextBlock Text="{Binding IndexedAccountsCount}" FontSize="18" FontWeight="Bold" />
+                </StackPanel>
+                <StackPanel Grid.Column="1">
+                    <TextBlock Classes="section-label" Text="EMPIRE GOLD" />
+                    <TextBlock Text="{Binding TotalGoldText}" FontSize="18" FontWeight="Bold" Foreground="#FFD54F" />
+                </StackPanel>
+                <StackPanel Grid.Column="2">
+                    <TextBlock Classes="section-label" Text="EMPIRE ACs" />
+                    <TextBlock Text="{Binding TotalCoinsText}" FontSize="18" FontWeight="Bold" Foreground="#81D4FA" />
+                </StackPanel>
+                <TextBlock Grid.Column="3"
+                           Text="{Binding MatchingSummaryText}"
+                           VerticalAlignment="Center"
+                           HorizontalAlignment="Right"
+                           FontSize="11"
+                           Foreground="{DynamicResource SkuaMutedTextBrush}" />
+                <Button Grid.Column="4" Classes="skua-button" Command="{Binding RefreshCommand}">
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                        <materialIcons:MaterialIcon Kind="Refresh" Width="15" Height="15" />
+                        <TextBlock Text="Refresh" />
+                    </StackPanel>
+                </Button>
+            </Grid>
+        </Border>
+
+        <!-- Search & Filter Bar -->
+        <Border Grid.Row="1" Classes="card" Padding="10,8">
+            <Grid ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="8">
+                <TextBox Grid.Column="0"
+                         Text="{Binding SearchQuery}"
+                         PlaceholderText="Search item name, item ID, account, or class (empty = Account Overview)..." />
+                <ComboBox Grid.Column="1"
+                          ItemsSource="{Binding LocationModes}"
+                          SelectedIndex="{Binding SelectedLocationIndex}"
+                          Width="148" />
+                <CheckBox Grid.Column="2" IsChecked="{Binding AcTaggedOnly}" Content="AC Only" FontSize="11" VerticalAlignment="Center" />
+                <CheckBox Grid.Column="3" IsChecked="{Binding ShowMissingAccounts}" Content="Show Missing" FontSize="11" VerticalAlignment="Center" />
+            </Grid>
+        </Border>
+
+        <!-- Results List -->
+        <Border Grid.Row="2" Classes="option-list">
+            <Grid RowDefinitions="Auto,*">
+                <Border Grid.Row="0" Height="30" Background="{DynamicResource SkuaSurfaceAltBrush}"
+                        BorderBrush="{DynamicResource SkuaBorderBrush}" BorderThickness="0,0,0,1">
+                    <Grid ColumnDefinitions="*,140,86,160,72,76">
+                        <TextBlock Grid.Column="0" Classes="section-label" Text="ITEM / ACCOUNT" Margin="12,0" />
+                        <TextBlock Grid.Column="1" Classes="section-label" Text="QTY / BALANCE" Margin="6,0" />
+                        <TextBlock Grid.Column="2" Classes="section-label" Text="TAG" HorizontalAlignment="Center" />
+                        <TextBlock Grid.Column="3" Classes="section-label" Text="DETAILS" Margin="6,0" />
+                        <TextBlock Grid.Column="4" Classes="section-label" Text="SYNCED" HorizontalAlignment="Center" />
+                        <TextBlock Grid.Column="5" Classes="section-label" Text="ACTION" HorizontalAlignment="Center" />
+                    </Grid>
+                </Border>
+                <ListBox Grid.Row="1" ItemsSource="{Binding Results}" Background="Transparent" BorderThickness="0">
+                    <ListBox.ItemTemplate>
+                        <DataTemplate>
+                            <Grid ColumnDefinitions="*,140,86,160,72,76" MinHeight="40">
+                                <StackPanel Grid.Column="0" Margin="12,4" VerticalAlignment="Center">
+                                    <TextBlock Text="{Binding PrimaryText}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                                    <TextBlock Text="{Binding SecondaryText}" FontSize="10" Foreground="{DynamicResource SkuaMutedTextBrush}" TextTrimming="CharacterEllipsis" />
+                                </StackPanel>
+                                <TextBlock Grid.Column="1" Text="{Binding QuantityText}" Margin="6,0" VerticalAlignment="Center" FontWeight="SemiBold" FontSize="11" />
+                                <Border Grid.Column="2" Classes="chip" HorizontalAlignment="Center" VerticalAlignment="Center" Classes.success="{Binding IsAcTagged}">
+                                    <TextBlock Text="{Binding LocationBadge}" FontSize="10" />
+                                </Border>
+                                <TextBlock Grid.Column="3" Text="{Binding ExtraText}" Margin="6,0" VerticalAlignment="Center" FontSize="10" Foreground="{DynamicResource SkuaMutedTextBrush}" TextTrimming="CharacterEllipsis" />
+                                <TextBlock Grid.Column="4" Text="{Binding LastSyncText}" HorizontalAlignment="Center" VerticalAlignment="Center" FontSize="10" Foreground="{DynamicResource SkuaMutedTextBrush}" />
+                                <Button Grid.Column="5"
+                                        Classes="skua-button small"
+                                        Content="Launch"
+                                        FontSize="10"
+                                        HorizontalAlignment="Center"
+                                        VerticalAlignment="Center"
+                                        IsEnabled="{Binding CanLaunch}"
+                                        Command="{Binding #Root.DataContext.LaunchAccountCommand}"
+                                        CommandParameter="{Binding Username}" />
+                            </Grid>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+                <TextBlock Grid.Row="1"
+                           Text="No vault snapshots yet. Log into accounts with KannaKiwek and they will sync automatically."
+                           HorizontalAlignment="Center" VerticalAlignment="Center" FontSize="11"
+                           Foreground="{DynamicResource SkuaMutedTextBrush}"
+                           IsVisible="{Binding !Results.Count}" />
+            </Grid>
+        </Border>
+    </Grid>
+</UserControl>

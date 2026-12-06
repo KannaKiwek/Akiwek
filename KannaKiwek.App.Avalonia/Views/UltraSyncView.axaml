@@ -1,0 +1,127 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:materialIcons="clr-namespace:Material.Icons.Avalonia;assembly=Material.Icons.Avalonia"
+             xmlns:vms="clr-namespace:Skua.App.Avalonia.ViewModels"
+             mc:Ignorable="d" d:DesignWidth="680" d:DesignHeight="520"
+             x:Class="Skua.App.Avalonia.Views.UltraSyncView">
+    <Grid Margin="14" RowDefinitions="Auto,Auto,*" RowSpacing="12">
+        <!-- Header Card -->
+        <Border Grid.Row="0" Classes="card" Padding="14,12">
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                <StackPanel Spacing="3">
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <materialIcons:MaterialIcon Kind="ShieldSyncOutline" Width="18" Height="18" Foreground="{DynamicResource SkuaAccentBrush}" />
+                        <TextBlock Text="Ultra Boss IPC Coordinator" FontSize="15" FontWeight="Bold" />
+                    </StackPanel>
+                    <TextBlock Text="Sub-millisecond shared-memory taunt rotation with automatic emergency failover on death/stun."
+                               FontSize="11" Foreground="{DynamicResource SkuaMutedTextBrush}" TextWrapping="Wrap" />
+                </StackPanel>
+                <StackPanel Grid.Column="1" VerticalAlignment="Center" HorizontalAlignment="Right" Spacing="4">
+                    <Border Classes="chip" HorizontalAlignment="Right" Classes.success="{Binding IsLocalActive}">
+                        <TextBlock Text="{Binding IsLocalActive, StringFormat='Local: {0}'}" FontSize="10" FontWeight="SemiBold" />
+                    </Border>
+                    <TextBlock Text="{Binding NextTaunterText, StringFormat='Next Turn: {0}'}" FontSize="11" HorizontalAlignment="Right" Foreground="{DynamicResource SkuaTextBrush}" />
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <!-- Configuration & Controls -->
+        <Border Grid.Row="1" Classes="card" Padding="14,12">
+            <StackPanel Spacing="10">
+                <Grid ColumnDefinitions="*,*" ColumnSpacing="12">
+                    <StackPanel Grid.Column="0" Spacing="4">
+                        <TextBlock Classes="section-label" Text="BOSS PRESET" />
+                        <ComboBox ItemsSource="{Binding Presets}" SelectedItem="{Binding SelectedPreset}" HorizontalAlignment="Stretch" />
+                    </StackPanel>
+                    <StackPanel Grid.Column="1" Spacing="4">
+                        <TextBlock Classes="section-label" Text="TAUNT SKILL SLOT" />
+                        <ComboBox ItemsSource="{Binding SkillSlots}" SelectedIndex="{Binding SelectedSkillSlotIndex}" HorizontalAlignment="Stretch" />
+                    </StackPanel>
+                </Grid>
+
+                <Grid ColumnDefinitions="*,*,*" ColumnSpacing="12">
+                    <StackPanel Grid.Column="0" Spacing="4">
+                        <TextBlock Classes="section-label" Text="TAUNT INTERVAL (MS)" />
+                        <NumericUpDown Value="{Binding TauntIntervalMs}" Minimum="1000" Maximum="15000" Increment="100" />
+                    </StackPanel>
+                    <StackPanel Grid.Column="1" Spacing="4">
+                        <TextBlock Classes="section-label" Text="PARTY SIZE" />
+                        <NumericUpDown Value="{Binding PartySize}" Minimum="2" Maximum="8" Increment="1" />
+                    </StackPanel>
+                    <StackPanel Grid.Column="2" Spacing="4">
+                        <TextBlock Classes="section-label" Text="SLOT ORDER (0 = AUTO)" />
+                        <NumericUpDown Value="{Binding ManualOrder}" Minimum="0" Maximum="8" Increment="1" />
+                    </StackPanel>
+                </Grid>
+
+                <WrapPanel Orientation="Horizontal" Margin="0,4,0,0">
+                    <Button Classes="skua-button skua-primary" Margin="0,0,8,6" Command="{Binding ToggleLocalCommand}">
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <materialIcons:MaterialIcon Kind="PlayCircleOutline" Width="15" Height="15" />
+                            <TextBlock Text="Toggle This Tab" />
+                        </StackPanel>
+                    </Button>
+                    <Button Classes="skua-button" Margin="0,0,8,6" Command="{Binding BroadcastStartAllCommand}">
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <materialIcons:MaterialIcon Kind="Broadcast" Width="15" Height="15" />
+                            <TextBlock Text="Enable All Tabs" />
+                        </StackPanel>
+                    </Button>
+                    <Button Classes="skua-button skua-danger-soft" Margin="0,0,8,6" Command="{Binding BroadcastStopAllCommand}">
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <materialIcons:MaterialIcon Kind="StopCircleOutline" Width="15" Height="15" />
+                            <TextBlock Text="Stop All Tabs" />
+                        </StackPanel>
+                    </Button>
+                    <Button Classes="skua-button" Margin="0,0,8,6" Command="{Binding ResetRotationCommand}">
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <materialIcons:MaterialIcon Kind="Restart" Width="15" Height="15" />
+                            <TextBlock Text="Reset Rotation" />
+                        </StackPanel>
+                    </Button>
+                    <TextBlock Text="{Binding LastTauntElapsedText, StringFormat='Last Taunt: {0}'}"
+                               VerticalAlignment="Center" Margin="6,0,0,6" FontSize="11"
+                               Foreground="{DynamicResource SkuaMutedTextBrush}" />
+                </WrapPanel>
+            </StackPanel>
+        </Border>
+
+        <!-- Live Party Table -->
+        <Border Grid.Row="2" Classes="option-list">
+            <Grid RowDefinitions="Auto,*">
+                <Border Grid.Row="0" Height="30" Background="{DynamicResource SkuaSurfaceAltBrush}"
+                        BorderBrush="{DynamicResource SkuaBorderBrush}" BorderThickness="0,0,0,1">
+                    <Grid ColumnDefinitions="*,140,70,70,70,70">
+                        <TextBlock Grid.Column="0" Classes="section-label" Text="ACCOUNT" Margin="12,0" />
+                        <TextBlock Grid.Column="1" Classes="section-label" Text="MAP / ROOM" Margin="6,0" />
+                        <TextBlock Grid.Column="2" Classes="section-label" Text="ALIVE" HorizontalAlignment="Center" />
+                        <TextBlock Grid.Column="3" Classes="section-label" Text="READY" HorizontalAlignment="Center" />
+                        <TextBlock Grid.Column="4" Classes="section-label" Text="TAUNTS" HorizontalAlignment="Center" />
+                        <TextBlock Grid.Column="5" Classes="section-label" Text="TURN" HorizontalAlignment="Center" />
+                    </Grid>
+                </Border>
+                <ListBox Grid.Row="1" ItemsSource="{Binding Members}" Background="Transparent" BorderThickness="0">
+                    <ListBox.ItemTemplate>
+                        <DataTemplate>
+                            <Grid ColumnDefinitions="*,140,70,70,70,70" Height="34">
+                                <TextBlock Grid.Column="0" Text="{Binding Username}" Margin="12,0" VerticalAlignment="Center" FontWeight="SemiBold" />
+                                <TextBlock Grid.Column="1" Text="{Binding MapName}" Margin="6,0" VerticalAlignment="Center" FontSize="11" Foreground="{DynamicResource SkuaMutedTextBrush}" />
+                                <TextBlock Grid.Column="2" Text="{Binding Alive}" HorizontalAlignment="Center" VerticalAlignment="Center" FontSize="11" />
+                                <TextBlock Grid.Column="3" Text="{Binding SkillReady}" HorizontalAlignment="Center" VerticalAlignment="Center" FontSize="11" />
+                                <TextBlock Grid.Column="4" Text="{Binding TauntCount}" HorizontalAlignment="Center" VerticalAlignment="Center" FontSize="11" />
+                                <TextBlock Grid.Column="5" Text="{Binding IsCurrentTurn}" HorizontalAlignment="Center" VerticalAlignment="Center" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource SkuaAccentBrush}" />
+                            </Grid>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+                <TextBlock Grid.Row="1"
+                           Text="No active tabs in Ultra Boss Sync yet. Click 'Enable All Tabs' when your party is in the boss room."
+                           HorizontalAlignment="Center" VerticalAlignment="Center" FontSize="11"
+                           Foreground="{DynamicResource SkuaMutedTextBrush}"
+                           IsVisible="{Binding !Members.Count}" />
+            </Grid>
+        </Border>
+    </Grid>
+</UserControl>
