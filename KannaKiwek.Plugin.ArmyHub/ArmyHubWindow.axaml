@@ -19,7 +19,7 @@
         <Grid RowDefinitions="Auto,*">
             <shell:WindowTitleBar Grid.Row="0" TitleText="Army Command Hub" />
 
-            <Grid Grid.Row="1" Margin="14" RowDefinitions="Auto,*,Auto">
+            <Grid Grid.Row="1" Margin="14" RowDefinitions="Auto,Auto,*,Auto">
                 <!-- Header -->
                 <DockPanel Grid.Row="0" Margin="0,0,0,10">
                     <StackPanel DockPanel.Dock="Left" Spacing="2">
@@ -64,11 +64,57 @@
                     </StackPanel>
                 </DockPanel>
 
+                <!-- Live Progress & Activity Banner -->
+                <Border Grid.Row="1"
+                        Margin="0,0,0,10"
+                        Padding="10,8"
+                        CornerRadius="8"
+                        Background="{DynamicResource SkuaSurfaceAltBrush}"
+                        BorderBrush="{DynamicResource SkuaBorderBrush}"
+                        BorderThickness="1">
+                    <StackPanel Spacing="6">
+                        <Grid ColumnDefinitions="Auto,*,Auto">
+                            <Border x:Name="LiveStatePill"
+                                    Grid.Column="0"
+                                    Background="#475569"
+                                    CornerRadius="4"
+                                    Padding="8,3"
+                                    Margin="0,0,10,0"
+                                    VerticalAlignment="Center">
+                                <TextBlock x:Name="LiveStateBadgeText"
+                                           Text="MEMINDAI"
+                                           FontSize="10"
+                                           FontWeight="Bold"
+                                           Foreground="White" />
+                            </Border>
+                            <TextBlock x:Name="LiveBannerText"
+                                       Grid.Column="1"
+                                       VerticalAlignment="Center"
+                                       FontSize="12"
+                                       FontWeight="SemiBold"
+                                       Foreground="{DynamicResource SkuaTextBrush}"
+                                       TextTrimming="CharacterEllipsis"
+                                       Text="Memindai aktivitas army..." />
+                            <TextBlock x:Name="LiveUpdatedText"
+                                       Grid.Column="2"
+                                       VerticalAlignment="Center"
+                                       FontSize="10"
+                                       Margin="10,0,0,0"
+                                       Foreground="{DynamicResource SkuaMutedTextBrush}"
+                                       Text="Live" />
+                        </Grid>
+                        <ProgressBar x:Name="LiveProgressBar"
+                                     IsIndeterminate="True"
+                                     Height="4"
+                                     IsVisible="False" />
+                    </StackPanel>
+                </Border>
+
                 <!-- 4 Main Command Tabs -->
-                <TabControl Grid.Row="1">
+                <TabControl Grid.Row="2">
                     <!-- TAB 1: LIVE SQUAD (#1, #2, #4, #8, #9) -->
                     <TabItem Header="Live Squad &amp; Sync">
-                        <Grid Margin="6,10,6,6" RowDefinitions="Auto,Auto,*">
+                        <Grid Margin="6,10,6,6" RowDefinitions="Auto,Auto,*,Auto">
                             <!-- Leader & Private Room Guard (#2) & Ready-Check (#4) -->
                             <Border Grid.Row="0"
                                     Background="{DynamicResource SkuaSurfaceAltBrush}"
@@ -92,7 +138,10 @@
                                         <TextBox x:Name="GuardCellBox" Width="80" Height="30" Margin="0,0,8,4" Text="Enter" />
 
                                         <Button Classes="skua-button skua-primary" Height="30" Padding="10,0" Margin="0,0,6,4" Content="Gen &amp; Sync Room" Click="GenSyncRoom_Click" />
-                                        <CheckBox x:Name="RoomGuardCheck" Content="Anti-Desync Room Guard" VerticalAlignment="Center" Margin="4,0,6,4" IsCheckedChanged="RoomGuardCheck_Changed" />
+                                        <CheckBox x:Name="RoomGuardCheck" Content="Anti-Desync Room Guard" VerticalAlignment="Center" Margin="4,0,10,4" IsCheckedChanged="RoomGuardCheck_Changed" />
+
+                                        <Button Classes="skua-button" Height="30" Padding="10,0" Margin="0,0,6,4" Content="Sync Server" Click="SyncServer_Click" ToolTip.Tip="Pindahkan semua akun lain ke server Leader sekarang" />
+                                        <CheckBox x:Name="AutoSyncServerCheck" Content="Auto Pindah Server Leader" VerticalAlignment="Center" Margin="4,0,6,4" IsCheckedChanged="AutoSyncServerCheck_Changed" />
                                     </WrapPanel>
 
                                     <!-- Ready-Check (#4) & Group Watchdog (#8) -->
@@ -116,12 +165,12 @@
 
                             <!-- Live Columns Header -->
                             <Grid Grid.Row="1" Margin="8,0,8,4" ColumnDefinitions="130,95,120,90,115,*,140">
-                                <TextBlock Grid.Column="0" Text="AKUN" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource SkuaMutedTextBrush}" />
+                                <TextBlock Grid.Column="0" Text="AKUN / SERVER" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource SkuaMutedTextBrush}" />
                                 <TextBlock Grid.Column="1" Text="STATUS" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource SkuaMutedTextBrush}" />
                                 <TextBlock Grid.Column="2" Text="MAP / ROOM" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource SkuaMutedTextBrush}" />
                                 <TextBlock Grid.Column="3" Text="HP / READY" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource SkuaMutedTextBrush}" />
                                 <TextBlock Grid.Column="4" Text="CLASS" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource SkuaMutedTextBrush}" />
-                                <TextBlock Grid.Column="5" Text="SCRIPT / STALL" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource SkuaMutedTextBrush}" />
+                                <TextBlock Grid.Column="5" Text="AKTIVITAS LIVE / SCRIPT" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource SkuaMutedTextBrush}" />
                                 <TextBlock Grid.Column="6" Text="AKSI CEPAT" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource SkuaMutedTextBrush}" HorizontalAlignment="Right" />
                             </Grid>
 
@@ -139,7 +188,7 @@
                                                 <Grid ColumnDefinitions="130,95,120,90,115,*,140">
                                                     <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,6,0">
                                                         <TextBlock Text="{Binding AccountTitle}" FontSize="12" FontWeight="Bold" Foreground="{DynamicResource SkuaTextBrush}" TextTrimming="CharacterEllipsis" />
-                                                        <TextBlock Text="{Binding ServerAndRam}" FontSize="10" Foreground="{DynamicResource SkuaMutedTextBrush}" />
+                                                        <TextBlock Text="{Binding ServerAndRam}" FontSize="10" Foreground="{Binding ServerBrush}" />
                                                     </StackPanel>
 
                                                     <Border Grid.Column="1" Background="{Binding StatusBrush}" CornerRadius="4" Padding="6,3" HorizontalAlignment="Left" VerticalAlignment="Center">
@@ -162,8 +211,8 @@
                                                     </StackPanel>
 
                                                     <StackPanel Grid.Column="5" VerticalAlignment="Center" Margin="0,0,6,0">
-                                                        <TextBlock Text="{Binding ScriptDisplay}" FontSize="11" Foreground="{DynamicResource SkuaTextBrush}" TextTrimming="CharacterEllipsis" />
-                                                        <TextBlock Text="{Binding StallAndDeathsText}" FontSize="10" Foreground="{DynamicResource SkuaMutedTextBrush}" />
+                                                        <TextBlock Text="{Binding ActivityText}" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource SkuaTextBrush}" TextTrimming="CharacterEllipsis" />
+                                                        <TextBlock Text="{Binding ScriptAndStallText}" FontSize="10" Foreground="{DynamicResource SkuaMutedTextBrush}" TextTrimming="CharacterEllipsis" />
                                                     </StackPanel>
 
                                                     <StackPanel Grid.Column="6" Orientation="Horizontal" Spacing="4" HorizontalAlignment="Right" VerticalAlignment="Center">
@@ -177,6 +226,26 @@
                                     </ItemsControl.ItemTemplate>
                                 </ItemsControl>
                             </ScrollViewer>
+
+                            <!-- Live Activity Log Feed -->
+                            <Border Grid.Row="3"
+                                    Margin="0,8,0,0"
+                                    Padding="8,6"
+                                    CornerRadius="6"
+                                    Background="{DynamicResource SkuaSurfaceAltBrush}"
+                                    BorderBrush="{DynamicResource SkuaBorderBrush}"
+                                    BorderThickness="1">
+                                <StackPanel Spacing="3">
+                                    <TextBlock Text="LOG AKTIVITAS LIVE" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource SkuaMutedTextBrush}" />
+                                    <TextBlock x:Name="ActivityLogText"
+                                               FontFamily="Consolas"
+                                               FontSize="10"
+                                               Foreground="{DynamicResource SkuaTextBrush}"
+                                               TextWrapping="Wrap"
+                                               MaxHeight="74"
+                                               Text="Belum ada aktivitas tercatat." />
+                                </StackPanel>
+                            </Border>
                         </Grid>
                     </TabItem>
 
@@ -368,7 +437,7 @@
 
                 <!-- Footer Status -->
                 <TextBlock x:Name="FooterStatusText"
-                           Grid.Row="2"
+                           Grid.Row="3"
                            Margin="0,8,0,0"
                            FontSize="11"
                            Foreground="{DynamicResource SkuaMutedTextBrush}"

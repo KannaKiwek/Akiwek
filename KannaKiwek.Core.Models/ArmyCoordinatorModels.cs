@@ -131,6 +131,15 @@ public sealed class ArmyMemberTelemetry
 
     [JsonPropertyName("OwnedKeyItems")]
     public List<string> OwnedKeyItems { get; set; } = new();
+
+    [JsonPropertyName("IsBusy")]
+    public bool IsBusy { get; set; }
+
+    [JsonPropertyName("CurrentActivity")]
+    public string CurrentActivity { get; set; } = string.Empty;
+
+    [JsonPropertyName("ActivityUpdatedUtc")]
+    public DateTime ActivityUpdatedUtc { get; set; }
 }
 
 public sealed class ArmySharedConfig
@@ -215,6 +224,12 @@ public sealed class ArmySharedConfig
 
     [JsonPropertyName("ExtraTrackedItems")]
     public List<string> ExtraTrackedItems { get; set; } = new();
+
+    [JsonPropertyName("AutoSyncServerWithLeader")]
+    public bool AutoSyncServerWithLeader { get; set; }
+
+    [JsonPropertyName("LeaderServerName")]
+    public string LeaderServerName { get; set; } = string.Empty;
 }
 
 public sealed class ArmyCommandEnvelope

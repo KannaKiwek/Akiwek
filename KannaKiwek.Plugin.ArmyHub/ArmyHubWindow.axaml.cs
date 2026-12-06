@@ -97,6 +97,7 @@ public partial class ArmyHubWindow : Window
             GuardRoomBox.Text = cfg.GuardRoom > 0 ? cfg.GuardRoom.ToString() : string.Empty;
             GuardCellBox.Text = string.IsNullOrWhiteSpace(cfg.GuardCell) ? "Enter" : cfg.GuardCell;
             RoomGuardCheck.IsChecked = cfg.RoomGuardEnabled;
+            AutoSyncServerCheck.IsChecked = cfg.AutoSyncServerWithLeader;
 
             WipeResetCheck.IsChecked = cfg.CoordinatedWipeResetEnabled;
             WipeThresholdBox.Text = Math.Max(1, cfg.WipeDeathThreshold).ToString();
@@ -130,11 +131,88 @@ public partial class ArmyHubWindow : Window
         ArmySharedConfig cfg = _coordinator.LoadConfig();
 
         UpdateLeaderCombo(cfg);
-        UpdateHeaderSummary(cfg);
-        LiveMembersControl.ItemsSource = _latestMembers.Select(m => new LiveMemberRow(m, cfg.LeaderUsername)).ToList();
+        string leaderServer = !string.IsNullOrWhiteSpace(ResolveLeader()?.ServerName)
+            ? ResolveLeader()!.ServerName
+            : cfg.LeaderServerName;
+
+        UpdateHeaderSummary(cfg, leaderServer);
+        UpdateLiveProgressBanner(cfg, leaderServer);
+        LiveMembersControl.ItemsSource = _latestMembers.Select(m => new LiveMemberRow(m, cfg.LeaderUsername, leaderServer)).ToList();
         GoalMembersControl.ItemsSource = _latestMembers.Select(m => new GoalMemberRow(m, cfg)).ToList();
+        UpdateActivityLogDisplay();
         EvaluatePreFlightRows();
         RefreshProgressionMatrix();
+    }
+
+    private void UpdateActivityLogDisplay()
+    {
+        if (_coordinator == null || ActivityLogText == null)
+            return;
+
+        List<string> logs = _coordinator.ReadActivityLog();
+        ActivityLogText.Text = logs.Count > 0
+            ? string.Join(Environment.NewLine, logs.TakeLast(5))
+            : "Belum ada aktivitas army tercatat.";
+    }
+
+    private void UpdateLiveProgressBanner(ArmySharedConfig cfg, string leaderServer)
+    {
+        if (LiveStatePill == null || LiveStateBadgeText == null || LiveBannerText == null || LiveUpdatedText == null || LiveProgressBar == null)
+            return;
+
+        List<ArmyMemberTelemetry> busyMembers = _latestMembers.Where(m => m.IsBusy).ToList();
+        List<ArmyMemberTelemetry> syncingMembers = _latestMembers.Where(m => m.Status is "Syncing" or "Relogging").ToList();
+        List<ArmyMemberTelemetry> issueMembers = _latestMembers.Where(m => m.Status is "Stuck" or "Dead" or "Offline").ToList();
+        int serverMismatches = string.IsNullOrWhiteSpace(leaderServer)
+            ? 0
+            : _latestMembers.Count(m => m.Playing && !string.IsNullOrWhiteSpace(m.ServerName)
+                && !string.Equals(m.ServerName, leaderServer, StringComparison.OrdinalIgnoreCase));
+
+        bool isWorking = busyMembers.Count > 0 || cfg.ReadyCheckActive;
+        LiveProgressBar.IsVisible = isWorking;
+
+        if (syncingMembers.Count > 0)
+        {
+            LiveStatePill.Background = new SolidColorBrush(Color.Parse("#0284C7"));
+            LiveStateBadgeText.Text = "SYNCING";
+        }
+        else if (busyMembers.Count > 0)
+        {
+            LiveStatePill.Background = new SolidColorBrush(Color.Parse("#15803D"));
+            LiveStateBadgeText.Text = "BERJALAN";
+        }
+        else if (issueMembers.Count > 0)
+        {
+            LiveStatePill.Background = new SolidColorBrush(Color.Parse("#B91C1C"));
+            LiveStateBadgeText.Text = "ISSUE";
+        }
+        else
+        {
+            LiveStatePill.Background = new SolidColorBrush(Color.Parse("#475569"));
+            LiveStateBadgeText.Text = "SIAP / IDLE";
+        }
+
+        string mismatchNote = serverMismatches > 0 ? $" • ⚠ {serverMismatches} akun beda server" : string.Empty;
+
+        if (_latestMembers.Count == 0)
+        {
+            LiveBannerText.Text = "Belum ada tab client terdeteksi.";
+        }
+        else if (busyMembers.Count > 0)
+        {
+            string topActivities = string.Join(" • ", busyMembers.Take(2).Select(m => $"{m.Username}: {m.CurrentActivity}"));
+            LiveBannerText.Text = $"{busyMembers.Count}/{_latestMembers.Count} aktif • {topActivities}{mismatchNote}";
+        }
+        else if (issueMembers.Count > 0)
+        {
+            LiveBannerText.Text = $"{issueMembers.Count} akun bermasalah ({string.Join(", ", issueMembers.Take(2).Select(m => $"{m.Username}:{m.Status}"))}){mismatchNote}";
+        }
+        else
+        {
+            LiveBannerText.Text = $"Semua akun sedang diam (Idle) — tidak ada script/sync berjalan.{mismatchNote}";
+        }
+
+        LiveUpdatedText.Text = $"Update {DateTime.Now:HH:mm:ss}";
     }
 
     private void UpdateLeaderCombo(ArmySharedConfig cfg)
@@ -161,20 +239,23 @@ public partial class ArmyHubWindow : Window
         }
     }
 
-    private void UpdateHeaderSummary(ArmySharedConfig cfg)
+    private void UpdateHeaderSummary(ArmySharedConfig cfg, string leaderServer)
     {
         int total = _latestMembers.Count;
         int playing = _latestMembers.Count(m => m.Playing);
-        int farming = _latestMembers.Count(m => m.Status == "Farming");
+        int busy = _latestMembers.Count(m => m.IsBusy);
         int issues = _latestMembers.Count(m => m.Status is "Stuck" or "Dead" or "Offline");
         string guard = cfg.RoomGuardEnabled && !string.IsNullOrWhiteSpace(cfg.GuardMap)
             ? $" • Guard: /{cfg.GuardMap}-{cfg.GuardRoom}"
+            : string.Empty;
+        string srv = !string.IsNullOrWhiteSpace(leaderServer)
+            ? $" • Server: {leaderServer}"
             : string.Empty;
         string ready = cfg.ReadyCheckActive
             ? $" • Ready: {_latestMembers.Count(m => m.IsReady)}/{playing}"
             : string.Empty;
 
-        HeaderSummaryText.Text = $"{total} tab terdeteksi • {playing} in-game • {farming} farming • {issues} bermasalah{guard}{ready}";
+        HeaderSummaryText.Text = $"{total} tab terdeteksi • {playing} in-game • {busy} berjalan • {issues} bermasalah{srv}{guard}{ready}";
     }
 
     private ArmyMemberTelemetry? ResolveLeader()
@@ -196,8 +277,75 @@ public partial class ArmyHubWindow : Window
 
         ArmySharedConfig cfg = _coordinator.LoadConfig();
         cfg.LeaderUsername = chosen;
+        ArmyMemberTelemetry? chosenMember = _latestMembers.FirstOrDefault(m => string.Equals(m.Username, chosen, StringComparison.OrdinalIgnoreCase));
+        if (chosenMember != null && !string.IsNullOrWhiteSpace(chosenMember.ServerName))
+            cfg.LeaderServerName = chosenMember.ServerName;
         _coordinator.SaveConfig(cfg);
+        _coordinator.AppendActivityLog($"Leader diatur ke {chosen} (Server: {(string.IsNullOrWhiteSpace(cfg.LeaderServerName) ? "-" : cfg.LeaderServerName)}).");
         SetStatus($"Leader diatur ke {chosen}.");
+    }
+
+    private void SyncServer_Click(object? sender, RoutedEventArgs e)
+    {
+        if (_coordinator == null)
+            return;
+
+        ArmyMemberTelemetry? leader = ResolveLeader();
+        if (leader == null || !leader.Playing || string.IsNullOrWhiteSpace(leader.ServerName))
+        {
+            SetStatus("Leader belum login di server manapun.");
+            return;
+        }
+
+        ArmySharedConfig cfg = _coordinator.LoadConfig();
+        cfg.LeaderUsername = leader.Username;
+        cfg.LeaderServerName = leader.ServerName;
+        _coordinator.SaveConfig(cfg);
+
+        List<ArmyMemberTelemetry> toMove = _latestMembers
+            .Where(m => m.Playing && m.Pid != leader.Pid
+                && !string.Equals(m.ServerName, leader.ServerName, StringComparison.OrdinalIgnoreCase))
+            .ToList();
+
+        if (toMove.Count == 0)
+        {
+            _coordinator.AppendActivityLog($"Sync Server: seluruh akun sudah berada di {leader.ServerName}.");
+            SetStatus($"Semua akun sudah berada di server {leader.ServerName}.");
+            return;
+        }
+
+        foreach (ArmyMemberTelemetry m in toMove)
+        {
+            _coordinator.SendTargetedCommand(m.Pid, "SyncServer", new Dictionary<string, string>
+            {
+                ["server"] = leader.ServerName
+            });
+        }
+
+        _coordinator.AppendActivityLog($"Sync Server: memindahkan {toMove.Count} akun ke server {leader.ServerName}...");
+        SetStatus($"Memindahkan {toMove.Count} akun ke server {leader.ServerName}...");
+    }
+
+    private void AutoSyncServerCheck_Changed(object? sender, RoutedEventArgs e)
+    {
+        if (_suppressUiEvents || _coordinator == null)
+            return;
+
+        ArmySharedConfig cfg = _coordinator.LoadConfig();
+        cfg.AutoSyncServerWithLeader = AutoSyncServerCheck.IsChecked == true;
+        ArmyMemberTelemetry? leader = ResolveLeader();
+        if (leader != null && !string.IsNullOrWhiteSpace(leader.ServerName))
+        {
+            cfg.LeaderUsername = leader.Username;
+            cfg.LeaderServerName = leader.ServerName;
+        }
+        _coordinator.SaveConfig(cfg);
+        _coordinator.AppendActivityLog(cfg.AutoSyncServerWithLeader
+            ? $"Auto Pindah Server Leader diaktifkan (Target: {(string.IsNullOrWhiteSpace(cfg.LeaderServerName) ? "Server Leader" : cfg.LeaderServerName)})."
+            : "Auto Pindah Server Leader dimatikan.");
+        SetStatus(cfg.AutoSyncServerWithLeader
+            ? "Auto Pindah Server Leader diaktifkan."
+            : "Auto Pindah Server Leader dimatikan.");
     }
 
     private void GenSyncRoom_Click(object? sender, RoutedEventArgs e)
@@ -742,11 +890,15 @@ public sealed class LiveMemberRow
     private static readonly IBrush _pausedBrush = new SolidColorBrush(Color.Parse("#D97706"));
     private static readonly IBrush _stuckBrush = new SolidColorBrush(Color.Parse("#DC2626"));
     private static readonly IBrush _relogBrush = new SolidColorBrush(Color.Parse("#7C3AED"));
+    private static readonly IBrush _syncBrush = new SolidColorBrush(Color.Parse("#0284C7"));
     private static readonly IBrush _idleBrush = new SolidColorBrush(Color.Parse("#475569"));
+    private static readonly IBrush _mutedTextBrush = new SolidColorBrush(Color.Parse("#94A3B8"));
+    private static readonly IBrush _warnServerBrush = new SolidColorBrush(Color.Parse("#F59E0B"));
 
     public int Pid { get; }
     public string AccountTitle { get; }
     public string ServerAndRam { get; }
+    public IBrush ServerBrush { get; }
     public string Status { get; }
     public IBrush StatusBrush { get; }
     public string MapRoomText { get; }
@@ -756,21 +908,32 @@ public sealed class LiveMemberRow
     public IBrush ReadyBrush { get; }
     public string ClassName { get; }
     public string RankText { get; }
-    public string ScriptDisplay { get; }
-    public string StallAndDeathsText { get; }
+    public string ActivityText { get; }
+    public string ScriptAndStallText { get; }
 
-    public LiveMemberRow(ArmyMemberTelemetry m, string leaderName)
+    public LiveMemberRow(ArmyMemberTelemetry m, string leaderName, string leaderServer)
     {
         Pid = m.Pid;
         bool isLeader = !string.IsNullOrWhiteSpace(leaderName)
             && string.Equals(m.Username, leaderName, StringComparison.OrdinalIgnoreCase);
         AccountTitle = isLeader ? $"★ {m.Username}" : m.Username;
-        ServerAndRam = $"{(string.IsNullOrWhiteSpace(m.ServerName) ? "-" : m.ServerName)} • {m.WorkingSetMb} MB";
+        string serverLabel = string.IsNullOrWhiteSpace(m.ServerName) ? "-" : m.ServerName;
+        bool serverMismatch = !isLeader
+            && m.Playing
+            && !string.IsNullOrWhiteSpace(leaderServer)
+            && !string.IsNullOrWhiteSpace(m.ServerName)
+            && !string.Equals(m.ServerName, leaderServer, StringComparison.OrdinalIgnoreCase);
+        ServerAndRam = serverMismatch
+            ? $"{serverLabel} (Beda!) • {m.WorkingSetMb} MB"
+            : $"{serverLabel} • {m.WorkingSetMb} MB";
+        ServerBrush = serverMismatch ? _warnServerBrush : _mutedTextBrush;
+
         Status = m.Status.ToUpperInvariant();
         StatusBrush = m.Status switch
         {
             "Farming" => _farmBrush,
             "Supporting" => _supportBrush,
+            "Syncing" => _syncBrush,
             "Paused" => _pausedBrush,
             "Stuck" or "Dead" or "Offline" => _stuckBrush,
             "Relogging" => _relogBrush,
@@ -784,8 +947,13 @@ public sealed class LiveMemberRow
         ReadyBrush = m.ReadyCheckActive && !m.IsReady ? _stuckBrush : _farmBrush;
         ClassName = string.IsNullOrWhiteSpace(m.ClassName) ? "-" : m.ClassName;
         RankText = m.ClassRank > 0 ? $"Rank {m.ClassRank}" : string.Empty;
-        ScriptDisplay = string.IsNullOrWhiteSpace(m.LoadedScriptName) ? "(No Script)" : m.LoadedScriptName;
-        StallAndDeathsText = $"Stall: {m.StallSeconds}s • Deaths(60s): {m.RecentDeaths60s}";
+
+        ActivityText = string.IsNullOrWhiteSpace(m.CurrentActivity)
+            ? (m.IsBusy ? "Sedang berjalan..." : "Idle")
+            : m.CurrentActivity;
+        string scriptName = string.IsNullOrWhiteSpace(m.LoadedScriptName) ? "No Script" : m.LoadedScriptName;
+        int pingAge = Math.Max(0, (int)(DateTime.UtcNow - m.LastHeartbeatUtc).TotalSeconds);
+        ScriptAndStallText = $"{scriptName} • Stall: {m.StallSeconds}s • Ping: {pingAge}d";
     }
 }
 

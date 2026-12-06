@@ -20,4 +20,7 @@ public interface IArmyCoordinatorService
     void SendTargetedCommand(int targetPid, string action, Dictionary<string, string>? parameters = null);
 
     int GeneratePrivateRoomNumber();
+
+    List<string> ReadActivityLog();
+    void AppendActivityLog(string message);
 }

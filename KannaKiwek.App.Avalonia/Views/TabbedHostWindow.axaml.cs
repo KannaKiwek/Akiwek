@@ -4832,10 +4832,25 @@ public partial class TabbedHostWindow : Window
                 }
 
                 int playing = members.Count(m => m.Playing);
+                int busy = members.Count(m => m.IsBusy);
+                int syncing = members.Count(m => m.Status is "Syncing" or "Relogging");
                 int issues = members.Count(m => m.Status is "Stuck" or "Dead" or "Offline");
-                string label = issues > 0
-                    ? $"Army ({issues} ISSUE)"
-                    : $"Army ({playing}/{members.Count})";
+                string label;
+                if (issues > 0)
+                    label = $"Army: {issues} ISSUE";
+                else if (syncing > 0)
+                    label = $"Army: Syncing ({syncing})...";
+                else if (busy > 0)
+                    label = $"Army: {busy}/{members.Count} Aktif";
+                else
+                    label = $"Army: Idle ({playing}/{members.Count})";
+
+                string tooltipSummary = string.Join(Environment.NewLine, members.Select(m =>
+                {
+                    string act = string.IsNullOrWhiteSpace(m.CurrentActivity) ? m.Status : m.CurrentActivity;
+                    string srv = string.IsNullOrWhiteSpace(m.ServerName) ? "-" : m.ServerName;
+                    return $"{m.Username} [{srv}]: {act}";
+                }));
 
                 Dispatcher.UIThread.Post(() =>
                 {
@@ -4844,9 +4859,16 @@ public partial class TabbedHostWindow : Window
                         ArmyHubStatusText.Text = label;
                         if (issues > 0)
                             ArmyHubStatusText.Foreground = global::Avalonia.Media.Brush.Parse("#F87171");
+                        else if (syncing > 0)
+                            ArmyHubStatusText.Foreground = global::Avalonia.Media.Brush.Parse("#38BDF8");
+                        else if (busy > 0)
+                            ArmyHubStatusText.Foreground = global::Avalonia.Media.Brush.Parse("#34D399");
                         else
                             ArmyHubStatusText.ClearValue(TextBlock.ForegroundProperty);
                     }
+
+                    if (ArmyHubButton != null && !string.IsNullOrWhiteSpace(tooltipSummary))
+                        ToolTip.SetTip(ArmyHubButton, tooltipSummary);
                 });
             }
             catch { }
@@ -4864,6 +4886,54 @@ public partial class TabbedHostWindow : Window
             coord.SendTargetedCommand(pid, "OpenArmyHub");
         else
             coord.SendBroadcastCommand("OpenArmyHub");
+    }
+
+    private void QuickSyncServer_Click(object? sender, RoutedEventArgs e)
+    {
+        var coord = GetCoordinator();
+        if (coord == null)
+            return;
+
+        Task.Run(() =>
+        {
+            List<ArmyMemberTelemetry> members = coord.ReadLiveMembers().Where(m => m.Playing).ToList();
+            if (members.Count == 0)
+                return;
+
+            ArmySharedConfig cfg = coord.LoadConfig();
+            int activePid = GetActiveTabPid();
+            ArmyMemberTelemetry? leader = members.FirstOrDefault(m =>
+                    !string.IsNullOrWhiteSpace(cfg.LeaderUsername)
+                    && string.Equals(m.Username, cfg.LeaderUsername, StringComparison.OrdinalIgnoreCase))
+                ?? members.FirstOrDefault(m => m.Pid == activePid)
+                ?? members[0];
+
+            if (string.IsNullOrWhiteSpace(leader.ServerName))
+                return;
+
+            cfg.LeaderUsername = leader.Username;
+            cfg.LeaderServerName = leader.ServerName;
+            coord.SaveConfig(cfg);
+
+            int moved = 0;
+            foreach (ArmyMemberTelemetry m in members)
+            {
+                if (m.Pid == leader.Pid)
+                    continue;
+                if (string.Equals(m.ServerName, leader.ServerName, StringComparison.OrdinalIgnoreCase))
+                    continue;
+
+                moved++;
+                coord.SendTargetedCommand(m.Pid, "SyncServer", new Dictionary<string, string>
+                {
+                    ["server"] = leader.ServerName
+                });
+            }
+
+            coord.AppendActivityLog(moved > 0
+                ? $"Quick Sync Server: memindahkan {moved} akun ke {leader.ServerName} (Leader: {leader.Username})."
+                : $"Semua akun sudah berada di server {leader.ServerName}.");
+        });
     }
 
     private void QuickSyncRoom_Click(object? sender, RoutedEventArgs e)
