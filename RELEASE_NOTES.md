@@ -2,8 +2,9 @@
 
 ## What's New in 2.1.6
 
-### Event Tracker Plugin & KannaKiwek Identity
-- **Event Tracker Plugin (`Plugins -> Event Tracker`)**: Automatic monthly AQW seasonal event calendar (`EST` server time + live `game.aq.com` release banner + overlap/carry-over detection), real-time story quest progress tracking per chapter (`SELESAI` / `KURANG N QUEST` / `ADA UPDATE`), **Baru Diupdate** filter, batch **Check Semua Live** map verification, missing quest clipboard copy, Explorer shortcut, and 1-click **Run Main** / **Run All Seasonal**.
+### Army Command Hub, Event Tracker & KannaKiwek Identity
+- **Army Command Hub (`Plugins -> Army Hub` & Tabbed Host Quick Army Bar)**: Live multi-tab squad telemetry (`Idle`/`Farming`/`Supporting`/`Stuck`), Anti-Desync Private Room Guard, Ready-Check barrier with Auto-Start, Comp Presets (Ultra Bosses/Farm/Story) & Pre-Flight Scroll/Elixir checks, Shared Goal **Stay Support Until All Done**, Coordinated Wipe Reset & Group Stall Watchdog, and a 6-Pillar Progression Matrix (Event Bulanan, Farming Class, Badges, Forge Enhancements, Boost Gear 51%/75%, Ultra Bosses).
+- **Event Tracker Plugin (`Plugins -> Event Tracker`)**: Automatic monthly AQW seasonal event calendar (`EST` server time + live `game.aq.com` release banner + overlap/carry-over detection), real-time story quest progress tracking per chapter (`SELESAI` / `KURANG N QUEST` / `ADA UPDATE`) with 1-click per-chapter **Start**, **Baru Diupdate** filter, batch **Check Semua Live** map verification, missing quest clipboard copy, Explorer shortcut, and 1-click **Run Main** / **Run All Seasonal**.
 - **Custom KannaKiwek Identity**: Standalone `KannaKiwek.sln` & `KannaKiwek.*` solution structure, `KannaKiwek.exe` and `KannaKiwek.Manager.exe` executables, and custom Royal Gold (Manager) and Platinum-Amethyst (Client) emblems.
 
 ### Ultra-Lean Performance & Multi-Tab Reliability

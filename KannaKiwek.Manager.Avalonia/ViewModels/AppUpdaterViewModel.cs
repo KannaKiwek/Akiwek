@@ -245,7 +245,8 @@ public partial class AppUpdaterViewModel : ObservableObject
                 @"KannaKiwek.Plugin.ButlerV5\KannaKiwek.Plugin.ButlerV5.csproj",
                 @"KannaKiwek.Plugin.Cosmetics\KannaKiwek.Plugin.Cosmetics.csproj",
                 @"KannaKiwek.Plugin.Omniscope\KannaKiwek.Plugin.Omniscope.csproj",
-                @"KannaKiwek.Plugin.EventTracker\KannaKiwek.Plugin.EventTracker.csproj"
+                @"KannaKiwek.Plugin.EventTracker\KannaKiwek.Plugin.EventTracker.csproj",
+                @"KannaKiwek.Plugin.ArmyHub\KannaKiwek.Plugin.ArmyHub.csproj"
             ];
 
             int step = 0;

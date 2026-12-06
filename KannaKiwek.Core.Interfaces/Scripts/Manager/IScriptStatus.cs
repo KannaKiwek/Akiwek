@@ -22,6 +22,11 @@ public interface IScriptStatus
     bool ScriptRunning { get; }
 
     /// <summary>
+    /// Whether the currently running script is paused.
+    /// </summary>
+    bool ScriptPaused => false;
+
+    /// <summary>
     /// Path to the currently loaded script
     /// </summary>
     string LoadedScript { get; }
@@ -71,4 +76,9 @@ public interface IScriptStatus
     /// <param name="runScriptStoppingEvent">true to trigger the script stopping event before stopping the script; otherwise, false.</param>
     /// <returns>A ValueTask that represents the asynchronous stop operation.</returns>
     ValueTask StopScript(bool runScriptStoppingEvent = true);
+
+    /// <summary>
+    /// Pauses or resumes the currently running script.
+    /// </summary>
+    Task<bool> SetPausedAsync(bool paused) => Task.FromResult(false);
 }

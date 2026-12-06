@@ -66,8 +66,9 @@ jobs:
           }
           $pluginPath = Join-Path $PWD "Build/plugins/KannaKiwek.Plugin.Omniscope.dll"
           $eventPluginPath = Join-Path $PWD "Build/plugins/KannaKiwek.Plugin.EventTracker.dll"
-          if (-not (Test-Path $pluginPath) -or -not (Test-Path $eventPluginPath)) {
-            throw "Required plugin was not included in the packaged client: $pluginPath / $eventPluginPath"
+          $armyPluginPath = Join-Path $PWD "Build/plugins/KannaKiwek.Plugin.ArmyHub.dll"
+          if (-not (Test-Path $pluginPath) -or -not (Test-Path $eventPluginPath) -or -not (Test-Path $armyPluginPath)) {
+            throw "Required plugin was not included in the packaged client: $pluginPath / $eventPluginPath / $armyPluginPath"
           }
           $javaPath = Join-Path $PWD "Build/FFDec/Runtime/bin/java.exe"
           if (-not (Test-Path $javaPath)) {

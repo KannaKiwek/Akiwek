@@ -519,6 +519,7 @@ public partial class TabbedHostWindow : Window
         if (_isClosing || _tabs.Count == 0) return;
 
         UpdateQuickLaunchStatuses();
+        UpdateQuickArmyStatus();
         var entries = _tabs.Select(kvp => (Tab: kvp.Key, Pid: kvp.Value?.Process?.Id ?? 0)).ToList();
 
         Task.Run(() =>
@@ -4780,6 +4781,247 @@ public partial class TabbedHostWindow : Window
     }
 
     #endregion Remote Control Gateway Helpers
+
+    #region Quick Army Bar Helpers
+
+    private int _armyStatusTickCounter;
+
+    private Skua.Core.Interfaces.Services.IArmyCoordinatorService? GetCoordinator()
+        => Ioc.Default.GetService<Skua.Core.Interfaces.Services.IArmyCoordinatorService>();
+
+    private int GetActiveTabPid()
+    {
+        if (InstancesTabControl.SelectedItem is TabItem selected
+            && _tabs.TryGetValue(selected, out TabInfo? info)
+            && info.Process != null
+            && !info.Process.HasExited)
+        {
+            return info.Process.Id;
+        }
+
+        return _tabs.Values
+            .Select(v => v.Process)
+            .FirstOrDefault(p => p != null && !p.HasExited)?.Id ?? 0;
+    }
+
+    private void UpdateQuickArmyStatus()
+    {
+        if (++_armyStatusTickCounter % 2 != 0 || ArmyHubStatusText == null)
+            return;
+
+        var coord = GetCoordinator();
+        if (coord == null)
+            return;
+
+        Task.Run(() =>
+        {
+            try
+            {
+                List<ArmyMemberTelemetry> members = coord.ReadLiveMembers();
+                if (members.Count == 0)
+                {
+                    Dispatcher.UIThread.Post(() =>
+                    {
+                        if (ArmyHubStatusText != null)
+                        {
+                            ArmyHubStatusText.Text = "Army Hub";
+                            ArmyHubStatusText.Foreground = global::Avalonia.Media.Brushes.White;
+                        }
+                    });
+                    return;
+                }
+
+                int playing = members.Count(m => m.Playing);
+                int issues = members.Count(m => m.Status is "Stuck" or "Dead" or "Offline");
+                string label = issues > 0
+                    ? $"Army ({issues} ISSUE)"
+                    : $"Army ({playing}/{members.Count})";
+
+                Dispatcher.UIThread.Post(() =>
+                {
+                    if (ArmyHubStatusText != null)
+                    {
+                        ArmyHubStatusText.Text = label;
+                        if (issues > 0)
+                            ArmyHubStatusText.Foreground = global::Avalonia.Media.Brush.Parse("#F87171");
+                        else
+                            ArmyHubStatusText.ClearValue(TextBlock.ForegroundProperty);
+                    }
+                });
+            }
+            catch { }
+        });
+    }
+
+    private void ArmyHubButton_Click(object? sender, RoutedEventArgs e)
+    {
+        var coord = GetCoordinator();
+        int pid = GetActiveTabPid();
+        if (coord == null)
+            return;
+
+        if (pid > 0)
+            coord.SendTargetedCommand(pid, "OpenArmyHub");
+        else
+            coord.SendBroadcastCommand("OpenArmyHub");
+    }
+
+    private void QuickSyncRoom_Click(object? sender, RoutedEventArgs e)
+    {
+        var coord = GetCoordinator();
+        if (coord == null)
+            return;
+
+        Task.Run(() =>
+        {
+            List<ArmyMemberTelemetry> members = coord.ReadLiveMembers().Where(m => m.Playing).ToList();
+            if (members.Count == 0)
+                return;
+
+            int activePid = GetActiveTabPid();
+            ArmyMemberTelemetry leader = members.FirstOrDefault(m => m.Pid == activePid) ?? members[0];
+            string map = string.IsNullOrWhiteSpace(leader.MapName) ? "battleon" : leader.MapName;
+            int room = coord.GeneratePrivateRoomNumber();
+
+            ArmySharedConfig cfg = coord.LoadConfig();
+            cfg.LeaderUsername = leader.Username;
+            cfg.RoomGuardEnabled = true;
+            cfg.GuardMap = map;
+            cfg.GuardRoom = room;
+            cfg.GuardCell = string.IsNullOrWhiteSpace(leader.Cell) ? "Enter" : leader.Cell;
+            cfg.GuardPad = string.IsNullOrWhiteSpace(leader.Pad) ? "Spawn" : leader.Pad;
+            coord.SaveConfig(cfg);
+
+            coord.SendBroadcastCommand("JoinRoom", new Dictionary<string, string>
+            {
+                ["map"] = map,
+                ["room"] = room.ToString(),
+                ["cell"] = cfg.GuardCell,
+                ["pad"] = cfg.GuardPad
+            });
+        });
+    }
+
+    private void QuickGotoLeader_Click(object? sender, RoutedEventArgs e)
+    {
+        var coord = GetCoordinator();
+        if (coord == null)
+            return;
+
+        Task.Run(() =>
+        {
+            List<ArmyMemberTelemetry> members = coord.ReadLiveMembers().Where(m => m.Playing).ToList();
+            if (members.Count == 0)
+                return;
+
+            int activePid = GetActiveTabPid();
+            ArmyMemberTelemetry leader = members.FirstOrDefault(m => m.Pid == activePid) ?? members[0];
+            if (string.IsNullOrWhiteSpace(leader.MapName))
+                return;
+
+            foreach (ArmyMemberTelemetry m in members)
+            {
+                if (m.Pid == leader.Pid)
+                    continue;
+
+                coord.SendTargetedCommand(m.Pid, "JoinRoom", new Dictionary<string, string>
+                {
+                    ["map"] = leader.MapName,
+                    ["room"] = leader.RoomNumber.ToString(),
+                    ["cell"] = string.IsNullOrWhiteSpace(leader.Cell) ? "Enter" : leader.Cell,
+                    ["pad"] = string.IsNullOrWhiteSpace(leader.Pad) ? "Spawn" : leader.Pad
+                });
+            }
+        });
+    }
+
+    private void QuickPartyAll_Click(object? sender, RoutedEventArgs e)
+    {
+        var coord = GetCoordinator();
+        if (coord == null)
+            return;
+
+        Task.Run(() =>
+        {
+            List<ArmyMemberTelemetry> members = coord.ReadLiveMembers().Where(m => m.Playing).ToList();
+            if (members.Count < 2)
+                return;
+
+            int activePid = GetActiveTabPid();
+            ArmyMemberTelemetry leader = members.FirstOrDefault(m => m.Pid == activePid) ?? members[0];
+            string targets = string.Join(",", members
+                .Where(m => m.Pid != leader.Pid && !string.IsNullOrWhiteSpace(m.Username))
+                .Select(m => m.Username));
+
+            if (!string.IsNullOrWhiteSpace(targets))
+            {
+                coord.SendTargetedCommand(leader.Pid, "PartyInvite", new Dictionary<string, string>
+                {
+                    ["targets"] = targets
+                });
+            }
+        });
+    }
+
+    private void QuickPauseResumeAll_Click(object? sender, RoutedEventArgs e)
+    {
+        var coord = GetCoordinator();
+        if (coord == null)
+            return;
+
+        Task.Run(() =>
+        {
+            List<ArmyMemberTelemetry> members = coord.ReadLiveMembers();
+            bool anyRunningUnpaused = members.Any(m => m.ScriptRunning && !m.ScriptPaused);
+            coord.SendBroadcastCommand(anyRunningUnpaused ? "PauseScript" : "ResumeScript");
+        });
+    }
+
+    private void QuickRelogStuck_Click(object? sender, RoutedEventArgs e)
+    {
+        var coord = GetCoordinator();
+        if (coord == null)
+            return;
+
+        Task.Run(() =>
+        {
+            List<ArmyMemberTelemetry> stuck = coord.ReadLiveMembers()
+                .Where(m => m.Status is "Stuck" or "Offline")
+                .ToList();
+
+            foreach (ArmyMemberTelemetry m in stuck)
+                coord.SendTargetedCommand(m.Pid, "Relog");
+        });
+    }
+
+    private void MenuItem_CoordinatedReset_Click(object? sender, RoutedEventArgs e)
+    {
+        var coord = GetCoordinator();
+        if (coord == null)
+            return;
+
+        Task.Run(() =>
+        {
+            List<ArmyMemberTelemetry> members = coord.ReadLiveMembers().Where(m => m.Playing).ToList();
+            if (members.Count == 0)
+                return;
+
+            int activePid = GetActiveTabPid();
+            ArmyMemberTelemetry leader = members.FirstOrDefault(m => m.Pid == activePid) ?? members[0];
+            ArmySharedConfig cfg = coord.LoadConfig();
+
+            coord.SendBroadcastCommand("CoordinatedReset", new Dictionary<string, string>
+            {
+                ["safeMap"] = "battleon",
+                ["resumeMap"] = string.IsNullOrWhiteSpace(cfg.GuardMap) ? leader.MapName : cfg.GuardMap,
+                ["resumeRoom"] = (cfg.GuardRoom > 0 ? cfg.GuardRoom : leader.RoomNumber).ToString(),
+                ["resumeCell"] = string.IsNullOrWhiteSpace(cfg.GuardCell) ? leader.Cell : cfg.GuardCell,
+                ["resumePad"] = string.IsNullOrWhiteSpace(cfg.GuardPad) ? leader.Pad : cfg.GuardPad
+            });
+        });
+    }
+
+    #endregion Quick Army Bar Helpers
 
     #endregion Tab Management
 }

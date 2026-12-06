@@ -1,0 +1,1188 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Text.Json;
+using System.Threading;
+using System.Threading.Tasks;
+using Skua.Core.Interfaces;
+using Skua.Core.Interfaces.Services;
+using Skua.Core.Models;
+
+namespace Skua.Core.Services;
+
+/// <summary>
+/// Cross-process Army Coordinator providing live per-tab telemetry, private room guard,
+/// ready-check barriers, role/comp equipping, shared goal support mode, and group wipe/stall recovery.
+/// </summary>
+public sealed class ArmyCoordinatorService : IArmyCoordinatorService
+{
+    private static readonly JsonSerializerOptions _jsonOptions = new() { WriteIndented = false };
+    private static readonly TimeSpan StaleThreshold = TimeSpan.FromSeconds(10);
+    private static readonly TimeSpan CommandExpiry = TimeSpan.FromSeconds(30);
+
+    private static readonly string[] TrackedConsumableNames =
+    [
+        "Scroll of Enrage",
+        "Potent Malevolence Elixir",
+        "Potent Battle Elixir",
+        "Potent Honor Potion",
+        "Fate Tonic",
+        "Sage Tonic",
+        "Felicitous Philtre",
+        "Scroll of Life Steal"
+    ];
+
+    private static readonly int[] BuiltInTrackedSlots =
+    [
+        10, 21, 25, 278, 283, 327, 400, 412, 468, 472, 488, 544
+    ];
+
+    private static readonly string[] BuiltInTrackedItems =
+    [
+        "Void Highlord",
+        "Legion Revenant",
+        "Lord Of Order",
+        "ArchPaladin",
+        "Chaos Avenger",
+        "Dragon of Time",
+        "Verus DoomKnight",
+        "ArchMage",
+        "Arcana Invoker",
+        "Blaze Binder",
+        "Shaman",
+        "Frostval Barbarian",
+        "Vampire Lord",
+        "Dark Lord",
+        "Cryomancer",
+        "Necrotic Sword of Doom",
+        "Exalted Apotheosis",
+        "Burning Blade of Abezeth",
+        "Polly Roger",
+        "Cape of Awe",
+        "Blinding Light of Destiny",
+        "Sepulchure's DoomKnight Armor",
+        "Awescended"
+    ];
+
+    private readonly Lazy<IScriptInterface> _lazyBot;
+    private readonly Lazy<ILogService> _lazyLogger;
+    private readonly object _lifecycleLock = new();
+    private readonly Mutex _configMutex = new(false, @"Local\KannaKiwek.ArmyCoordinator.ConfigLock");
+    private readonly Queue<DateTime> _recentDeathsUtc = new();
+    private readonly Dictionary<int, DateTime> _relogCooldownByPid = new();
+    private readonly Dictionary<int, int> _cachedSlotValues = new();
+    private List<string> _cachedOwnedItems = [];
+    private Dictionary<string, int> _cachedConsumables = new(StringComparer.OrdinalIgnoreCase);
+
+    private CancellationTokenSource? _cts;
+    private Task? _loopTask;
+    private bool _isRunning;
+    private bool _partyListenerHooked;
+
+    private long _lastBroadcastSeq;
+    private long _lastTargetSeq;
+    private int _tickCount;
+
+    private string _lastActivitySignature = string.Empty;
+    private DateTime _lastActivityUtc = DateTime.UtcNow;
+    private bool _wasAlive = true;
+    private DateTime _lastRoomGuardJoinUtc = DateTime.MinValue;
+    private DateTime _lastDriftDetectedUtc = DateTime.MinValue;
+    private DateTime _lastWipeResetUtc = DateTime.MinValue;
+    private bool _supportModeActive;
+
+    public event Action? OpenArmyHubRequested;
+
+    public ArmyCoordinatorService(Lazy<IScriptInterface> bot, Lazy<ILogService> logger)
+    {
+        _lazyBot = bot;
+        _lazyLogger = logger;
+    }
+
+    private static string LiveDir => Path.Combine(ClientFileSources.SkuaDIR, "army_live");
+    private static string ConfigPath => Path.Combine(LiveDir, "army_config.json");
+    private static string BroadcastCmdPath => Path.Combine(LiveDir, "cmd_all.json");
+    private static string SelfPidPath => Path.Combine(LiveDir, $"pid_{Environment.ProcessId}.json");
+    private static string TargetCmdPath(int pid) => Path.Combine(LiveDir, $"cmd_pid_{pid}.json");
+
+    public void Start()
+    {
+        lock (_lifecycleLock)
+        {
+            if (_isRunning)
+                return;
+
+            Directory.CreateDirectory(LiveDir);
+            _lastBroadcastSeq = ReadCommandEnvelope(BroadcastCmdPath)?.Seq ?? 0;
+            _lastTargetSeq = ReadCommandEnvelope(TargetCmdPath(Environment.ProcessId))?.Seq ?? 0;
+            _lastActivityUtc = DateTime.UtcNow;
+
+            EnsurePartyAutoAcceptHooked();
+
+            _isRunning = true;
+            _cts = new CancellationTokenSource();
+            _loopTask = Task.Run(() => LoopAsync(_cts.Token));
+        }
+    }
+
+    public void Stop()
+    {
+        CancellationTokenSource? cts;
+        lock (_lifecycleLock)
+        {
+            if (!_isRunning)
+                return;
+            _isRunning = false;
+            cts = _cts;
+            _cts = null;
+        }
+
+        try { cts?.Cancel(); } catch { }
+        try { cts?.Dispose(); } catch { }
+        try { if (File.Exists(SelfPidPath)) File.Delete(SelfPidPath); } catch { }
+        try { if (File.Exists(TargetCmdPath(Environment.ProcessId))) File.Delete(TargetCmdPath(Environment.ProcessId)); } catch { }
+    }
+
+    public List<ArmyMemberTelemetry> ReadLiveMembers()
+    {
+        List<ArmyMemberTelemetry> result = [];
+        try
+        {
+            if (!Directory.Exists(LiveDir))
+                return result;
+
+            DateTime cutoff = DateTime.UtcNow - StaleThreshold;
+            foreach (string file in Directory.EnumerateFiles(LiveDir, "pid_*.json"))
+            {
+                ArmyMemberTelemetry? entry = ReadJson<ArmyMemberTelemetry>(file);
+                if (entry == null)
+                    continue;
+
+                if (entry.LastHeartbeatUtc < cutoff)
+                {
+                    try { File.Delete(file); } catch { }
+                    continue;
+                }
+
+                result.Add(entry);
+            }
+        }
+        catch { }
+
+        return result
+            .OrderByDescending(m => string.Equals(m.Username, LoadConfig().LeaderUsername, StringComparison.OrdinalIgnoreCase))
+            .ThenBy(m => m.Username, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(m => m.Pid)
+            .ToList();
+    }
+
+    public ArmySharedConfig LoadConfig()
+    {
+        return WithConfigLock(() => ReadJson<ArmySharedConfig>(ConfigPath) ?? new ArmySharedConfig());
+    }
+
+    public void SaveConfig(ArmySharedConfig config)
+    {
+        WithConfigLock(() =>
+        {
+            Directory.CreateDirectory(LiveDir);
+            WriteJsonAtomic(ConfigPath, config);
+        });
+    }
+
+    public void SendBroadcastCommand(string action, Dictionary<string, string>? parameters = null)
+    {
+        SendEnvelope(BroadcastCmdPath, action, parameters);
+    }
+
+    public void SendTargetedCommand(int targetPid, string action, Dictionary<string, string>? parameters = null)
+    {
+        SendEnvelope(TargetCmdPath(targetPid), action, parameters);
+    }
+
+    public int GeneratePrivateRoomNumber()
+    {
+        return Random.Shared.Next(10000, 99999);
+    }
+
+    private void SendEnvelope(string path, string action, Dictionary<string, string>? parameters)
+    {
+        WithConfigLock(() =>
+        {
+            Directory.CreateDirectory(LiveDir);
+            long prevSeq = ReadCommandEnvelope(path)?.Seq ?? 0;
+            ArmyCommandEnvelope envelope = new()
+            {
+                Seq = prevSeq + 1,
+                CreatedUtc = DateTime.UtcNow,
+                Action = action,
+                Params = parameters != null ? new Dictionary<string, string>(parameters, StringComparer.OrdinalIgnoreCase) : new(StringComparer.OrdinalIgnoreCase)
+            };
+            WriteJsonAtomic(path, envelope);
+        });
+    }
+
+    private async Task LoopAsync(CancellationToken token)
+    {
+        while (!token.IsCancellationRequested)
+        {
+            try
+            {
+                Tick(token);
+            }
+            catch (OperationCanceledException)
+            {
+                break;
+            }
+            catch
+            {
+                // Keep coordinator resilient across transient Flash/relogin states.
+            }
+
+            try
+            {
+                await Task.Delay(1500, token);
+            }
+            catch (OperationCanceledException)
+            {
+                break;
+            }
+        }
+    }
+
+    private void Tick(CancellationToken token)
+    {
+        _tickCount++;
+        IScriptInterface bot = _lazyBot.Value;
+        ArmySharedConfig config = LoadConfig();
+
+        ProcessPendingCommands(bot, token);
+
+        bool playing = false;
+        bool worldLoaded = false;
+        bool relogging = false;
+        try
+        {
+            playing = bot.Player.Playing;
+            worldLoaded = bot.Flash.IsWorldLoaded;
+            relogging = bot.Servers.IsReloginInProgress || bot.Servers.IsLogoutInProgress;
+        }
+        catch { }
+
+        if (playing && worldLoaded && !relogging)
+        {
+            UpdateDeathAndStallTracking(bot);
+
+            if (_tickCount == 1 || _tickCount % 4 == 0)
+                RefreshSlowInventoryAndSlots(bot, config);
+
+            EvaluateRoomGuard(bot, config);
+            EvaluateReadyCheck(bot, config);
+            EvaluateSharedGoalAndSupport(bot, config);
+        }
+        else
+        {
+            _supportModeActive = false;
+        }
+
+        ArmyMemberTelemetry telemetry = BuildTelemetrySnapshot(bot, config, playing, relogging);
+        Directory.CreateDirectory(LiveDir);
+        WriteJsonAtomic(SelfPidPath, telemetry);
+
+        if (playing && IsLeaderTab(bot, config))
+            EvaluateLeaderGroupAutomation(bot, config);
+    }
+
+    private void UpdateDeathAndStallTracking(IScriptInterface bot)
+    {
+        bool alive = true;
+        try { alive = bot.Player.Alive; } catch { }
+
+        DateTime now = DateTime.UtcNow;
+        if (_wasAlive && !alive)
+            _recentDeathsUtc.Enqueue(now);
+        _wasAlive = alive;
+
+        while (_recentDeathsUtc.Count > 0 && (now - _recentDeathsUtc.Peek()).TotalSeconds > 60)
+            _recentDeathsUtc.Dequeue();
+
+        string sig;
+        try
+        {
+            int qSum = _cachedSlotValues.Values.Sum();
+            sig = $"{bot.Map.FullName}|{bot.Player.Cell}|{bot.Player.Health}|{bot.Player.InCombat}|{qSum}";
+        }
+        catch
+        {
+            sig = string.Empty;
+        }
+
+        if (!string.Equals(sig, _lastActivitySignature, StringComparison.Ordinal))
+        {
+            _lastActivitySignature = sig;
+            _lastActivityUtc = now;
+        }
+    }
+
+    private void RefreshSlowInventoryAndSlots(IScriptInterface bot, ArmySharedConfig config)
+    {
+        Dictionary<string, int> consumables = new(StringComparer.OrdinalIgnoreCase);
+        bool bankLoaded = false;
+        try { bankLoaded = bot.Bank.Loaded; } catch { }
+
+        foreach (string item in TrackedConsumableNames)
+        {
+            int qty = 0;
+            try
+            {
+                qty += bot.Inventory.GetQuantity(item);
+                if (bankLoaded)
+                    qty += bot.Bank.GetQuantity(item);
+            }
+            catch { }
+            consumables[item] = qty;
+        }
+        _cachedConsumables = consumables;
+
+        HashSet<int> slots = new(BuiltInTrackedSlots);
+        foreach (int extra in config.ExtraTrackedSlots)
+        {
+            if (extra > 0)
+                slots.Add(extra);
+        }
+
+        foreach (int slot in slots)
+        {
+            try
+            {
+                int val = bot.Flash.CallGameFunction<int>("world.getQuestValue", slot);
+                _cachedSlotValues[slot] = val;
+            }
+            catch { }
+        }
+
+        HashSet<string> itemsToCheck = new(BuiltInTrackedItems, StringComparer.OrdinalIgnoreCase);
+        foreach (string extra in config.ExtraTrackedItems)
+        {
+            if (!string.IsNullOrWhiteSpace(extra))
+                itemsToCheck.Add(extra.Trim());
+        }
+
+        List<string> owned = [];
+        foreach (string item in itemsToCheck)
+        {
+            try
+            {
+                bool has = bot.Inventory.Contains(item, 1) || (bankLoaded && bot.Bank.Contains(item, 1));
+                if (has)
+                    owned.Add(item);
+            }
+            catch { }
+        }
+        _cachedOwnedItems = owned;
+    }
+
+    private void EvaluateRoomGuard(IScriptInterface bot, ArmySharedConfig config)
+    {
+        if (!config.RoomGuardEnabled || string.IsNullOrWhiteSpace(config.GuardMap))
+            return;
+
+        try
+        {
+            if (bot.Map.Loading)
+                return;
+
+            string curMap = (bot.Map.Name ?? string.Empty).Trim();
+            int curRoom = bot.Map.RoomNumber;
+            bool mapMismatch = !string.Equals(curMap, config.GuardMap, StringComparison.OrdinalIgnoreCase);
+            bool roomMismatch = config.GuardRoom > 0 && curRoom > 0 && curRoom != config.GuardRoom;
+
+            if (!mapMismatch && !roomMismatch)
+            {
+                _lastDriftDetectedUtc = DateTime.MinValue;
+                return;
+            }
+
+            DateTime now = DateTime.UtcNow;
+            if (_lastDriftDetectedUtc == DateTime.MinValue)
+            {
+                _lastDriftDetectedUtc = now;
+                return;
+            }
+
+            if ((now - _lastDriftDetectedUtc).TotalSeconds < 4 || (now - _lastRoomGuardJoinUtc).TotalSeconds < 12)
+                return;
+
+            _lastRoomGuardJoinUtc = now;
+            string dest = config.GuardRoom > 0 ? $"{config.GuardMap}-{config.GuardRoom}" : config.GuardMap;
+            string cell = string.IsNullOrWhiteSpace(config.GuardCell) ? "Enter" : config.GuardCell;
+            string pad = string.IsNullOrWhiteSpace(config.GuardPad) ? "Spawn" : config.GuardPad;
+
+            _lazyLogger.Value.ScriptLog($"[Army RoomGuard] Desync detected ({bot.Map.FullName}). Pulling back to {dest} [{cell}/{pad}]...");
+            _ = Task.Run(() =>
+            {
+                try
+                {
+                    bot.Map.Join(dest, cell, pad);
+                }
+                catch { }
+            });
+        }
+        catch { }
+    }
+
+    private void EvaluateReadyCheck(IScriptInterface bot, ArmySharedConfig config)
+    {
+        if (!config.ReadyCheckActive || string.IsNullOrWhiteSpace(config.ReadyMap))
+            return;
+
+        try
+        {
+            if (bot.Map.Loading)
+                return;
+
+            string curMap = (bot.Map.Name ?? string.Empty).Trim();
+            int curRoom = bot.Map.RoomNumber;
+            string targetCell = string.IsNullOrWhiteSpace(config.ReadyCell) ? "Enter" : config.ReadyCell;
+            string targetPad = string.IsNullOrWhiteSpace(config.ReadyPad) ? "Spawn" : config.ReadyPad;
+
+            bool wrongMap = !string.Equals(curMap, config.ReadyMap, StringComparison.OrdinalIgnoreCase)
+                || (config.ReadyRoom > 0 && curRoom != config.ReadyRoom);
+
+            if (wrongMap)
+            {
+                string dest = config.ReadyRoom > 0 ? $"{config.ReadyMap}-{config.ReadyRoom}" : config.ReadyMap;
+                if ((DateTime.UtcNow - _lastRoomGuardJoinUtc).TotalSeconds >= 8)
+                {
+                    _lastRoomGuardJoinUtc = DateTime.UtcNow;
+                    _ = Task.Run(() =>
+                    {
+                        try { bot.Map.Join(dest, targetCell, targetPad); } catch { }
+                    });
+                }
+            }
+            else if (!string.Equals(bot.Player.Cell, targetCell, StringComparison.OrdinalIgnoreCase))
+            {
+                bot.Map.Jump(targetCell, targetPad);
+            }
+        }
+        catch { }
+    }
+
+    private void EvaluateSharedGoalAndSupport(IScriptInterface bot, ArmySharedConfig config)
+    {
+        if (!config.SharedGoalEnabled || string.IsNullOrWhiteSpace(config.GoalItemName))
+        {
+            _supportModeActive = false;
+            return;
+        }
+
+        int have = GetTotalItemQuantity(bot, config.GoalItemName);
+        int target = Math.Max(1, config.GoalTargetQty);
+        bool reached = have >= target;
+
+        if (!reached || !config.StaySupportUntilAllDone)
+        {
+            _supportModeActive = false;
+            return;
+        }
+
+        List<ArmyMemberTelemetry> peers = ReadLiveMembers().Where(m => m.Playing).ToList();
+        bool anyPending = peers.Any(p => !p.GoalReached && p.Pid != Environment.ProcessId);
+
+        if (!anyPending)
+        {
+            if (_supportModeActive)
+            {
+                _supportModeActive = false;
+                try { bot.Auto.Stop(); } catch { }
+            }
+            return;
+        }
+
+        if (!_supportModeActive)
+        {
+            _supportModeActive = true;
+            _lazyLogger.Value.ScriptLog($"[Army SharedGoal] Target '{config.GoalItemName}' x{target} tercapai ({have}). Masuk Support Mode menunggu rekan...");
+            _ = Task.Run(async () =>
+            {
+                try
+                {
+                    if (bot.Manager.ScriptRunning)
+                        await bot.Manager.StopScript();
+
+                    ArmyMemberTelemetry? leader = peers.FirstOrDefault(p =>
+                        !string.IsNullOrWhiteSpace(config.LeaderUsername)
+                        && string.Equals(p.Username, config.LeaderUsername, StringComparison.OrdinalIgnoreCase))
+                        ?? peers.FirstOrDefault(p => !p.GoalReached);
+
+                    if (leader != null && !string.IsNullOrWhiteSpace(leader.MapName))
+                    {
+                        string dest = leader.RoomNumber > 0 ? $"{leader.MapName}-{leader.RoomNumber}" : leader.MapName;
+                        if (!string.Equals(bot.Map.FullName, dest, StringComparison.OrdinalIgnoreCase))
+                            bot.Map.Join(dest, leader.Cell, leader.Pad);
+                        else if (!string.Equals(bot.Player.Cell, leader.Cell, StringComparison.OrdinalIgnoreCase))
+                            bot.Map.Jump(leader.Cell, leader.Pad);
+                    }
+
+                    bot.Auto.StartAutoAttack();
+                }
+                catch { }
+            });
+        }
+    }
+
+    private void EvaluateLeaderGroupAutomation(IScriptInterface bot, ArmySharedConfig config)
+    {
+        List<ArmyMemberTelemetry> members = ReadLiveMembers().Where(m => m.Playing).ToList();
+        if (members.Count == 0)
+            return;
+
+        // #4 Ready-Check Auto-Dispatch when all playing accounts are ready
+        if (config.ReadyCheckActive && config.AutoStartWhenAllReady && !config.ReadyDispatched && members.All(m => m.IsReady))
+        {
+            config.ReadyDispatched = true;
+            config.ReadyCheckActive = false;
+            SaveConfig(config);
+
+            if (!string.IsNullOrWhiteSpace(config.ReadyAutoStartScriptPath) && File.Exists(config.ReadyAutoStartScriptPath))
+            {
+                SendBroadcastCommand("RunScript", new Dictionary<string, string> { ["path"] = config.ReadyAutoStartScriptPath });
+                _lazyLogger.Value.ScriptLog($"[Army ReadyCheck] Semua akun siap ({members.Count}/{members.Count})! Menjalankan script serentak...");
+            }
+            else
+            {
+                _lazyLogger.Value.ScriptLog($"[Army ReadyCheck] Semua akun siap ({members.Count}/{members.Count})!");
+            }
+        }
+
+        // #6 Shared Goal completion advance
+        if (config.SharedGoalEnabled && !config.GoalAllCompletedDispatched && members.All(m => m.GoalReached))
+        {
+            config.GoalAllCompletedDispatched = true;
+            SaveConfig(config);
+            _lazyLogger.Value.ScriptLog($"[Army SharedGoal] Seluruh anggota army ({members.Count}/{members.Count}) selesai '{config.GoalItemName}'!");
+
+            if (!string.IsNullOrWhiteSpace(config.GoalNextScriptPath) && File.Exists(config.GoalNextScriptPath))
+            {
+                SendBroadcastCommand("RunScript", new Dictionary<string, string> { ["path"] = config.GoalNextScriptPath });
+            }
+        }
+
+        if (!config.GroupWatchdogEnabled)
+            return;
+
+        DateTime now = DateTime.UtcNow;
+
+        // #8 Coordinated Wipe Reset
+        if (config.CoordinatedWipeResetEnabled
+            && config.WipeDeathThreshold > 0
+            && (now - _lastWipeResetUtc).TotalSeconds >= 30)
+        {
+            int wipedMembers = members.Count(m => m.RecentDeaths60s >= 1);
+            if (wipedMembers >= config.WipeDeathThreshold)
+            {
+                _lastWipeResetUtc = now;
+                ArmyMemberTelemetry? leader = members.FirstOrDefault(m =>
+                    !string.IsNullOrWhiteSpace(config.LeaderUsername)
+                    && string.Equals(m.Username, config.LeaderUsername, StringComparison.OrdinalIgnoreCase))
+                    ?? members[0];
+
+                Dictionary<string, string> resetParams = new()
+                {
+                    ["safeMap"] = "battleon",
+                    ["resumeMap"] = string.IsNullOrWhiteSpace(config.GuardMap) ? leader.MapName : config.GuardMap,
+                    ["resumeRoom"] = (config.GuardRoom > 0 ? config.GuardRoom : leader.RoomNumber).ToString(),
+                    ["resumeCell"] = string.IsNullOrWhiteSpace(config.GuardCell) ? leader.Cell : config.GuardCell,
+                    ["resumePad"] = string.IsNullOrWhiteSpace(config.GuardPad) ? leader.Pad : config.GuardPad
+                };
+                SendBroadcastCommand("CoordinatedReset", resetParams);
+                _lazyLogger.Value.ScriptLog($"[Army Watchdog] Terdeteksi {wipedMembers} kematian! Menjalankan Coordinated Reset...");
+            }
+        }
+
+        // #8 Per-tab Stall Recovery
+        if (config.AutoRecoverStall)
+        {
+            int threshold = Math.Max(30, config.StallThresholdSeconds);
+            foreach (ArmyMemberTelemetry m in members)
+            {
+                if (!m.ScriptRunning || m.ScriptPaused || m.StallSeconds < threshold)
+                    continue;
+
+                if (_relogCooldownByPid.TryGetValue(m.Pid, out DateTime lastAttempt)
+                    && (now - lastAttempt).TotalSeconds < 60)
+                    continue;
+
+                _relogCooldownByPid[m.Pid] = now;
+                SendTargetedCommand(m.Pid, "Relog", new Dictionary<string, string>
+                {
+                    ["reason"] = $"Army Group Watchdog: stuck {m.StallSeconds}s"
+                });
+            }
+        }
+    }
+
+    private ArmyMemberTelemetry BuildTelemetrySnapshot(
+        IScriptInterface bot,
+        ArmySharedConfig config,
+        bool playing,
+        bool relogging)
+    {
+        string username = string.Empty;
+        string server = string.Empty;
+        string mapName = string.Empty;
+        string fullMap = string.Empty;
+        int roomNum = 0;
+        string cell = string.Empty;
+        string pad = string.Empty;
+        string className = string.Empty;
+        int classRank = 0;
+        bool alive = false;
+        bool combat = false;
+        bool isMember = false;
+        int level = 0;
+        int hp = 0;
+        int maxHp = 0;
+        int mp = 0;
+        int maxMp = 0;
+        bool scriptRunning = false;
+        bool scriptPaused = false;
+        string loadedPath = string.Empty;
+        string loadedName = string.Empty;
+
+        try
+        {
+            username = bot.Player.Username ?? string.Empty;
+            server = bot.Servers.LastName ?? string.Empty;
+            scriptRunning = bot.Manager.ScriptRunning;
+            scriptPaused = bot.Manager.ScriptPaused;
+            loadedPath = bot.Manager.LoadedScript ?? string.Empty;
+            loadedName = string.IsNullOrWhiteSpace(loadedPath) ? string.Empty : Path.GetFileName(loadedPath);
+
+            if (playing)
+            {
+                alive = bot.Player.Alive;
+                combat = bot.Player.InCombat;
+                isMember = bot.Player.IsMember;
+                level = bot.Player.Level;
+                hp = bot.Player.Health;
+                maxHp = bot.Player.MaxHealth;
+                mp = bot.Player.Mana;
+                maxMp = bot.Player.MaxMana;
+                cell = bot.Player.Cell ?? string.Empty;
+                pad = bot.Player.Pad ?? string.Empty;
+                className = bot.Player.CurrentClass?.Name ?? string.Empty;
+                classRank = bot.Player.CurrentClassRank;
+                mapName = bot.Map.Name ?? string.Empty;
+                fullMap = bot.Map.FullName ?? mapName;
+                roomNum = bot.Map.RoomNumber;
+            }
+        }
+        catch { }
+
+        int stallSec = playing ? Math.Max(0, (int)(DateTime.UtcNow - _lastActivityUtc).TotalSeconds) : 0;
+        string status = ComputeStatus(playing, relogging, alive, _supportModeActive, scriptRunning, scriptPaused, combat, stallSec, config.StallThresholdSeconds);
+
+        bool isReady = false;
+        string readyNote = string.Empty;
+        if (config.ReadyCheckActive)
+        {
+            bool mapOk = string.IsNullOrWhiteSpace(config.ReadyMap)
+                || (string.Equals(mapName, config.ReadyMap, StringComparison.OrdinalIgnoreCase)
+                    && (config.ReadyRoom <= 0 || roomNum == config.ReadyRoom));
+            bool cellOk = string.IsNullOrWhiteSpace(config.ReadyCell)
+                || string.Equals(cell, config.ReadyCell, StringComparison.OrdinalIgnoreCase);
+            bool hpOk = maxHp <= 0 || hp >= (int)(maxHp * 0.7);
+            isReady = playing && alive && mapOk && cellOk && hpOk;
+            readyNote = isReady ? "Ready" : (!playing ? "Offline" : (!alive ? "Dead" : (!mapOk ? "Moving map" : (!cellOk ? "Moving cell" : "Healing"))));
+        }
+
+        int goalHave = 0;
+        int goalTarget = Math.Max(1, config.GoalTargetQty);
+        bool goalReached = false;
+        if (config.SharedGoalEnabled && !string.IsNullOrWhiteSpace(config.GoalItemName) && playing)
+        {
+            goalHave = GetTotalItemQuantity(bot, config.GoalItemName);
+            goalReached = goalHave >= goalTarget;
+        }
+
+        long ramMb = 0;
+        try { ramMb = Process.GetCurrentProcess().WorkingSet64 / (1024 * 1024); } catch { }
+
+        return new ArmyMemberTelemetry
+        {
+            Pid = Environment.ProcessId,
+            LastHeartbeatUtc = DateTime.UtcNow,
+            Username = string.IsNullOrWhiteSpace(username) ? $"PID-{Environment.ProcessId}" : username,
+            Playing = playing,
+            Alive = alive,
+            InCombat = combat,
+            IsMember = isMember,
+            Level = level,
+            Hp = hp,
+            MaxHp = maxHp,
+            Mp = mp,
+            MaxMp = maxMp,
+            ServerName = server,
+            MapName = mapName,
+            FullMapName = fullMap,
+            RoomNumber = roomNum,
+            Cell = cell,
+            Pad = pad,
+            ClassName = className,
+            ClassRank = classRank,
+            ScriptRunning = scriptRunning,
+            ScriptPaused = scriptPaused,
+            LoadedScriptPath = loadedPath,
+            LoadedScriptName = loadedName,
+            Status = status,
+            StallSeconds = stallSec,
+            RecentDeaths60s = _recentDeathsUtc.Count,
+            WorkingSetMb = ramMb,
+            RoomGuardActive = config.RoomGuardEnabled,
+            RoomGuardTargetMap = config.GuardMap,
+            RoomGuardTargetRoom = config.GuardRoom,
+            ReadyCheckActive = config.ReadyCheckActive,
+            IsReady = isReady,
+            ReadyNote = readyNote,
+            Consumables = new Dictionary<string, int>(_cachedConsumables, StringComparer.OrdinalIgnoreCase),
+            GoalItemName = config.GoalItemName,
+            GoalHave = goalHave,
+            GoalTarget = goalTarget,
+            GoalReached = goalReached,
+            SupportModeActive = _supportModeActive,
+            TrackedSlotValues = new Dictionary<int, int>(_cachedSlotValues),
+            OwnedKeyItems = [.. _cachedOwnedItems]
+        };
+    }
+
+    private static string ComputeStatus(
+        bool playing,
+        bool relogging,
+        bool alive,
+        bool supportMode,
+        bool scriptRunning,
+        bool scriptPaused,
+        bool combat,
+        int stallSeconds,
+        int stallThreshold)
+    {
+        if (relogging)
+            return "Relogging";
+        if (!playing)
+            return "Offline";
+        if (!alive)
+            return "Dead";
+        if (supportMode)
+            return "Supporting";
+        if (scriptPaused)
+            return "Paused";
+        if (scriptRunning && stallSeconds >= Math.Max(30, stallThreshold))
+            return "Stuck";
+        if (scriptRunning || combat)
+            return "Farming";
+        return "Idle";
+    }
+
+    private static int GetTotalItemQuantity(IScriptInterface bot, string itemName)
+    {
+        int qty = 0;
+        try
+        {
+            qty += bot.Inventory.GetQuantity(itemName);
+            if (bot.Bank.Loaded)
+                qty += bot.Bank.GetQuantity(itemName);
+        }
+        catch { }
+        return qty;
+    }
+
+    private bool IsLeaderTab(IScriptInterface bot, ArmySharedConfig config)
+    {
+        try
+        {
+            string self = bot.Player.Username ?? string.Empty;
+            if (!string.IsNullOrWhiteSpace(config.LeaderUsername)
+                && string.Equals(self, config.LeaderUsername, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+
+            List<ArmyMemberTelemetry> playing = ReadLiveMembers().Where(m => m.Playing).ToList();
+            return playing.Count > 0 && playing.Min(m => m.Pid) == Environment.ProcessId;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private void ProcessPendingCommands(IScriptInterface bot, CancellationToken token)
+    {
+        ArmyCommandEnvelope? broadcast = ReadCommandEnvelope(BroadcastCmdPath);
+        if (broadcast != null && broadcast.Seq > _lastBroadcastSeq)
+        {
+            _lastBroadcastSeq = broadcast.Seq;
+            if ((DateTime.UtcNow - broadcast.CreatedUtc) <= CommandExpiry)
+                DispatchCommand(bot, broadcast, token);
+        }
+
+        ArmyCommandEnvelope? targeted = ReadCommandEnvelope(TargetCmdPath(Environment.ProcessId));
+        if (targeted != null && targeted.Seq > _lastTargetSeq)
+        {
+            _lastTargetSeq = targeted.Seq;
+            if ((DateTime.UtcNow - targeted.CreatedUtc) <= CommandExpiry)
+                DispatchCommand(bot, targeted, token);
+        }
+    }
+
+    private void DispatchCommand(IScriptInterface bot, ArmyCommandEnvelope cmd, CancellationToken token)
+    {
+        if (string.Equals(cmd.Action, "OpenArmyHub", StringComparison.OrdinalIgnoreCase))
+        {
+            OpenArmyHubRequested?.Invoke();
+            return;
+        }
+
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await ExecuteCommandAsync(bot, cmd, token);
+            }
+            catch (Exception ex)
+            {
+                _lazyLogger.Value.ScriptLog($"[ArmyCmd] {cmd.Action} failed: {ex.Message}");
+            }
+        }, token);
+    }
+
+    private async Task ExecuteCommandAsync(IScriptInterface bot, ArmyCommandEnvelope cmd, CancellationToken token)
+    {
+        string action = cmd.Action;
+        Dictionary<string, string> p = cmd.Params;
+
+        switch (action)
+        {
+            case "JoinRoom":
+            {
+                string map = p.GetValueOrDefault("map", string.Empty);
+                int.TryParse(p.GetValueOrDefault("room", "0"), out int room);
+                string cell = p.GetValueOrDefault("cell", "Enter");
+                string pad = p.GetValueOrDefault("pad", "Spawn");
+                if (!string.IsNullOrWhiteSpace(map) && bot.Player.Playing)
+                {
+                    string dest = room > 0 ? $"{map}-{room}" : map;
+                    bot.Map.Join(dest, cell, pad);
+                }
+                break;
+            }
+            case "GotoPlayer":
+            {
+                string leader = p.GetValueOrDefault("username", string.Empty);
+                if (!string.IsNullOrWhiteSpace(leader)
+                    && bot.Player.Playing
+                    && !string.Equals(bot.Player.Username, leader, StringComparison.OrdinalIgnoreCase))
+                {
+                    bot.Player.Goto(leader);
+                }
+                break;
+            }
+            case "PartyInvite":
+            {
+                if (!bot.Player.Playing)
+                    break;
+                string targets = p.GetValueOrDefault("targets", string.Empty);
+                foreach (string name in targets.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+                {
+                    if (token.IsCancellationRequested)
+                        break;
+                    if (!string.Equals(name, bot.Player.Username, StringComparison.OrdinalIgnoreCase))
+                    {
+                        bot.Send.Packet($"%xt%zm%gp%1%pi%{name}%");
+                        await Task.Delay(350, token);
+                    }
+                }
+                break;
+            }
+            case "ApplyRole":
+            {
+                if (!bot.Player.Playing)
+                    break;
+                ApplyRoleEquipment(bot, p);
+                break;
+            }
+            case "RunScript":
+            {
+                string path = p.GetValueOrDefault("path", string.Empty);
+                if (!string.IsNullOrWhiteSpace(path) && File.Exists(path))
+                {
+                    if (bot.Manager.ScriptRunning)
+                    {
+                        await bot.Manager.StopScript();
+                        await Task.Delay(350, token);
+                    }
+                    bot.Manager.SetLoadedScript(path);
+                    await bot.Manager.StartScript();
+                }
+                break;
+            }
+            case "StopScript":
+            {
+                if (bot.Manager.ScriptRunning)
+                    await bot.Manager.StopScript();
+                try { bot.Auto.Stop(); } catch { }
+                break;
+            }
+            case "PauseScript":
+            {
+                if (bot.Manager.ScriptRunning)
+                    await bot.Manager.SetPausedAsync(true);
+                break;
+            }
+            case "ResumeScript":
+            {
+                if (bot.Manager.ScriptRunning)
+                    await bot.Manager.SetPausedAsync(false);
+                break;
+            }
+            case "RestAll":
+            {
+                if (bot.Player.Playing)
+                    bot.Player.Rest(true);
+                break;
+            }
+            case "Relog":
+            {
+                if (bot.Manager.ScriptRunning)
+                    await bot.Manager.StopScript();
+                bot.Servers.Relogin();
+                break;
+            }
+            case "CoordinatedReset":
+            {
+                if (!bot.Player.Playing)
+                    break;
+
+                bool hadPausedScript = false;
+                if (bot.Manager.ScriptRunning && !bot.Manager.ScriptPaused)
+                {
+                    await bot.Manager.SetPausedAsync(true);
+                    hadPausedScript = true;
+                }
+
+                string safeMap = p.GetValueOrDefault("safeMap", "battleon");
+                string resumeMap = p.GetValueOrDefault("resumeMap", string.Empty);
+                int.TryParse(p.GetValueOrDefault("resumeRoom", "0"), out int resumeRoom);
+                string resumeCell = p.GetValueOrDefault("resumeCell", "Enter");
+                string resumePad = p.GetValueOrDefault("resumePad", "Spawn");
+
+                bot.Map.Join(safeMap, "Enter", "Spawn");
+                bot.Player.Rest(true);
+                await Task.Delay(3000, token);
+
+                if (!string.IsNullOrWhiteSpace(resumeMap))
+                {
+                    string dest = resumeRoom > 0 ? $"{resumeMap}-{resumeRoom}" : resumeMap;
+                    bot.Map.Join(dest, resumeCell, resumePad);
+                }
+
+                if (hadPausedScript && bot.Manager.ScriptRunning)
+                    await bot.Manager.SetPausedAsync(false);
+                break;
+            }
+            case "RestockEnrage":
+            {
+                if (!bot.Player.Playing)
+                    break;
+                string enrageScript = Path.Combine(ClientFileSources.SkuaScriptsDIR, "Good", "BLoD", "UnlockSpellcraft.cs");
+                _ = enrageScript;
+                bot.Map.Join("spellcraft", "Enter", "Spawn");
+                _lazyLogger.Value.ScriptLog("[Army Pre-Flight] Masuk /spellcraft untuk restock Scroll of Enrage / Potion.");
+                break;
+            }
+        }
+    }
+
+    private void ApplyRoleEquipment(IScriptInterface bot, Dictionary<string, string> p)
+    {
+        string roleName = p.GetValueOrDefault("role", string.Empty);
+        string className = p.GetValueOrDefault("className", string.Empty);
+        string weapon = p.GetValueOrDefault("weapon", string.Empty);
+        string helm = p.GetValueOrDefault("helm", string.Empty);
+        string cape = p.GetValueOrDefault("cape", string.Empty);
+        string potion = p.GetValueOrDefault("potion", string.Empty);
+        string skillMode = p.GetValueOrDefault("skillMode", "Base");
+
+        string[] items = new[] { className, weapon, helm, cape, potion }
+            .Where(s => !string.IsNullOrWhiteSpace(s))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+
+        if (items.Length > 0 && !bot.Bank.Loaded && items.Any(i => !bot.Inventory.Contains(i, 1)))
+        {
+            try { bot.Bank.Load(true); } catch { }
+        }
+
+        foreach (string item in items)
+        {
+            try
+            {
+                if (!bot.Inventory.Contains(item, 1) && bot.Bank.Contains(item, 1))
+                    bot.Bank.EnsureToInventory(item, false);
+            }
+            catch { }
+        }
+
+        foreach (string equipName in new[] { className, weapon, helm, cape })
+        {
+            if (string.IsNullOrWhiteSpace(equipName))
+                continue;
+            try
+            {
+                if (bot.Inventory.Contains(equipName, 1))
+                    bot.Inventory.EquipItem(equipName);
+            }
+            catch { }
+        }
+
+        if (!string.IsNullOrWhiteSpace(potion))
+        {
+            try
+            {
+                if (bot.Inventory.Contains(potion, 1))
+                    bot.Inventory.EquipUsableItem(potion);
+            }
+            catch { }
+        }
+
+        if (!string.IsNullOrWhiteSpace(className))
+        {
+            try
+            {
+                bot.Skills.LoadAdvanced(className, skillMode, autoEquip: true);
+            }
+            catch { }
+        }
+
+        _lazyLogger.Value.ScriptLog($"[Army Comp] Applied Role '{roleName}': Class={className}, Consumable={potion}");
+    }
+
+    private void EnsurePartyAutoAcceptHooked()
+    {
+        if (_partyListenerHooked)
+            return;
+
+        _partyListenerHooked = true;
+        try
+        {
+            _lazyBot.Value.Events.ExtensionPacketReceived += OnExtensionPacketForParty;
+        }
+        catch { }
+    }
+
+    private void OnExtensionPacketForParty(dynamic packet)
+    {
+        if (!_isRunning || packet == null)
+            return;
+
+        try
+        {
+            dynamic? p = packet["params"];
+            if (p == null)
+                return;
+
+            string cmd = Convert.ToString(p.cmd) ?? Convert.ToString(p.dataObj?[0]) ?? string.Empty;
+            if (!string.Equals(cmd, "pi", StringComparison.OrdinalIgnoreCase))
+                return;
+
+            string owner = Convert.ToString(p.owner) ?? string.Empty;
+            string pidStr = Convert.ToString(p.pid) ?? string.Empty;
+            if (string.IsNullOrWhiteSpace(pidStr))
+                return;
+
+            List<ArmyMemberTelemetry> peers = ReadLiveMembers();
+            if (peers.Any(m => string.Equals(m.Username, owner, StringComparison.OrdinalIgnoreCase)))
+            {
+                _lazyBot.Value.Send.Packet($"%xt%zm%gp%1%pa%{pidStr}%");
+                _lazyLogger.Value.ScriptLog($"[Army Party] Auto-accepted party invite from {owner}.");
+            }
+        }
+        catch { }
+    }
+
+    private static ArmyCommandEnvelope? ReadCommandEnvelope(string path)
+    {
+        return ReadJson<ArmyCommandEnvelope>(path);
+    }
+
+    private static T? ReadJson<T>(string path) where T : class
+    {
+        try
+        {
+            if (!File.Exists(path))
+                return null;
+
+            using FileStream fs = new(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            using StreamReader sr = new(fs);
+            string json = sr.ReadToEnd();
+            if (string.IsNullOrWhiteSpace(json))
+                return null;
+
+            return JsonSerializer.Deserialize<T>(json, _jsonOptions);
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private static void WriteJsonAtomic<T>(string targetPath, T payload)
+    {
+        try
+        {
+            string tmp = $"{targetPath}.{Environment.ProcessId}.{Guid.NewGuid():N}.tmp";
+            string json = JsonSerializer.Serialize(payload, _jsonOptions);
+            File.WriteAllText(tmp, json);
+            File.Move(tmp, targetPath, overwrite: true);
+        }
+        catch { }
+    }
+
+    private T WithConfigLock<T>(Func<T> action)
+    {
+        bool acquired = false;
+        try
+        {
+            acquired = _configMutex.WaitOne(1500);
+        }
+        catch (AbandonedMutexException)
+        {
+            acquired = true;
+        }
+
+        try
+        {
+            return action();
+        }
+        finally
+        {
+            if (acquired)
+            {
+                try { _configMutex.ReleaseMutex(); } catch { }
+            }
+        }
+    }
+
+    private void WithConfigLock(Action action)
+    {
+        WithConfigLock(() =>
+        {
+            action();
+            return true;
+        });
+    }
+}

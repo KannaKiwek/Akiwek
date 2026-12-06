@@ -17,7 +17,8 @@
 
 - **Empire Vault:** Unified cross-account inventory, bank, gold, AC, class, and quest overview.
 - **Daily & Weekly Reset Matrix:** Track missing dailies/weeklies across all managed accounts with 1-click Task Scheduler queueing and live-tab playlist dispatch.
-- **Event Tracker Plugin:** Automatic monthly AQW seasonal event calendar (`EST` server time + live game release banner + overlap/carry-over detection), real-time story quest progress tracking per chapter, batch **Check Semua Live** map verification, **Baru Diupdate** filter, and 1-click **Run All Seasonal** / **Run Main**.
+- **Event Tracker Plugin:** Automatic monthly AQW seasonal event calendar (`EST` server time + live game release banner + overlap/carry-over detection), real-time story quest progress tracking per chapter with 1-click per-chapter **Start**, batch **Check Semua Live** map verification, **Baru Diupdate** filter, and 1-click **Run All Seasonal** / **Run Main**.
+- **Army Command Hub Plugin & Quick Army Bar:** Real-time multi-tab live telemetry, Anti-Desync Private Room Guard, Ready-Check barrier + auto-start, Role/Comp Presets & Pre-Flight Scroll/Elixir checks, Shared Goal Stay-Support mode, Group Wipe/Stall Watchdog, Tabbed Host Quick Army Bar (`Sync Room`, `Goto Leader`, `Party All`, `Pause/Resume`, `Relog Stuck`), and a 6-Pillar Army Progression Matrix (Monthly Events, Classes, Badges, Forge Enhancements, Boost Gear 51%/75%, Ultra Bosses).
 - **OMNISCOPE Observatory:** Live entity, aura, quest, shop, and SWF intelligence workspace bundled with FFDec and a private Temurin Java 21 runtime.
 - **Ultra Boss Sync (`Combat -> Ultra Boss Sync`):** Cross-process memory-mapped IPC coordination for synchronized Ultra boss taunts and rotations.
 - **Goal-Driven Farming Target Overlay:** Real-time inventory/bank target progress bar inside Script Loader & Scheduler.
@@ -68,7 +69,7 @@ Packaged binaries, plugins, and `QuestData.json` are output to `Build\`.
 | `KannaKiwek.Manager.Avalonia/` | Account and automation Manager (`KannaKiwek.Manager.exe`). |
 | `KannaKiwek.Core*` | Core runtime services, APIs, models, and utilities. |
 | `KannaKiwek.Shared.Avalonia/` | Shared Avalonia UI components, themes, and custom KannaKiwek icons. |
-| `KannaKiwek.Plugin.*` | Bundled client plugins (Event Tracker, OMNISCOPE, ButlerV5, Cosmetics, Daily Tracker). |
+| `KannaKiwek.Plugin.*` | Bundled client plugins (Army Hub, Event Tracker, OMNISCOPE, ButlerV5, Cosmetics, Daily Tracker). |
 | `KannaKiwek.AS3/` | ActionScript 3 bridge sources and compiler setup. |
 | `BuildTools/` | Packaging and runtime-staging scripts. |
 | `FFDec/` | Bundled FFDec tooling used by OMNISCOPE. |

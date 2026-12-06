@@ -232,7 +232,8 @@ foreach ($Target in $Targets) {
         @{ Dir = "KannaKiwek.Plugin.DailyTracker\bin\Release\net9.0"; Dll = "KannaKiwek.Plugin.DailyTracker.dll" },
         @{ Dir = "KannaKiwek.Plugin.ButlerV5\bin\Release\net9.0"; Dll = "ButlerV5.dll" },
         @{ Dir = "KannaKiwek.Plugin.Cosmetics\bin\Release\net9.0"; Dll = "KannaKiwek.Plugin.Cosmetics.dll" },
-        @{ Dir = "KannaKiwek.Plugin.EventTracker\bin\Release\net9.0"; Dll = "KannaKiwek.Plugin.EventTracker.dll" }
+        @{ Dir = "KannaKiwek.Plugin.EventTracker\bin\Release\net9.0"; Dll = "KannaKiwek.Plugin.EventTracker.dll" },
+        @{ Dir = "KannaKiwek.Plugin.ArmyHub\bin\Release\net9.0"; Dll = "KannaKiwek.Plugin.ArmyHub.dll" }
     )
     foreach ($plugin in $PluginCopies) {
         $srcDll = Join-Path $RootDir (Join-Path $plugin.Dir $plugin.Dll)

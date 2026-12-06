@@ -56,6 +56,7 @@ call :BuildProject "KannaKiwek.Plugin.DailyTracker\KannaKiwek.Plugin.DailyTracke
 call :BuildProject "KannaKiwek.Plugin.ButlerV5\KannaKiwek.Plugin.ButlerV5.csproj" "ButlerV5 Plugin" || goto :Failure
 call :BuildProject "KannaKiwek.Plugin.Cosmetics\KannaKiwek.Plugin.Cosmetics.csproj" "Cosmetics Plugin" || goto :Failure
 call :BuildProject "KannaKiwek.Plugin.EventTracker\KannaKiwek.Plugin.EventTracker.csproj" "EventTracker Plugin" || goto :Failure
+call :BuildProject "KannaKiwek.Plugin.ArmyHub\KannaKiwek.Plugin.ArmyHub.csproj" "ArmyHub Plugin" || goto :Failure
 call :BuildProject "KannaKiwek.Plugin.Omniscope\KannaKiwek.Plugin.Omniscope.csproj" "OMNISCOPE Plugin" || goto :Failure
 echo Verifying OMNISCOPE staging...
 if not exist "Build\plugins\KannaKiwek.Plugin.Omniscope.dll" (

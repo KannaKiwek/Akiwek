@@ -37,6 +37,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "KannaKiwek.Plugin.Omniscope
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "KannaKiwek.Plugin.EventTracker", "KannaKiwek.Plugin.EventTracker\KannaKiwek.Plugin.EventTracker.csproj", "{E7A4C219-5B3D-4F18-9C62-8D1A3E4F7B02}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "KannaKiwek.Plugin.ArmyHub", "KannaKiwek.Plugin.ArmyHub\KannaKiwek.Plugin.ArmyHub.csproj", "{F8B5D320-6C4E-4029-AD73-9E2B4F508C13}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -198,6 +200,18 @@ Global
 		{E7A4C219-5B3D-4F18-9C62-8D1A3E4F7B02}.Release|x64.Build.0 = Release|Any CPU
 		{E7A4C219-5B3D-4F18-9C62-8D1A3E4F7B02}.Release|x86.ActiveCfg = Release|Any CPU
 		{E7A4C219-5B3D-4F18-9C62-8D1A3E4F7B02}.Release|x86.Build.0 = Release|Any CPU
+		{F8B5D320-6C4E-4029-AD73-9E2B4F508C13}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{F8B5D320-6C4E-4029-AD73-9E2B4F508C13}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{F8B5D320-6C4E-4029-AD73-9E2B4F508C13}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{F8B5D320-6C4E-4029-AD73-9E2B4F508C13}.Debug|x64.Build.0 = Debug|Any CPU
+		{F8B5D320-6C4E-4029-AD73-9E2B4F508C13}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{F8B5D320-6C4E-4029-AD73-9E2B4F508C13}.Debug|x86.Build.0 = Debug|Any CPU
+		{F8B5D320-6C4E-4029-AD73-9E2B4F508C13}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{F8B5D320-6C4E-4029-AD73-9E2B4F508C13}.Release|Any CPU.Build.0 = Release|Any CPU
+		{F8B5D320-6C4E-4029-AD73-9E2B4F508C13}.Release|x64.ActiveCfg = Release|Any CPU
+		{F8B5D320-6C4E-4029-AD73-9E2B4F508C13}.Release|x64.Build.0 = Release|Any CPU
+		{F8B5D320-6C4E-4029-AD73-9E2B4F508C13}.Release|x86.ActiveCfg = Release|Any CPU
+		{F8B5D320-6C4E-4029-AD73-9E2B4F508C13}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE

@@ -34,6 +34,7 @@ public static class Services
         services.AddSingleton<IUltraBossCoordinatorService, UltraBossCoordinatorService>();
         services.AddSingleton<IFarmingGoalService, FarmingGoalService>();
         services.AddSingleton<IVaultSnapshotService, VaultSnapshotService>();
+        services.AddSingleton<IArmyCoordinatorService, ArmyCoordinatorService>();
 
         return services;
     }

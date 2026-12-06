@@ -335,8 +335,61 @@
                     </Popup>
                 </StackPanel>
 
-                <!-- Quick Multi-Client Actions (Army Control & Grid View) -->
-                <StackPanel Grid.Column="2" Orientation="Horizontal" Margin="0,0,8,0" Spacing="6" VerticalAlignment="Center">
+                <!-- Quick Multi-Client Actions (Army Hub, Quick Bar, Army Control & Grid View) -->
+                <StackPanel Grid.Column="2" Orientation="Horizontal" Margin="0,0,8,0" Spacing="4" VerticalAlignment="Center">
+                    <!-- Army Hub Button -->
+                    <Button x:Name="ArmyHubButton"
+                            Click="ArmyHubButton_Click"
+                            Height="28"
+                            Padding="8,0"
+                            Classes="skua-button"
+                            CornerRadius="6"
+                            Cursor="Hand"
+                            VerticalAlignment="Center"
+                            ToolTip.Tip="Open Army Command Hub">
+                        <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                            <materialIcons:MaterialIcon Kind="ShieldAccountOutline" Width="14" Height="14" Foreground="{DynamicResource SkuaAccentBrush}" VerticalAlignment="Center" />
+                            <TextBlock x:Name="ArmyHubStatusText" Text="Army Hub" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource SkuaTextBrush}" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Button>
+
+                    <!-- Quick Army Bar (#9) -->
+                    <Button Click="QuickSyncRoom_Click"
+                            Width="28" Height="28" Padding="0"
+                            Classes="skua-button" CornerRadius="6" Cursor="Hand"
+                            VerticalAlignment="Center"
+                            ToolTip.Tip="Sync Private Room &amp; Enable Room Guard">
+                        <materialIcons:MaterialIcon Kind="ShieldSyncOutline" Width="14" Height="14" Foreground="#38BDF8" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    </Button>
+                    <Button Click="QuickGotoLeader_Click"
+                            Width="28" Height="28" Padding="0"
+                            Classes="skua-button" CornerRadius="6" Cursor="Hand"
+                            VerticalAlignment="Center"
+                            ToolTip.Tip="All Tabs Goto Active Leader">
+                        <materialIcons:MaterialIcon Kind="AccountArrowRightOutline" Width="14" Height="14" Foreground="#34D399" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    </Button>
+                    <Button Click="QuickPartyAll_Click"
+                            Width="28" Height="28" Padding="0"
+                            Classes="skua-button" CornerRadius="6" Cursor="Hand"
+                            VerticalAlignment="Center"
+                            ToolTip.Tip="Invite All Active Tabs to Party (Auto-Accept)">
+                        <materialIcons:MaterialIcon Kind="AccountSyncOutline" Width="14" Height="14" Foreground="#A78BFA" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    </Button>
+                    <Button Click="QuickPauseResumeAll_Click"
+                            Width="28" Height="28" Padding="0"
+                            Classes="skua-button" CornerRadius="6" Cursor="Hand"
+                            VerticalAlignment="Center"
+                            ToolTip.Tip="Pause / Resume All Running Scripts">
+                        <materialIcons:MaterialIcon Kind="PlayPause" Width="14" Height="14" Foreground="#FBBF24" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    </Button>
+                    <Button Click="QuickRelogStuck_Click"
+                            Width="28" Height="28" Padding="0"
+                            Classes="skua-button" CornerRadius="6" Cursor="Hand"
+                            VerticalAlignment="Center"
+                            ToolTip.Tip="Relog Stuck / Offline Tabs">
+                        <materialIcons:MaterialIcon Kind="Restart" Width="14" Height="14" Foreground="#F87171" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    </Button>
+
                     <!-- Army Control Button -->
                     <Border x:Name="GlobeBorder"
                             Cursor="Hand"
@@ -355,6 +408,32 @@
                         </StackPanel>
                         <FlyoutBase.AttachedFlyout>
                             <MenuFlyout Placement="Bottom">
+                                <MenuItem Header="Army Command Hub" Click="ArmyHubButton_Click">
+                                    <MenuItem.Icon>
+                                        <materialIcons:MaterialIcon Kind="ShieldAccountOutline" Width="14" Height="14" Foreground="{DynamicResource SkuaAccentBrush}" />
+                                    </MenuItem.Icon>
+                                </MenuItem>
+                                <MenuItem Header="Sync Private Room (All)" Click="QuickSyncRoom_Click">
+                                    <MenuItem.Icon>
+                                        <materialIcons:MaterialIcon Kind="ShieldSyncOutline" Width="14" Height="14" />
+                                    </MenuItem.Icon>
+                                </MenuItem>
+                                <MenuItem Header="Invite All to Party" Click="QuickPartyAll_Click">
+                                    <MenuItem.Icon>
+                                        <materialIcons:MaterialIcon Kind="AccountSyncOutline" Width="14" Height="14" />
+                                    </MenuItem.Icon>
+                                </MenuItem>
+                                <MenuItem Header="Pause / Resume All" Click="QuickPauseResumeAll_Click">
+                                    <MenuItem.Icon>
+                                        <materialIcons:MaterialIcon Kind="PlayPause" Width="14" Height="14" />
+                                    </MenuItem.Icon>
+                                </MenuItem>
+                                <MenuItem Header="Coordinated Wipe Reset" Click="MenuItem_CoordinatedReset_Click">
+                                    <MenuItem.Icon>
+                                        <materialIcons:MaterialIcon Kind="Restart" Width="14" Height="14" />
+                                    </MenuItem.Icon>
+                                </MenuItem>
+                                <Separator />
                                 <MenuItem x:Name="MenuStartScripts" Header="Start All Scripts" Click="MenuItem_StartAllScripts_Click">
                                     <MenuItem.Icon>
                                         <materialIcons:MaterialIcon Kind="PlayCircleOutline" Width="14" Height="14" Foreground="{DynamicResource SkuaTextBrush}" />

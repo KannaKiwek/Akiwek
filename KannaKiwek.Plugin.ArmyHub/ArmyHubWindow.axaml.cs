@@ -1,0 +1,1048 @@
+using System;
+using System.Collections.Generic;
+using System.Collections.ObjectModel;
+using System.ComponentModel;
+using System.IO;
+using System.Linq;
+using System.Runtime.CompilerServices;
+using System.Threading;
+using Avalonia.Controls;
+using Avalonia.Interactivity;
+using Avalonia.Media;
+using Avalonia.Threading;
+using Skua.Core.Interfaces;
+using Skua.Core.Interfaces.Services;
+using Skua.Core.Models;
+
+namespace Skua.Plugin.ArmyHub;
+
+public partial class ArmyHubWindow : Window
+{
+    private readonly IScriptInterface _bot;
+    private readonly IArmyCoordinatorService _coordinator;
+    private readonly ObservableCollection<CompRoleRow> _compRoleRows = [];
+
+    private List<ArmyCompPreset> _presets = [];
+    private List<ArmyProgressionItem> _progressionItems = [];
+    private List<ArmyMemberTelemetry> _latestMembers = [];
+    private string _selectedCategory = "Event Bulanan";
+    private Timer? _pollTimer;
+    private bool _suppressUiEvents;
+
+    public ArmyHubWindow() : this(null!, null!)
+    {
+    }
+
+    public ArmyHubWindow(IScriptInterface bot, IArmyCoordinatorService coordinator)
+    {
+        InitializeComponent();
+        _bot = bot;
+        _coordinator = coordinator;
+        Skua.Shared.Avalonia.Services.WindowPlacementHelper.CenterOnActiveScreen(this);
+
+        CompRolesControl.ItemsSource = _compRoleRows;
+        Loaded += OnLoaded;
+        Closed += OnClosed;
+    }
+
+    private void OnLoaded(object? sender, RoutedEventArgs e)
+    {
+        _presets = ArmyCompCatalog.LoadAllPresets();
+        _progressionItems = ArmyProgressionCatalog.BuildAll();
+
+        SyncTrackedMetadataToConfig();
+        LoadConfigIntoUi();
+        PopulatePresetsCombo();
+
+        RefreshTelemetryNow();
+        _pollTimer = new Timer(_ => Dispatcher.UIThread.Post(RefreshTelemetryNow), null, 1500, 1500);
+    }
+
+    private void SyncTrackedMetadataToConfig()
+    {
+        if (_coordinator == null)
+            return;
+
+        ArmySharedConfig cfg = _coordinator.LoadConfig();
+        bool changed = false;
+
+        foreach (ArmyProgressionItem item in _progressionItems)
+        {
+            if (item.CheckSlot > 0 && !cfg.ExtraTrackedSlots.Contains(item.CheckSlot))
+            {
+                cfg.ExtraTrackedSlots.Add(item.CheckSlot);
+                changed = true;
+            }
+            if (!string.IsNullOrWhiteSpace(item.CheckItemName) && !cfg.ExtraTrackedItems.Contains(item.CheckItemName, StringComparer.OrdinalIgnoreCase))
+            {
+                cfg.ExtraTrackedItems.Add(item.CheckItemName);
+                changed = true;
+            }
+        }
+
+        if (changed)
+            _coordinator.SaveConfig(cfg);
+    }
+
+    private void LoadConfigIntoUi()
+    {
+        if (_coordinator == null)
+            return;
+
+        _suppressUiEvents = true;
+        try
+        {
+            ArmySharedConfig cfg = _coordinator.LoadConfig();
+            GuardMapBox.Text = cfg.GuardMap;
+            GuardRoomBox.Text = cfg.GuardRoom > 0 ? cfg.GuardRoom.ToString() : string.Empty;
+            GuardCellBox.Text = string.IsNullOrWhiteSpace(cfg.GuardCell) ? "Enter" : cfg.GuardCell;
+            RoomGuardCheck.IsChecked = cfg.RoomGuardEnabled;
+
+            WipeResetCheck.IsChecked = cfg.CoordinatedWipeResetEnabled;
+            WipeThresholdBox.Text = Math.Max(1, cfg.WipeDeathThreshold).ToString();
+            AutoRecoverStallCheck.IsChecked = cfg.AutoRecoverStall;
+            StallThresholdBox.Text = Math.Max(30, cfg.StallThresholdSeconds).ToString();
+
+            GoalItemBox.Text = cfg.GoalItemName;
+            GoalTargetBox.Text = Math.Max(1, cfg.GoalTargetQty).ToString();
+            StaySupportCheck.IsChecked = cfg.StaySupportUntilAllDone;
+            GoalNextScriptBox.Text = cfg.GoalNextScriptPath;
+        }
+        finally
+        {
+            _suppressUiEvents = false;
+        }
+    }
+
+    private void PopulatePresetsCombo()
+    {
+        CompPresetCombo.ItemsSource = _presets.Select(p => p.Name).ToList();
+        if (_presets.Count > 0)
+            CompPresetCombo.SelectedIndex = 0;
+    }
+
+    private void RefreshTelemetryNow()
+    {
+        if (_coordinator == null)
+            return;
+
+        _latestMembers = _coordinator.ReadLiveMembers();
+        ArmySharedConfig cfg = _coordinator.LoadConfig();
+
+        UpdateLeaderCombo(cfg);
+        UpdateHeaderSummary(cfg);
+        LiveMembersControl.ItemsSource = _latestMembers.Select(m => new LiveMemberRow(m, cfg.LeaderUsername)).ToList();
+        GoalMembersControl.ItemsSource = _latestMembers.Select(m => new GoalMemberRow(m, cfg)).ToList();
+        EvaluatePreFlightRows();
+        RefreshProgressionMatrix();
+    }
+
+    private void UpdateLeaderCombo(ArmySharedConfig cfg)
+    {
+        _suppressUiEvents = true;
+        try
+        {
+            List<string> names = _latestMembers
+                .Select(m => m.Username)
+                .Where(u => !string.IsNullOrWhiteSpace(u))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+
+            LeaderCombo.ItemsSource = names;
+            int idx = names.FindIndex(n => string.Equals(n, cfg.LeaderUsername, StringComparison.OrdinalIgnoreCase));
+            if (idx >= 0)
+                LeaderCombo.SelectedIndex = idx;
+            else if (names.Count > 0)
+                LeaderCombo.SelectedIndex = 0;
+        }
+        finally
+        {
+            _suppressUiEvents = false;
+        }
+    }
+
+    private void UpdateHeaderSummary(ArmySharedConfig cfg)
+    {
+        int total = _latestMembers.Count;
+        int playing = _latestMembers.Count(m => m.Playing);
+        int farming = _latestMembers.Count(m => m.Status == "Farming");
+        int issues = _latestMembers.Count(m => m.Status is "Stuck" or "Dead" or "Offline");
+        string guard = cfg.RoomGuardEnabled && !string.IsNullOrWhiteSpace(cfg.GuardMap)
+            ? $" • Guard: /{cfg.GuardMap}-{cfg.GuardRoom}"
+            : string.Empty;
+        string ready = cfg.ReadyCheckActive
+            ? $" • Ready: {_latestMembers.Count(m => m.IsReady)}/{playing}"
+            : string.Empty;
+
+        HeaderSummaryText.Text = $"{total} tab terdeteksi • {playing} in-game • {farming} farming • {issues} bermasalah{guard}{ready}";
+    }
+
+    private ArmyMemberTelemetry? ResolveLeader()
+    {
+        if (_latestMembers.Count == 0)
+            return null;
+
+        string? selectedLeader = LeaderCombo.SelectedItem as string;
+        return _latestMembers.FirstOrDefault(m => !string.IsNullOrWhiteSpace(selectedLeader)
+            && string.Equals(m.Username, selectedLeader, StringComparison.OrdinalIgnoreCase))
+            ?? _latestMembers.FirstOrDefault(m => m.Playing)
+            ?? _latestMembers[0];
+    }
+
+    private void LeaderCombo_SelectionChanged(object? sender, SelectionChangedEventArgs e)
+    {
+        if (_suppressUiEvents || _coordinator == null || LeaderCombo.SelectedItem is not string chosen)
+            return;
+
+        ArmySharedConfig cfg = _coordinator.LoadConfig();
+        cfg.LeaderUsername = chosen;
+        _coordinator.SaveConfig(cfg);
+        SetStatus($"Leader diatur ke {chosen}.");
+    }
+
+    private void GenSyncRoom_Click(object? sender, RoutedEventArgs e)
+    {
+        if (_coordinator == null)
+            return;
+
+        ArmyMemberTelemetry? leader = ResolveLeader();
+        string map = (GuardMapBox.Text ?? string.Empty).Trim();
+        if (string.IsNullOrWhiteSpace(map))
+            map = !string.IsNullOrWhiteSpace(leader?.MapName) ? leader!.MapName : "battleon";
+
+        if (!int.TryParse((GuardRoomBox.Text ?? string.Empty).Trim(), out int room) || room <= 0)
+            room = _coordinator.GeneratePrivateRoomNumber();
+
+        string cell = string.IsNullOrWhiteSpace(GuardCellBox.Text) ? "Enter" : GuardCellBox.Text.Trim();
+
+        _suppressUiEvents = true;
+        GuardMapBox.Text = map;
+        GuardRoomBox.Text = room.ToString();
+        RoomGuardCheck.IsChecked = true;
+        _suppressUiEvents = false;
+
+        ArmySharedConfig cfg = _coordinator.LoadConfig();
+        cfg.LeaderUsername = leader?.Username ?? cfg.LeaderUsername;
+        cfg.RoomGuardEnabled = true;
+        cfg.GuardMap = map;
+        cfg.GuardRoom = room;
+        cfg.GuardCell = cell;
+        cfg.GuardPad = "Spawn";
+        _coordinator.SaveConfig(cfg);
+
+        _coordinator.SendBroadcastCommand("JoinRoom", new Dictionary<string, string>
+        {
+            ["map"] = map,
+            ["room"] = room.ToString(),
+            ["cell"] = cell,
+            ["pad"] = "Spawn"
+        });
+        SetStatus($"Semua tab ditarik ke /{map}-{room} [{cell}] dengan Room Guard aktif.");
+    }
+
+    private void RoomGuardCheck_Changed(object? sender, RoutedEventArgs e)
+    {
+        if (_suppressUiEvents || _coordinator == null)
+            return;
+
+        ArmySharedConfig cfg = _coordinator.LoadConfig();
+        cfg.RoomGuardEnabled = RoomGuardCheck.IsChecked == true;
+        cfg.GuardMap = (GuardMapBox.Text ?? string.Empty).Trim();
+        int.TryParse((GuardRoomBox.Text ?? string.Empty).Trim(), out int r);
+        cfg.GuardRoom = r;
+        cfg.GuardCell = string.IsNullOrWhiteSpace(GuardCellBox.Text) ? "Enter" : GuardCellBox.Text.Trim();
+        _coordinator.SaveConfig(cfg);
+        SetStatus(cfg.RoomGuardEnabled ? "Anti-Desync Room Guard diaktifkan." : "Room Guard dimatikan.");
+    }
+
+    private void StartReadyCheck_Click(object? sender, RoutedEventArgs e)
+    {
+        if (_coordinator == null)
+            return;
+
+        ArmyMemberTelemetry? leader = ResolveLeader();
+        string map = !string.IsNullOrWhiteSpace(GuardMapBox.Text) ? GuardMapBox.Text.Trim() : (leader?.MapName ?? "battleon");
+        if (!int.TryParse(GuardRoomBox.Text?.Trim(), out int room) || room <= 0)
+            room = leader?.RoomNumber > 0 ? leader.RoomNumber : _coordinator.GeneratePrivateRoomNumber();
+
+        string cell = string.IsNullOrWhiteSpace(GuardCellBox.Text) ? (leader?.Cell ?? "Enter") : GuardCellBox.Text.Trim();
+
+        ArmySharedConfig cfg = _coordinator.LoadConfig();
+        cfg.ReadyCheckActive = true;
+        cfg.ReadyDispatched = false;
+        cfg.ReadyMap = map;
+        cfg.ReadyRoom = room;
+        cfg.ReadyCell = cell;
+        cfg.ReadyPad = "Spawn";
+        cfg.AutoStartWhenAllReady = AutoStartOnReadyCheck.IsChecked == true;
+        if (GetSelectedPreset() is { } preset && !string.IsNullOrWhiteSpace(preset.ScriptPath))
+            cfg.ReadyAutoStartScriptPath = Path.Combine(ClientFileSources.SkuaScriptsDIR, preset.ScriptPath);
+        _coordinator.SaveConfig(cfg);
+        SetStatus($"Ready-Check dimulai di /{map}-{room} [{cell}].");
+    }
+
+    private void ClearReadyCheck_Click(object? sender, RoutedEventArgs e)
+    {
+        if (_coordinator == null)
+            return;
+
+        ArmySharedConfig cfg = _coordinator.LoadConfig();
+        cfg.ReadyCheckActive = false;
+        cfg.ReadyDispatched = false;
+        _coordinator.SaveConfig(cfg);
+        SetStatus("Ready-Check dihentikan.");
+    }
+
+    private void WatchdogSettings_Changed(object? sender, RoutedEventArgs e) => SaveWatchdogSettings();
+
+    private void WatchdogText_Changed(object? sender, TextChangedEventArgs e) => SaveWatchdogSettings();
+
+    private void SaveWatchdogSettings()
+    {
+        if (_suppressUiEvents || _coordinator == null)
+            return;
+
+        ArmySharedConfig cfg = _coordinator.LoadConfig();
+        cfg.CoordinatedWipeResetEnabled = WipeResetCheck.IsChecked == true;
+        cfg.AutoRecoverStall = AutoRecoverStallCheck.IsChecked == true;
+        if (int.TryParse(WipeThresholdBox.Text?.Trim(), out int w) && w > 0)
+            cfg.WipeDeathThreshold = w;
+        if (int.TryParse(StallThresholdBox.Text?.Trim(), out int s) && s >= 30)
+            cfg.StallThresholdSeconds = s;
+        _coordinator.SaveConfig(cfg);
+    }
+
+    private void CoordinatedResetNow_Click(object? sender, RoutedEventArgs e)
+    {
+        ArmyMemberTelemetry? leader = ResolveLeader();
+        string map = !string.IsNullOrWhiteSpace(GuardMapBox.Text) ? GuardMapBox.Text.Trim() : (leader?.MapName ?? string.Empty);
+        int.TryParse(GuardRoomBox.Text?.Trim(), out int room);
+        if (room <= 0 && leader != null)
+            room = leader.RoomNumber;
+
+        _coordinator.SendBroadcastCommand("CoordinatedReset", new Dictionary<string, string>
+        {
+            ["safeMap"] = "battleon",
+            ["resumeMap"] = map,
+            ["resumeRoom"] = room.ToString(),
+            ["resumeCell"] = string.IsNullOrWhiteSpace(GuardCellBox.Text) ? "Enter" : GuardCellBox.Text.Trim(),
+            ["resumePad"] = "Spawn"
+        });
+        SetStatus("Coordinated Wipe Reset dikirim ke seluruh tab.");
+    }
+
+    private void PartyAll_Click(object? sender, RoutedEventArgs e)
+    {
+        ArmyMemberTelemetry? leader = ResolveLeader();
+        if (leader == null)
+            return;
+
+        string targets = string.Join(",", _latestMembers
+            .Where(m => m.Playing && m.Pid != leader.Pid)
+            .Select(m => m.Username));
+
+        if (string.IsNullOrWhiteSpace(targets))
+        {
+            SetStatus("Butuh minimal 2 akun in-game untuk Party All.");
+            return;
+        }
+
+        _coordinator.SendTargetedCommand(leader.Pid, "PartyInvite", new Dictionary<string, string> { ["targets"] = targets });
+        SetStatus($"Party invite dikirim dari {leader.Username} ke {targets}.");
+    }
+
+    private void GotoLeader_Click(object? sender, RoutedEventArgs e)
+    {
+        ArmyMemberTelemetry? leader = ResolveLeader();
+        if (leader == null || !leader.Playing)
+            return;
+
+        foreach (ArmyMemberTelemetry m in _latestMembers.Where(x => x.Playing && x.Pid != leader.Pid))
+        {
+            _coordinator.SendTargetedCommand(m.Pid, "JoinRoom", new Dictionary<string, string>
+            {
+                ["map"] = leader.MapName,
+                ["room"] = leader.RoomNumber.ToString(),
+                ["cell"] = string.IsNullOrWhiteSpace(leader.Cell) ? "Enter" : leader.Cell,
+                ["pad"] = string.IsNullOrWhiteSpace(leader.Pad) ? "Spawn" : leader.Pad
+            });
+        }
+        SetStatus($"Semua akun menuju /{leader.FullMapName} [{leader.Cell}].");
+    }
+
+    private void PauseResumeAll_Click(object? sender, RoutedEventArgs e)
+    {
+        bool anyRunning = _latestMembers.Any(m => m.ScriptRunning && !m.ScriptPaused);
+        _coordinator.SendBroadcastCommand(anyRunning ? "PauseScript" : "ResumeScript");
+        SetStatus(anyRunning ? "Seluruh script di-pause." : "Seluruh script di-resume.");
+    }
+
+    private void StopAll_Click(object? sender, RoutedEventArgs e)
+    {
+        _coordinator.SendBroadcastCommand("StopScript");
+        SetStatus("Perintah Stop All dikirim.");
+    }
+
+    private void MemberGoto_Click(object? sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { Tag: int pid })
+            return;
+
+        ArmyMemberTelemetry? target = _latestMembers.FirstOrDefault(m => m.Pid == pid);
+        if (target == null || !target.Playing)
+            return;
+
+        _coordinator.SendBroadcastCommand("JoinRoom", new Dictionary<string, string>
+        {
+            ["map"] = target.MapName,
+            ["room"] = target.RoomNumber.ToString(),
+            ["cell"] = target.Cell,
+            ["pad"] = target.Pad
+        });
+        SetStatus($"Semua akun bergerak ke {target.Username} (/{target.FullMapName}).");
+    }
+
+    private void MemberStop_Click(object? sender, RoutedEventArgs e)
+    {
+        if (sender is Button { Tag: int pid })
+            _coordinator.SendTargetedCommand(pid, "StopScript");
+    }
+
+    private void MemberRelog_Click(object? sender, RoutedEventArgs e)
+    {
+        if (sender is Button { Tag: int pid })
+            _coordinator.SendTargetedCommand(pid, "Relog");
+    }
+
+    // ─── Tab 2: Comp & Pre-Flight ──────────────────────────────────────
+    private ArmyCompPreset? GetSelectedPreset()
+    {
+        int idx = CompPresetCombo.SelectedIndex;
+        return idx >= 0 && idx < _presets.Count ? _presets[idx] : null;
+    }
+
+    private void CompPresetCombo_SelectionChanged(object? sender, SelectionChangedEventArgs e)
+    {
+        ArmyCompPreset? preset = GetSelectedPreset();
+        if (preset == null)
+            return;
+
+        CompNotesText.Text = $"{preset.Category} • Map /{preset.MapName} • {preset.Notes}";
+        _compRoleRows.Clear();
+        foreach (ArmyRoleAssignment r in preset.Roles)
+            _compRoleRows.Add(new CompRoleRow(r));
+        EvaluatePreFlightRows();
+    }
+
+    private void PreFlightCheck_Click(object? sender, RoutedEventArgs e)
+    {
+        EvaluatePreFlightRows();
+        SetStatus("Pre-Flight Check diperbarui untuk semua role.");
+    }
+
+    private void EvaluatePreFlightRows()
+    {
+        if (_compRoleRows.Count == 0)
+            return;
+
+        List<ArmyMemberTelemetry> playing = _latestMembers.Where(m => m.Playing).ToList();
+        for (int i = 0; i < _compRoleRows.Count; i++)
+        {
+            CompRoleRow row = _compRoleRows[i];
+            ArmyMemberTelemetry? member = !string.IsNullOrWhiteSpace(row.AccountUsername)
+                ? playing.FirstOrDefault(m => string.Equals(m.Username, row.AccountUsername.Trim(), StringComparison.OrdinalIgnoreCase))
+                : (i < playing.Count ? playing[i] : null);
+
+            row.EvaluateAgainst(member);
+        }
+    }
+
+    private void ApplyCompAll_Click(object? sender, RoutedEventArgs e)
+    {
+        List<ArmyMemberTelemetry> playing = _latestMembers.Where(m => m.Playing).ToList();
+        if (playing.Count == 0)
+        {
+            SetStatus("Tidak ada akun in-game untuk di-equip.");
+            return;
+        }
+
+        int applied = 0;
+        for (int i = 0; i < _compRoleRows.Count; i++)
+        {
+            CompRoleRow row = _compRoleRows[i];
+            ArmyMemberTelemetry? member = !string.IsNullOrWhiteSpace(row.AccountUsername)
+                ? playing.FirstOrDefault(m => string.Equals(m.Username, row.AccountUsername.Trim(), StringComparison.OrdinalIgnoreCase))
+                : (i < playing.Count ? playing[i] : null);
+
+            if (member == null)
+                continue;
+
+            _coordinator.SendTargetedCommand(member.Pid, "ApplyRole", new Dictionary<string, string>
+            {
+                ["role"] = row.RoleName,
+                ["className"] = row.ClassName,
+                ["weapon"] = row.WeaponName,
+                ["helm"] = row.HelmName,
+                ["cape"] = row.CapeName,
+                ["potion"] = row.PotionOrScroll,
+                ["skillMode"] = row.SkillMode
+            });
+            applied++;
+        }
+
+        SetStatus($"Apply Comp dikirim ke {applied} akun.");
+    }
+
+    private void RestockEnrage_Click(object? sender, RoutedEventArgs e)
+    {
+        _coordinator.SendBroadcastCommand("RestockEnrage");
+        SetStatus("Mengirim semua akun ke /spellcraft untuk restock Scroll/Potion.");
+    }
+
+    private void SaveCompPreset_Click(object? sender, RoutedEventArgs e)
+    {
+        ArmyCompPreset? preset = GetSelectedPreset();
+        if (preset == null)
+            return;
+
+        preset.Roles = _compRoleRows.Select(r => r.ToAssignment()).ToList();
+        ArmyCompCatalog.SavePreset(preset);
+        SetStatus($"Preset '{preset.Name}' disimpan ke army_comps.json.");
+    }
+
+    private void RunCompScript_Click(object? sender, RoutedEventArgs e)
+    {
+        ArmyCompPreset? preset = GetSelectedPreset();
+        if (preset == null || string.IsNullOrWhiteSpace(preset.ScriptPath))
+        {
+            SetStatus("Preset ini belum memiliki script default.");
+            return;
+        }
+
+        string fullPath = Path.Combine(ClientFileSources.SkuaScriptsDIR, preset.ScriptPath);
+        if (!File.Exists(fullPath))
+        {
+            SetStatus($"File script tidak ditemukan: {preset.ScriptPath}");
+            return;
+        }
+
+        _coordinator.SendBroadcastCommand("RunScript", new Dictionary<string, string> { ["path"] = fullPath });
+        SetStatus($"Menjalankan {preset.ScriptPath} ke semua tab.");
+    }
+
+    // ─── Tab 3: Shared Goal (#6) ───────────────────────────────────────
+    private void QuickGoalPreset_Click(object? sender, RoutedEventArgs e)
+    {
+        if (sender is Button { Tag: string payload })
+        {
+            string[] parts = payload.Split('|');
+            if (parts.Length == 2)
+            {
+                GoalItemBox.Text = parts[0];
+                GoalTargetBox.Text = parts[1];
+            }
+        }
+    }
+
+    private void ActivateSharedGoal_Click(object? sender, RoutedEventArgs e)
+    {
+        string item = (GoalItemBox.Text ?? string.Empty).Trim();
+        if (string.IsNullOrWhiteSpace(item))
+        {
+            SetStatus("Masukkan nama item Shared Goal terlebih dahulu.");
+            return;
+        }
+
+        int.TryParse(GoalTargetBox.Text?.Trim(), out int qty);
+        qty = Math.Max(1, qty);
+
+        ArmySharedConfig cfg = _coordinator.LoadConfig();
+        cfg.SharedGoalEnabled = true;
+        cfg.GoalItemName = item;
+        cfg.GoalTargetQty = qty;
+        cfg.StaySupportUntilAllDone = StaySupportCheck.IsChecked == true;
+        cfg.GoalNextScriptPath = (GoalNextScriptBox.Text ?? string.Empty).Trim();
+        cfg.GoalAllCompletedDispatched = false;
+        if (!cfg.ExtraTrackedItems.Contains(item, StringComparer.OrdinalIgnoreCase))
+            cfg.ExtraTrackedItems.Add(item);
+
+        _coordinator.SaveConfig(cfg);
+        RefreshTelemetryNow();
+        SetStatus($"Shared Goal '{item}' x{qty} aktif (Stay Support={(cfg.StaySupportUntilAllDone ? "ON" : "OFF")}).");
+    }
+
+    private void StopSharedGoal_Click(object? sender, RoutedEventArgs e)
+    {
+        ArmySharedConfig cfg = _coordinator.LoadConfig();
+        cfg.SharedGoalEnabled = false;
+        cfg.GoalAllCompletedDispatched = false;
+        _coordinator.SaveConfig(cfg);
+        RefreshTelemetryNow();
+        SetStatus("Shared Goal dinonaktifkan.");
+    }
+
+    // ─── Tab 4: 6-Pillar Progression Matrix ────────────────────────────
+    private void MatrixCategory_Click(object? sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { Tag: string cat })
+            return;
+
+        _selectedCategory = cat;
+        UpdateMatrixCategoryButtons();
+        RefreshProgressionMatrix();
+    }
+
+    private void UpdateMatrixCategoryButtons()
+    {
+        Button[] buttons = [CatBtnEvent, CatBtnClass, CatBtnBadge, CatBtnForge, CatBtnBoost, CatBtnUltra];
+        foreach (Button btn in buttons)
+        {
+            bool active = string.Equals(btn.Tag as string, _selectedCategory, StringComparison.Ordinal);
+            if (active)
+            {
+                if (!btn.Classes.Contains("skua-primary"))
+                    btn.Classes.Add("skua-primary");
+            }
+            else
+            {
+                btn.Classes.Remove("skua-primary");
+            }
+        }
+    }
+
+    private void MatrixSearch_TextChanged(object? sender, TextChangedEventArgs e) => RefreshProgressionMatrix();
+
+    private void MatrixFilter_Changed(object? sender, RoutedEventArgs e) => RefreshProgressionMatrix();
+
+    private void RefreshProgressionMatrix()
+    {
+        if (MatrixControl == null || _progressionItems.Count == 0)
+            return;
+
+        string query = (MatrixSearchBox?.Text ?? string.Empty).Trim();
+        bool onlyMissing = MatrixOnlyMissingCheck?.IsChecked == true;
+        List<ArmyMemberTelemetry> playing = _latestMembers.Where(m => m.Playing).ToList();
+
+        IEnumerable<ProgressionMatrixRow> rows = _progressionItems
+            .Where(i => string.Equals(i.Category, _selectedCategory, StringComparison.Ordinal))
+            .Where(i => string.IsNullOrWhiteSpace(query)
+                || i.Name.Contains(query, StringComparison.OrdinalIgnoreCase)
+                || i.Subtitle.Contains(query, StringComparison.OrdinalIgnoreCase)
+                || i.MapName.Contains(query, StringComparison.OrdinalIgnoreCase))
+            .Select(i => new ProgressionMatrixRow(i, playing));
+
+        if (onlyMissing)
+            rows = rows.Where(r => r.MissingPids.Count > 0 || r.CanAlwaysRun);
+
+        MatrixControl.ItemsSource = rows.ToList();
+    }
+
+    private void MatrixJoin_Click(object? sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { Tag: ProgressionMatrixRow row } || string.IsNullOrWhiteSpace(row.Item.MapName))
+            return;
+
+        int room = MatrixAutoSyncRoomCheck.IsChecked == true ? _coordinator.GeneratePrivateRoomNumber() : 0;
+        if (MatrixAutoSyncRoomCheck.IsChecked == true && room > 0)
+        {
+            ArmySharedConfig cfg = _coordinator.LoadConfig();
+            cfg.RoomGuardEnabled = true;
+            cfg.GuardMap = row.Item.MapName;
+            cfg.GuardRoom = room;
+            cfg.GuardCell = "Enter";
+            cfg.GuardPad = "Spawn";
+            _coordinator.SaveConfig(cfg);
+        }
+
+        _coordinator.SendBroadcastCommand("JoinRoom", new Dictionary<string, string>
+        {
+            ["map"] = row.Item.MapName,
+            ["room"] = room.ToString(),
+            ["cell"] = "Enter",
+            ["pad"] = "Spawn"
+        });
+        SetStatus(room > 0
+            ? $"Semua tab join /{row.Item.MapName}-{room} (Room Guard ON)."
+            : $"Semua tab join /{row.Item.MapName}.");
+    }
+
+    private void MatrixRunMissing_Click(object? sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { Tag: ProgressionMatrixRow row })
+            return;
+
+        string fullPath = Path.Combine(ClientFileSources.SkuaScriptsDIR, row.Item.ScriptPath);
+        if (!File.Exists(fullPath))
+        {
+            SetStatus($"Script belum tersedia: {row.Item.ScriptPath}");
+            return;
+        }
+
+        List<int> targets = row.MissingPids;
+        if (targets.Count == 0)
+        {
+            SetStatus($"Semua akun sudah menyelesaikan '{row.Name}'.");
+            return;
+        }
+
+        foreach (int pid in targets)
+            _coordinator.SendTargetedCommand(pid, "RunScript", new Dictionary<string, string> { ["path"] = fullPath });
+
+        SetStatus($"Menjalankan {row.Name} di {targets.Count} akun yang masih kurang.");
+    }
+
+    private void MatrixRunAll_Click(object? sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { Tag: ProgressionMatrixRow row })
+            return;
+
+        string fullPath = Path.Combine(ClientFileSources.SkuaScriptsDIR, row.Item.ScriptPath);
+        if (!File.Exists(fullPath))
+        {
+            SetStatus($"Script belum tersedia: {row.Item.ScriptPath}");
+            return;
+        }
+
+        if (MatrixAutoSyncRoomCheck.IsChecked == true && !string.IsNullOrWhiteSpace(row.Item.MapName))
+        {
+            int room = _coordinator.GeneratePrivateRoomNumber();
+            ArmySharedConfig cfg = _coordinator.LoadConfig();
+            cfg.RoomGuardEnabled = true;
+            cfg.GuardMap = row.Item.MapName;
+            cfg.GuardRoom = room;
+            cfg.GuardCell = "Enter";
+            cfg.GuardPad = "Spawn";
+            _coordinator.SaveConfig(cfg);
+        }
+
+        _coordinator.SendBroadcastCommand("RunScript", new Dictionary<string, string> { ["path"] = fullPath });
+        SetStatus($"Menjalankan '{row.Name}' serentak di seluruh tab.");
+    }
+
+    private void SetStatus(string message)
+    {
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (FooterStatusText != null)
+                FooterStatusText.Text = message;
+        });
+    }
+
+    private void OnClosed(object? sender, EventArgs e)
+    {
+        try { _pollTimer?.Dispose(); } catch { }
+        _pollTimer = null;
+    }
+}
+
+public sealed class LiveMemberRow
+{
+    private static readonly IBrush _farmBrush = new SolidColorBrush(Color.Parse("#15803D"));
+    private static readonly IBrush _supportBrush = new SolidColorBrush(Color.Parse("#0284C7"));
+    private static readonly IBrush _pausedBrush = new SolidColorBrush(Color.Parse("#D97706"));
+    private static readonly IBrush _stuckBrush = new SolidColorBrush(Color.Parse("#DC2626"));
+    private static readonly IBrush _relogBrush = new SolidColorBrush(Color.Parse("#7C3AED"));
+    private static readonly IBrush _idleBrush = new SolidColorBrush(Color.Parse("#475569"));
+
+    public int Pid { get; }
+    public string AccountTitle { get; }
+    public string ServerAndRam { get; }
+    public string Status { get; }
+    public IBrush StatusBrush { get; }
+    public string MapRoomText { get; }
+    public string CellPadText { get; }
+    public string HpText { get; }
+    public string ReadyText { get; }
+    public IBrush ReadyBrush { get; }
+    public string ClassName { get; }
+    public string RankText { get; }
+    public string ScriptDisplay { get; }
+    public string StallAndDeathsText { get; }
+
+    public LiveMemberRow(ArmyMemberTelemetry m, string leaderName)
+    {
+        Pid = m.Pid;
+        bool isLeader = !string.IsNullOrWhiteSpace(leaderName)
+            && string.Equals(m.Username, leaderName, StringComparison.OrdinalIgnoreCase);
+        AccountTitle = isLeader ? $"★ {m.Username}" : m.Username;
+        ServerAndRam = $"{(string.IsNullOrWhiteSpace(m.ServerName) ? "-" : m.ServerName)} • {m.WorkingSetMb} MB";
+        Status = m.Status.ToUpperInvariant();
+        StatusBrush = m.Status switch
+        {
+            "Farming" => _farmBrush,
+            "Supporting" => _supportBrush,
+            "Paused" => _pausedBrush,
+            "Stuck" or "Dead" or "Offline" => _stuckBrush,
+            "Relogging" => _relogBrush,
+            _ => _idleBrush
+        };
+
+        MapRoomText = string.IsNullOrWhiteSpace(m.FullMapName) ? "(No Map)" : $"/{m.FullMapName}";
+        CellPadText = $"{m.Cell} / {m.Pad}";
+        HpText = m.MaxHp > 0 ? $"{m.Hp}/{m.MaxHp}" : "-";
+        ReadyText = m.ReadyCheckActive ? (m.IsReady ? "READY ✓" : m.ReadyNote) : $"Lv.{m.Level}";
+        ReadyBrush = m.ReadyCheckActive && !m.IsReady ? _stuckBrush : _farmBrush;
+        ClassName = string.IsNullOrWhiteSpace(m.ClassName) ? "-" : m.ClassName;
+        RankText = m.ClassRank > 0 ? $"Rank {m.ClassRank}" : string.Empty;
+        ScriptDisplay = string.IsNullOrWhiteSpace(m.LoadedScriptName) ? "(No Script)" : m.LoadedScriptName;
+        StallAndDeathsText = $"Stall: {m.StallSeconds}s • Deaths(60s): {m.RecentDeaths60s}";
+    }
+}
+
+public sealed class CompRoleRow : INotifyPropertyChanged
+{
+    private static readonly IBrush _okBrush = new SolidColorBrush(Color.Parse("#15803D"));
+    private static readonly IBrush _warnBrush = new SolidColorBrush(Color.Parse("#B91C1C"));
+    private static readonly IBrush _neutralBrush = new SolidColorBrush(Color.Parse("#475569"));
+
+    private string _accountUsername;
+    private string _roleName;
+    private string _className;
+    private string _potionOrScroll;
+    private string _minStockText;
+    private string _preFlightStatus = "Menunggu akun...";
+    private IBrush _preFlightBrush = _neutralBrush;
+
+    public int SlotIndex { get; }
+    public string SlotLabel => $"#{SlotIndex}";
+    public string WeaponName { get; }
+    public string HelmName { get; }
+    public string CapeName { get; }
+    public string SkillMode { get; }
+
+    public string AccountUsername
+    {
+        get => _accountUsername;
+        set { _accountUsername = value; OnPropertyChanged(); }
+    }
+
+    public string RoleName
+    {
+        get => _roleName;
+        set { _roleName = value; OnPropertyChanged(); }
+    }
+
+    public string ClassName
+    {
+        get => _className;
+        set { _className = value; OnPropertyChanged(); }
+    }
+
+    public string PotionOrScroll
+    {
+        get => _potionOrScroll;
+        set { _potionOrScroll = value; OnPropertyChanged(); }
+    }
+
+    public string MinStockText
+    {
+        get => _minStockText;
+        set { _minStockText = value; OnPropertyChanged(); }
+    }
+
+    public string PreFlightStatus
+    {
+        get => _preFlightStatus;
+        private set { _preFlightStatus = value; OnPropertyChanged(); }
+    }
+
+    public IBrush PreFlightBrush
+    {
+        get => _preFlightBrush;
+        private set { _preFlightBrush = value; OnPropertyChanged(); }
+    }
+
+    public CompRoleRow(ArmyRoleAssignment r)
+    {
+        SlotIndex = r.SlotIndex;
+        _accountUsername = r.AccountUsername;
+        _roleName = r.RoleName;
+        _className = r.ClassName;
+        _potionOrScroll = r.PotionOrScroll;
+        _minStockText = r.MinConsumableStock.ToString();
+        WeaponName = r.WeaponName;
+        HelmName = r.HelmName;
+        CapeName = r.CapeName;
+        SkillMode = r.SkillMode;
+    }
+
+    public void EvaluateAgainst(ArmyMemberTelemetry? member)
+    {
+        if (member == null || !member.Playing)
+        {
+            PreFlightStatus = "Offline / belum dipetakan";
+            PreFlightBrush = _neutralBrush;
+            return;
+        }
+
+        List<string> missing = [];
+        if (!string.IsNullOrWhiteSpace(ClassName))
+        {
+            bool classMatched = string.Equals(member.ClassName, ClassName, StringComparison.OrdinalIgnoreCase)
+                || member.OwnedKeyItems.Contains(ClassName, StringComparer.OrdinalIgnoreCase);
+            if (!classMatched)
+                missing.Add($"Class: {ClassName}");
+        }
+
+        int.TryParse(MinStockText, out int minQty);
+        if (!string.IsNullOrWhiteSpace(PotionOrScroll) && minQty > 0)
+        {
+            member.Consumables.TryGetValue(PotionOrScroll, out int haveQty);
+            if (haveQty < minQty)
+                missing.Add($"{PotionOrScroll} ({haveQty}/{minQty})");
+        }
+
+        if (missing.Count == 0)
+        {
+            PreFlightStatus = $"{member.Username}: SIAP ✓";
+            PreFlightBrush = _okBrush;
+        }
+        else
+        {
+            PreFlightStatus = $"{member.Username} KURANG: {string.Join(", ", missing)}";
+            PreFlightBrush = _warnBrush;
+        }
+    }
+
+    public ArmyRoleAssignment ToAssignment()
+    {
+        int.TryParse(MinStockText, out int minQty);
+        return new ArmyRoleAssignment
+        {
+            SlotIndex = SlotIndex,
+            AccountUsername = AccountUsername.Trim(),
+            RoleName = RoleName.Trim(),
+            ClassName = ClassName.Trim(),
+            PotionOrScroll = PotionOrScroll.Trim(),
+            MinConsumableStock = Math.Max(0, minQty),
+            WeaponName = WeaponName,
+            HelmName = HelmName,
+            CapeName = CapeName,
+            SkillMode = SkillMode
+        };
+    }
+
+    public event PropertyChangedEventHandler? PropertyChanged;
+    private void OnPropertyChanged([CallerMemberName] string? name = null)
+        => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
+}
+
+public sealed class GoalMemberRow
+{
+    private static readonly IBrush _doneBrush = new SolidColorBrush(Color.Parse("#15803D"));
+    private static readonly IBrush _supportBrush = new SolidColorBrush(Color.Parse("#0284C7"));
+    private static readonly IBrush _farmBrush = new SolidColorBrush(Color.Parse("#B45309"));
+
+    public string Header { get; }
+    public string StateLabel { get; }
+    public IBrush StateBrush { get; }
+    public double Percent { get; }
+
+    public GoalMemberRow(ArmyMemberTelemetry m, ArmySharedConfig cfg)
+    {
+        int target = Math.Max(1, cfg.GoalTargetQty);
+        int have = cfg.SharedGoalEnabled ? m.GoalHave : 0;
+        Percent = cfg.SharedGoalEnabled ? Math.Min(100.0, Math.Round(100.0 * have / target, 1)) : 0;
+        Header = $"{m.Username}  ({have}/{target} {cfg.GoalItemName})";
+
+        if (!cfg.SharedGoalEnabled)
+        {
+            StateLabel = "IDLE";
+            StateBrush = _farmBrush;
+        }
+        else if (m.SupportModeActive)
+        {
+            StateLabel = "SUPPORTING TEAM ✓";
+            StateBrush = _supportBrush;
+        }
+        else if (m.GoalReached)
+        {
+            StateLabel = "TARGET TERCAPAI ✓";
+            StateBrush = _doneBrush;
+        }
+        else
+        {
+            StateLabel = $"KURANG {Math.Max(0, target - have)}";
+            StateBrush = _farmBrush;
+        }
+    }
+}
+
+public sealed class ProgressionMatrixRow
+{
+    private static readonly IBrush _doneBrush = new SolidColorBrush(Color.Parse("#15803D"));
+    private static readonly IBrush _partialBrush = new SolidColorBrush(Color.Parse("#B45309"));
+    private static readonly IBrush _infoBrush = new SolidColorBrush(Color.Parse("#475569"));
+
+    public ArmyProgressionItem Item { get; }
+    public string Name => Item.Name;
+    public string Subtitle => Item.Subtitle;
+    public string JoinLabel => $"/join {Item.MapName}";
+    public string ArmyStatusText { get; }
+    public IBrush StatusBrush { get; }
+    public string AccountBreakdownText { get; }
+    public List<int> MissingPids { get; }
+    public bool CanRunMissing => MissingPids.Count > 0;
+    public bool CanAlwaysRun => Item.CheckSlot <= 0 && string.IsNullOrWhiteSpace(Item.CheckItemName);
+
+    public ProgressionMatrixRow(ArmyProgressionItem item, List<ArmyMemberTelemetry> playing)
+    {
+        Item = item;
+        MissingPids = [];
+
+        if (playing.Count == 0)
+        {
+            ArmyStatusText = "LOGIN AKUN";
+            StatusBrush = _infoBrush;
+            AccountBreakdownText = "Buka dan login tab akun untuk mengecek status army.";
+            return;
+        }
+
+        if (CanAlwaysRun)
+        {
+            ArmyStatusText = $"SIAP ({playing.Count} AKUN)";
+            StatusBrush = _infoBrush;
+            AccountBreakdownText = "Gunakan 'Run Semua' untuk menjalankan script ini di seluruh akun army.";
+            MissingPids.AddRange(playing.Select(p => p.Pid));
+            return;
+        }
+
+        List<string> doneNames = [];
+        List<string> missingNames = [];
+        foreach (ArmyMemberTelemetry m in playing)
+        {
+            bool complete = false;
+            if (item.CheckSlot > 0)
+            {
+                complete = m.TrackedSlotValues.TryGetValue(item.CheckSlot, out int val) && val >= item.CheckValue;
+            }
+            else if (!string.IsNullOrWhiteSpace(item.CheckItemName))
+            {
+                complete = string.Equals(m.ClassName, item.CheckItemName, StringComparison.OrdinalIgnoreCase)
+                    || m.OwnedKeyItems.Contains(item.CheckItemName, StringComparer.OrdinalIgnoreCase);
+            }
+
+            if (complete)
+                doneNames.Add(m.Username);
+            else
+            {
+                missingNames.Add(m.Username);
+                MissingPids.Add(m.Pid);
+            }
+        }
+
+        if (missingNames.Count == 0)
+        {
+            ArmyStatusText = $"SELESAI ({doneNames.Count}/{playing.Count})";
+            StatusBrush = _doneBrush;
+            AccountBreakdownText = $"Semua akun sudah selesai: {string.Join(", ", doneNames)}";
+        }
+        else
+        {
+            ArmyStatusText = $"KURANG {missingNames.Count}/{playing.Count}";
+            StatusBrush = _partialBrush;
+            string donePart = doneNames.Count > 0 ? $"Selesai: {string.Join(", ", doneNames)}  •  " : string.Empty;
+            AccountBreakdownText = $"{donePart}Kurang: {string.Join(", ", missingNames)}";
+        }
+    }
+}

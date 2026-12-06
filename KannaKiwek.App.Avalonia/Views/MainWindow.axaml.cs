@@ -451,6 +451,7 @@ public partial class MainWindow : Window
 
         try { Ioc.Default.GetService<Skua.Core.Interfaces.Services.IMemoryGuardService>()?.Start(); } catch { }
         try { Ioc.Default.GetService<Skua.Core.Interfaces.Services.IVaultSnapshotService>()?.Start(); } catch { }
+        try { Ioc.Default.GetService<Skua.Core.Interfaces.Services.IArmyCoordinatorService>()?.Start(); } catch { }
         UpdateGhostViewportState();
     }
 
@@ -588,6 +589,7 @@ public partial class MainWindow : Window
         _tabTitleSyncTimer?.Stop();
         try { Ioc.Default.GetService<Skua.Core.Interfaces.Services.IMemoryGuardService>()?.Stop(); } catch { }
         try { Ioc.Default.GetService<Skua.Core.Interfaces.Services.IVaultSnapshotService>()?.Stop(); } catch { }
+        try { Ioc.Default.GetService<Skua.Core.Interfaces.Services.IArmyCoordinatorService>()?.Stop(); } catch { }
         try
         {
             string dir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "VibeSkuaTabs");

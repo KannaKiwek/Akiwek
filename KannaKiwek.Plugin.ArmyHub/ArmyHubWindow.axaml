@@ -1,0 +1,379 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:materialIcons="clr-namespace:Material.Icons.Avalonia;assembly=Material.Icons.Avalonia"
+        xmlns:shell="clr-namespace:Skua.Shared.Avalonia.Controls.Shell;assembly=Skua.Shared.Avalonia"
+        xmlns:local="clr-namespace:Skua.Plugin.ArmyHub"
+        x:Class="Skua.Plugin.ArmyHub.ArmyHubWindow"
+        Classes="skua"
+        Title="Army Command Hub"
+        Width="980" Height="740"
+        MinWidth="840" MinHeight="580"
+        WindowDecorations="BorderOnly"
+        ExtendClientAreaToDecorationsHint="True"
+        ExtendClientAreaTitleBarHeightHint="32"
+        WindowStartupLocation="Manual">
+
+    <Border BorderBrush="{DynamicResource SkuaBorderBrush}"
+            BorderThickness="1"
+            Background="{DynamicResource SkuaSurfaceBrush}">
+        <Grid RowDefinitions="Auto,*">
+            <shell:WindowTitleBar Grid.Row="0" TitleText="Army Command Hub" />
+
+            <Grid Grid.Row="1" Margin="14" RowDefinitions="Auto,*,Auto">
+                <!-- Header -->
+                <DockPanel Grid.Row="0" Margin="0,0,0,10">
+                    <StackPanel DockPanel.Dock="Left" Spacing="2">
+                        <TextBlock Text="KannaKiwek Army Command Hub"
+                                   FontSize="19"
+                                   FontWeight="Bold"
+                                   Foreground="{DynamicResource SkuaTextBrush}" />
+                        <TextBlock x:Name="HeaderSummaryText"
+                                   Text="Scanning live army tabs..."
+                                   FontSize="12"
+                                   Foreground="{DynamicResource SkuaMutedTextBrush}" />
+                    </StackPanel>
+
+                    <StackPanel DockPanel.Dock="Right"
+                                Orientation="Horizontal"
+                                Spacing="6"
+                                VerticalAlignment="Center">
+                        <Button Classes="skua-button" Height="30" Padding="10,0" Click="PartyAll_Click">
+                            <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                                <materialIcons:MaterialIcon Kind="AccountSyncOutline" Width="14" Height="14" Foreground="#A78BFA" />
+                                <TextBlock Text="Party All" FontSize="11" FontWeight="SemiBold" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </Button>
+                        <Button Classes="skua-button" Height="30" Padding="10,0" Click="GotoLeader_Click">
+                            <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                                <materialIcons:MaterialIcon Kind="AccountArrowRightOutline" Width="14" Height="14" Foreground="#34D399" />
+                                <TextBlock Text="Goto Leader" FontSize="11" FontWeight="SemiBold" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </Button>
+                        <Button Classes="skua-button" Height="30" Padding="10,0" Click="PauseResumeAll_Click">
+                            <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                                <materialIcons:MaterialIcon Kind="PlayPause" Width="14" Height="14" Foreground="#FBBF24" />
+                                <TextBlock Text="Pause / Resume" FontSize="11" FontWeight="SemiBold" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </Button>
+                        <Button Classes="skua-button" Height="30" Padding="10,0" Click="StopAll_Click">
+                            <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                                <materialIcons:MaterialIcon Kind="StopCircleOutline" Width="14" Height="14" Foreground="#EF4444" />
+                                <TextBlock Text="Stop All" FontSize="11" FontWeight="SemiBold" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </Button>
+                    </StackPanel>
+                </DockPanel>
+
+                <!-- 4 Main Command Tabs -->
+                <TabControl Grid.Row="1">
+                    <!-- TAB 1: LIVE SQUAD (#1, #2, #4, #8, #9) -->
+                    <TabItem Header="Live Squad &amp; Sync">
+                        <Grid Margin="6,10,6,6" RowDefinitions="Auto,Auto,*">
+                            <!-- Leader & Private Room Guard (#2) & Ready-Check (#4) -->
+                            <Border Grid.Row="0"
+                                    Background="{DynamicResource SkuaSurfaceAltBrush}"
+                                    BorderBrush="{DynamicResource SkuaBorderBrush}"
+                                    BorderThickness="1"
+                                    CornerRadius="8"
+                                    Padding="10"
+                                    Margin="0,0,0,8">
+                                <StackPanel Spacing="8">
+                                    <WrapPanel Orientation="Horizontal">
+                                        <TextBlock Text="Leader:" VerticalAlignment="Center" Margin="0,0,6,4" FontSize="12" FontWeight="SemiBold" />
+                                        <ComboBox x:Name="LeaderCombo" Width="150" Height="30" Margin="0,0,12,4" SelectionChanged="LeaderCombo_SelectionChanged" />
+
+                                        <TextBlock Text="Map:" VerticalAlignment="Center" Margin="0,0,6,4" FontSize="12" FontWeight="SemiBold" />
+                                        <TextBox x:Name="GuardMapBox" Width="120" Height="30" Margin="0,0,8,4" PlaceholderText="ultraspeaker" />
+
+                                        <TextBlock Text="Room #:" VerticalAlignment="Center" Margin="0,0,6,4" FontSize="12" FontWeight="SemiBold" />
+                                        <TextBox x:Name="GuardRoomBox" Width="80" Height="30" Margin="0,0,8,4" PlaceholderText="12345" />
+
+                                        <TextBlock Text="Cell:" VerticalAlignment="Center" Margin="0,0,6,4" FontSize="12" />
+                                        <TextBox x:Name="GuardCellBox" Width="80" Height="30" Margin="0,0,8,4" Text="Enter" />
+
+                                        <Button Classes="skua-button skua-primary" Height="30" Padding="10,0" Margin="0,0,6,4" Content="Gen &amp; Sync Room" Click="GenSyncRoom_Click" />
+                                        <CheckBox x:Name="RoomGuardCheck" Content="Anti-Desync Room Guard" VerticalAlignment="Center" Margin="4,0,6,4" IsCheckedChanged="RoomGuardCheck_Changed" />
+                                    </WrapPanel>
+
+                                    <!-- Ready-Check (#4) & Group Watchdog (#8) -->
+                                    <WrapPanel Orientation="Horizontal">
+                                        <Button Classes="skua-button" Height="28" Padding="10,0" Margin="0,0,6,4" Content="Start Ready-Check" Click="StartReadyCheck_Click" />
+                                        <Button Classes="skua-button" Height="28" Padding="10,0" Margin="0,0,10,4" Content="Clear Ready" Click="ClearReadyCheck_Click" />
+                                        <CheckBox x:Name="AutoStartOnReadyCheck" Content="Auto-Start Script saat Semua Ready" VerticalAlignment="Center" Margin="0,0,14,4" IsChecked="True" />
+
+                                        <CheckBox x:Name="WipeResetCheck" Content="Coordinated Wipe Reset (≥" VerticalAlignment="Center" Margin="0,0,4,4" IsCheckedChanged="WatchdogSettings_Changed" />
+                                        <TextBox x:Name="WipeThresholdBox" Width="40" Height="28" Margin="0,0,4,4" Text="2" TextChanged="WatchdogText_Changed" />
+                                        <TextBlock Text="mati)" VerticalAlignment="Center" Margin="0,0,12,4" FontSize="12" />
+
+                                        <CheckBox x:Name="AutoRecoverStallCheck" Content="Auto Relog Stuck (≥" VerticalAlignment="Center" Margin="0,0,4,4" IsCheckedChanged="WatchdogSettings_Changed" />
+                                        <TextBox x:Name="StallThresholdBox" Width="48" Height="28" Margin="0,0,4,4" Text="90" TextChanged="WatchdogText_Changed" />
+                                        <TextBlock Text="s)" VerticalAlignment="Center" Margin="0,0,10,4" FontSize="12" />
+
+                                        <Button Classes="skua-button" Height="28" Padding="10,0" Margin="0,0,4,4" Content="Reset Now" Click="CoordinatedResetNow_Click" />
+                                    </WrapPanel>
+                                </StackPanel>
+                            </Border>
+
+                            <!-- Live Columns Header -->
+                            <Grid Grid.Row="1" Margin="8,0,8,4" ColumnDefinitions="130,95,120,90,115,*,140">
+                                <TextBlock Grid.Column="0" Text="AKUN" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource SkuaMutedTextBrush}" />
+                                <TextBlock Grid.Column="1" Text="STATUS" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource SkuaMutedTextBrush}" />
+                                <TextBlock Grid.Column="2" Text="MAP / ROOM" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource SkuaMutedTextBrush}" />
+                                <TextBlock Grid.Column="3" Text="HP / READY" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource SkuaMutedTextBrush}" />
+                                <TextBlock Grid.Column="4" Text="CLASS" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource SkuaMutedTextBrush}" />
+                                <TextBlock Grid.Column="5" Text="SCRIPT / STALL" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource SkuaMutedTextBrush}" />
+                                <TextBlock Grid.Column="6" Text="AKSI CEPAT" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource SkuaMutedTextBrush}" HorizontalAlignment="Right" />
+                            </Grid>
+
+                            <!-- Live Rows -->
+                            <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto">
+                                <ItemsControl x:Name="LiveMembersControl">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate x:DataType="local:LiveMemberRow">
+                                            <Border Background="{DynamicResource SkuaSurfaceAltBrush}"
+                                                    BorderBrush="{DynamicResource SkuaBorderBrush}"
+                                                    BorderThickness="1"
+                                                    CornerRadius="6"
+                                                    Padding="8"
+                                                    Margin="0,0,0,6">
+                                                <Grid ColumnDefinitions="130,95,120,90,115,*,140">
+                                                    <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,6,0">
+                                                        <TextBlock Text="{Binding AccountTitle}" FontSize="12" FontWeight="Bold" Foreground="{DynamicResource SkuaTextBrush}" TextTrimming="CharacterEllipsis" />
+                                                        <TextBlock Text="{Binding ServerAndRam}" FontSize="10" Foreground="{DynamicResource SkuaMutedTextBrush}" />
+                                                    </StackPanel>
+
+                                                    <Border Grid.Column="1" Background="{Binding StatusBrush}" CornerRadius="4" Padding="6,3" HorizontalAlignment="Left" VerticalAlignment="Center">
+                                                        <TextBlock Text="{Binding Status}" FontSize="10" FontWeight="Bold" Foreground="White" />
+                                                    </Border>
+
+                                                    <StackPanel Grid.Column="2" VerticalAlignment="Center" Margin="0,0,6,0">
+                                                        <TextBlock Text="{Binding MapRoomText}" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource SkuaTextBrush}" TextTrimming="CharacterEllipsis" />
+                                                        <TextBlock Text="{Binding CellPadText}" FontSize="10" Foreground="{DynamicResource SkuaMutedTextBrush}" />
+                                                    </StackPanel>
+
+                                                    <StackPanel Grid.Column="3" VerticalAlignment="Center" Margin="0,0,6,0">
+                                                        <TextBlock Text="{Binding HpText}" FontSize="11" Foreground="{DynamicResource SkuaTextBrush}" />
+                                                        <TextBlock Text="{Binding ReadyText}" FontSize="10" Foreground="{Binding ReadyBrush}" />
+                                                    </StackPanel>
+
+                                                    <StackPanel Grid.Column="4" VerticalAlignment="Center" Margin="0,0,6,0">
+                                                        <TextBlock Text="{Binding ClassName}" FontSize="11" Foreground="{DynamicResource SkuaTextBrush}" TextTrimming="CharacterEllipsis" />
+                                                        <TextBlock Text="{Binding RankText}" FontSize="10" Foreground="{DynamicResource SkuaMutedTextBrush}" />
+                                                    </StackPanel>
+
+                                                    <StackPanel Grid.Column="5" VerticalAlignment="Center" Margin="0,0,6,0">
+                                                        <TextBlock Text="{Binding ScriptDisplay}" FontSize="11" Foreground="{DynamicResource SkuaTextBrush}" TextTrimming="CharacterEllipsis" />
+                                                        <TextBlock Text="{Binding StallAndDeathsText}" FontSize="10" Foreground="{DynamicResource SkuaMutedTextBrush}" />
+                                                    </StackPanel>
+
+                                                    <StackPanel Grid.Column="6" Orientation="Horizontal" Spacing="4" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                                        <Button Classes="skua-button" Content="Goto" Height="24" Padding="7,0" FontSize="10" Click="MemberGoto_Click" Tag="{Binding Pid}" />
+                                                        <Button Classes="skua-button" Content="Stop" Height="24" Padding="7,0" FontSize="10" Click="MemberStop_Click" Tag="{Binding Pid}" />
+                                                        <Button Classes="skua-button" Content="Relog" Height="24" Padding="7,0" FontSize="10" Click="MemberRelog_Click" Tag="{Binding Pid}" />
+                                                    </StackPanel>
+                                                </Grid>
+                                            </Border>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </ScrollViewer>
+                        </Grid>
+                    </TabItem>
+
+                    <!-- TAB 2: COMP PRESETS & PRE-FLIGHT (#3, #7) -->
+                    <TabItem Header="Comp &amp; Pre-Flight">
+                        <Grid Margin="6,10,6,6" RowDefinitions="Auto,*,Auto">
+                            <Border Grid.Row="0"
+                                    Background="{DynamicResource SkuaSurfaceAltBrush}"
+                                    BorderBrush="{DynamicResource SkuaBorderBrush}"
+                                    BorderThickness="1"
+                                    CornerRadius="8"
+                                    Padding="10"
+                                    Margin="0,0,0,8">
+                                <StackPanel Spacing="6">
+                                    <WrapPanel Orientation="Horizontal">
+                                        <TextBlock Text="Preset:" VerticalAlignment="Center" Margin="0,0,6,4" FontWeight="SemiBold" />
+                                        <ComboBox x:Name="CompPresetCombo" Width="280" Height="30" Margin="0,0,8,4" SelectionChanged="CompPresetCombo_SelectionChanged" />
+                                        <Button Classes="skua-button skua-primary" Height="30" Padding="10,0" Margin="0,0,6,4" Content="Apply Comp ke Semua" Click="ApplyCompAll_Click" />
+                                        <Button Classes="skua-button" Height="30" Padding="10,0" Margin="0,0,6,4" Content="Pre-Flight Check" Click="PreFlightCheck_Click" />
+                                        <Button Classes="skua-button" Height="30" Padding="10,0" Margin="0,0,6,4" Content="Restock Enrage" Click="RestockEnrage_Click" />
+                                        <Button Classes="skua-button" Height="30" Padding="10,0" Margin="0,0,6,4" Content="Save Preset" Click="SaveCompPreset_Click" />
+                                        <Button Classes="skua-button" Height="30" Padding="10,0" Margin="0,0,6,4" Content="Run Script Preset" Click="RunCompScript_Click" />
+                                    </WrapPanel>
+                                    <TextBlock x:Name="CompNotesText" FontSize="11" Foreground="{DynamicResource SkuaMutedTextBrush}" Text="Pilih preset komposisi Ultra / Farm / Event di atas." />
+                                </StackPanel>
+                            </Border>
+
+                            <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+                                <ItemsControl x:Name="CompRolesControl">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate x:DataType="local:CompRoleRow">
+                                            <Border Background="{DynamicResource SkuaSurfaceAltBrush}"
+                                                    BorderBrush="{DynamicResource SkuaBorderBrush}"
+                                                    BorderThickness="1"
+                                                    CornerRadius="6"
+                                                    Padding="10"
+                                                    Margin="0,0,0,8">
+                                                <Grid ColumnDefinitions="50,145,140,150,150,70,*" RowDefinitions="Auto,Auto">
+                                                    <TextBlock Grid.Row="0" Grid.Column="0" Text="SLOT" FontSize="9" Foreground="{DynamicResource SkuaMutedTextBrush}" />
+                                                    <TextBlock Grid.Row="0" Grid.Column="1" Text="AKUN (TAB)" FontSize="9" Foreground="{DynamicResource SkuaMutedTextBrush}" />
+                                                    <TextBlock Grid.Row="0" Grid.Column="2" Text="ROLE" FontSize="9" Foreground="{DynamicResource SkuaMutedTextBrush}" />
+                                                    <TextBlock Grid.Row="0" Grid.Column="3" Text="CLASS" FontSize="9" Foreground="{DynamicResource SkuaMutedTextBrush}" />
+                                                    <TextBlock Grid.Row="0" Grid.Column="4" Text="POTION / SCROLL" FontSize="9" Foreground="{DynamicResource SkuaMutedTextBrush}" />
+                                                    <TextBlock Grid.Row="0" Grid.Column="5" Text="MIN STOK" FontSize="9" Foreground="{DynamicResource SkuaMutedTextBrush}" />
+                                                    <TextBlock Grid.Row="0" Grid.Column="6" Text="PRE-FLIGHT STATUS" FontSize="9" Foreground="{DynamicResource SkuaMutedTextBrush}" />
+
+                                                    <TextBlock Grid.Row="1" Grid.Column="0" Text="{Binding SlotLabel}" FontWeight="Bold" VerticalAlignment="Center" />
+                                                    <TextBox Grid.Row="1" Grid.Column="1" Text="{Binding AccountUsername, Mode=TwoWay}" Margin="0,0,6,0" Height="28" PlaceholderText="Username" />
+                                                    <TextBox Grid.Row="1" Grid.Column="2" Text="{Binding RoleName, Mode=TwoWay}" Margin="0,0,6,0" Height="28" />
+                                                    <TextBox Grid.Row="1" Grid.Column="3" Text="{Binding ClassName, Mode=TwoWay}" Margin="0,0,6,0" Height="28" />
+                                                    <TextBox Grid.Row="1" Grid.Column="4" Text="{Binding PotionOrScroll, Mode=TwoWay}" Margin="0,0,6,0" Height="28" />
+                                                    <TextBox Grid.Row="1" Grid.Column="5" Text="{Binding MinStockText, Mode=TwoWay}" Margin="0,0,8,0" Height="28" />
+                                                    <Border Grid.Row="1" Grid.Column="6" Background="{Binding PreFlightBrush}" CornerRadius="4" Padding="8,4" VerticalAlignment="Center">
+                                                        <TextBlock Text="{Binding PreFlightStatus}" FontSize="10" FontWeight="SemiBold" Foreground="White" TextWrapping="Wrap" />
+                                                    </Border>
+                                                </Grid>
+                                            </Border>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </ScrollViewer>
+
+                            <TextBlock Grid.Row="2"
+                                       Margin="0,6,0,0"
+                                       FontSize="11"
+                                       Foreground="{DynamicResource SkuaMutedTextBrush}"
+                                       Text="Tip: Isi kolom Akun sesuai tab yang login (kosongkan = otomatis urut berdasarkan tab aktif). Pre-Flight mengecek stok Scroll/Elixir dan kepemilikan Class." />
+                        </Grid>
+                    </TabItem>
+
+                    <!-- TAB 3: SHARED GOAL & STAY SUPPORT (#6) -->
+                    <TabItem Header="Shared Goal Support">
+                        <Grid Margin="6,10,6,6" RowDefinitions="Auto,*">
+                            <Border Grid.Row="0"
+                                    Background="{DynamicResource SkuaSurfaceAltBrush}"
+                                    BorderBrush="{DynamicResource SkuaBorderBrush}"
+                                    BorderThickness="1"
+                                    CornerRadius="8"
+                                    Padding="12"
+                                    Margin="0,0,0,10">
+                                <StackPanel Spacing="8">
+                                    <WrapPanel Orientation="Horizontal">
+                                        <TextBlock Text="Quick Preset:" VerticalAlignment="Center" Margin="0,0,6,4" FontWeight="SemiBold" />
+                                        <Button Classes="skua-button" Height="26" Padding="8,0" Margin="0,0,5,4" Content="Legion Token x25000" Click="QuickGoalPreset_Click" Tag="Legion Token|25000" />
+                                        <Button Classes="skua-button" Height="26" Padding="8,0" Margin="0,0,5,4" Content="Void Aura x1500" Click="QuickGoalPreset_Click" Tag="Void Aura|1500" />
+                                        <Button Classes="skua-button" Height="26" Padding="8,0" Margin="0,0,5,4" Content="Tainted Gem x1000" Click="QuickGoalPreset_Click" Tag="Tainted Gem|1000" />
+                                        <Button Classes="skua-button" Height="26" Padding="8,0" Margin="0,0,5,4" Content="Dark Crystal Shard x1000" Click="QuickGoalPreset_Click" Tag="Dark Crystal Shard|1000" />
+                                        <Button Classes="skua-button" Height="26" Padding="8,0" Margin="0,0,5,4" Content="Diamond of Nulgath x1000" Click="QuickGoalPreset_Click" Tag="Diamond of Nulgath|1000" />
+                                    </WrapPanel>
+
+                                    <WrapPanel Orientation="Horizontal">
+                                        <TextBlock Text="Nama Item:" VerticalAlignment="Center" Margin="0,0,6,4" FontWeight="SemiBold" />
+                                        <TextBox x:Name="GoalItemBox" Width="210" Height="30" Margin="0,0,10,4" PlaceholderText="Mis. Legion Token" />
+
+                                        <TextBlock Text="Target Qty:" VerticalAlignment="Center" Margin="0,0,6,4" FontWeight="SemiBold" />
+                                        <TextBox x:Name="GoalTargetBox" Width="90" Height="30" Margin="0,0,10,4" Text="1000" />
+
+                                        <CheckBox x:Name="StaySupportCheck" Content="Stay Support Sampai Semua Selesai" VerticalAlignment="Center" Margin="0,0,10,4" IsChecked="True" />
+                                    </WrapPanel>
+
+                                    <Grid ColumnDefinitions="Auto,*,Auto,Auto">
+                                        <TextBlock Grid.Column="0" Text="Next Script (opsional):" VerticalAlignment="Center" Margin="0,0,8,0" FontSize="12" />
+                                        <TextBox Grid.Column="1" x:Name="GoalNextScriptBox" Height="30" Margin="0,0,8,0" PlaceholderText="Path script otomatis saat semua akun selesai (opsional)" />
+                                        <Button Grid.Column="2" Classes="skua-button skua-primary" Height="30" Padding="12,0" Margin="0,0,6,0" Content="Aktifkan Shared Goal" Click="ActivateSharedGoal_Click" />
+                                        <Button Grid.Column="3" Classes="skua-button" Height="30" Padding="10,0" Content="Stop Goal" Click="StopSharedGoal_Click" />
+                                    </Grid>
+                                </StackPanel>
+                            </Border>
+
+                            <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+                                <ItemsControl x:Name="GoalMembersControl">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate x:DataType="local:GoalMemberRow">
+                                            <Border Background="{DynamicResource SkuaSurfaceAltBrush}"
+                                                    BorderBrush="{DynamicResource SkuaBorderBrush}"
+                                                    BorderThickness="1"
+                                                    CornerRadius="6"
+                                                    Padding="10"
+                                                    Margin="0,0,0,8">
+                                                <StackPanel Spacing="6">
+                                                    <Grid ColumnDefinitions="*,Auto">
+                                                        <TextBlock Grid.Column="0" Text="{Binding Header}" FontWeight="Bold" FontSize="13" />
+                                                        <Border Grid.Column="1" Background="{Binding StateBrush}" CornerRadius="4" Padding="8,3">
+                                                            <TextBlock Text="{Binding StateLabel}" FontSize="10" FontWeight="Bold" Foreground="White" />
+                                                        </Border>
+                                                    </Grid>
+                                                    <ProgressBar Minimum="0" Maximum="100" Value="{Binding Percent}" Height="7" Foreground="{Binding StateBrush}" />
+                                                </StackPanel>
+                                            </Border>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </ScrollViewer>
+                        </Grid>
+                    </TabItem>
+
+                    <!-- TAB 4: 6-PILLAR ARMY PROGRESSION MATRIX -->
+                    <TabItem Header="Progression Matrix (6 Kategori)">
+                        <Grid Margin="6,10,6,6" RowDefinitions="Auto,Auto,*">
+                            <WrapPanel Grid.Row="0" Orientation="Horizontal" Margin="0,0,0,8">
+                                <Button x:Name="CatBtnEvent" Classes="skua-button skua-primary" Height="28" Padding="10,0" Margin="0,0,5,4" Content="Event Bulanan" Click="MatrixCategory_Click" Tag="Event Bulanan" />
+                                <Button x:Name="CatBtnClass" Classes="skua-button" Height="28" Padding="10,0" Margin="0,0,5,4" Content="Farming Class" Click="MatrixCategory_Click" Tag="Farming Class" />
+                                <Button x:Name="CatBtnBadge" Classes="skua-button" Height="28" Padding="10,0" Margin="0,0,5,4" Content="Badges" Click="MatrixCategory_Click" Tag="Badges" />
+                                <Button x:Name="CatBtnForge" Classes="skua-button" Height="28" Padding="10,0" Margin="0,0,5,4" Content="Forge Enh" Click="MatrixCategory_Click" Tag="Forge Enh" />
+                                <Button x:Name="CatBtnBoost" Classes="skua-button" Height="28" Padding="10,0" Margin="0,0,5,4" Content="Boost Gear 51%/75%" Click="MatrixCategory_Click" Tag="Boost Gear" />
+                                <Button x:Name="CatBtnUltra" Classes="skua-button" Height="28" Padding="10,0" Margin="0,0,5,4" Content="Ultra Bosses" Click="MatrixCategory_Click" Tag="Ultra Bosses" />
+                            </WrapPanel>
+
+                            <Grid Grid.Row="1" Margin="0,0,0,8" ColumnDefinitions="*,Auto,Auto">
+                                <TextBox x:Name="MatrixSearchBox" Grid.Column="0" Height="32" PlaceholderText="Cari item / class / badge / forge / ultra..." TextChanged="MatrixSearch_TextChanged" />
+                                <CheckBox x:Name="MatrixOnlyMissingCheck" Grid.Column="1" Content="Belum Selesai Saja" Margin="10,0,10,0" VerticalAlignment="Center" IsCheckedChanged="MatrixFilter_Changed" />
+                                <CheckBox x:Name="MatrixAutoSyncRoomCheck" Grid.Column="2" Content="Auto Sync Private Room" IsChecked="True" VerticalAlignment="Center" />
+                            </Grid>
+
+                            <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto">
+                                <ItemsControl x:Name="MatrixControl">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate x:DataType="local:ProgressionMatrixRow">
+                                            <Border Background="{DynamicResource SkuaSurfaceAltBrush}"
+                                                    BorderBrush="{DynamicResource SkuaBorderBrush}"
+                                                    BorderThickness="1"
+                                                    CornerRadius="8"
+                                                    Padding="10"
+                                                    Margin="0,0,0,8">
+                                                <Grid ColumnDefinitions="*,Auto,Auto,Auto">
+                                                    <StackPanel Grid.Column="0" Spacing="2" Margin="0,0,10,0">
+                                                        <StackPanel Orientation="Horizontal" Spacing="6">
+                                                            <TextBlock Text="{Binding Name}" FontSize="14" FontWeight="Bold" Foreground="{DynamicResource SkuaAccentBrush}" />
+                                                            <Border Background="{Binding StatusBrush}" CornerRadius="4" Padding="6,2" VerticalAlignment="Center">
+                                                                <TextBlock Text="{Binding ArmyStatusText}" FontSize="10" FontWeight="Bold" Foreground="White" />
+                                                            </Border>
+                                                        </StackPanel>
+                                                        <TextBlock Text="{Binding Subtitle}" FontSize="11" Foreground="{DynamicResource SkuaMutedTextBrush}" TextWrapping="Wrap" />
+                                                        <TextBlock Text="{Binding AccountBreakdownText}" FontSize="11" Foreground="{DynamicResource SkuaTextBrush}" TextWrapping="Wrap" />
+                                                    </StackPanel>
+
+                                                    <Button Grid.Column="1" Classes="skua-button" Height="28" Padding="9,0" Margin="0,0,6,0" VerticalAlignment="Center" Content="{Binding JoinLabel}" Click="MatrixJoin_Click" Tag="{Binding}" />
+                                                    <Button Grid.Column="2" Classes="skua-button skua-primary" Height="28" Padding="10,0" Margin="0,0,6,0" VerticalAlignment="Center" Content="Run di Akun Kurang" IsVisible="{Binding CanRunMissing}" Click="MatrixRunMissing_Click" Tag="{Binding}" />
+                                                    <Button Grid.Column="3" Classes="skua-button" Height="28" Padding="10,0" VerticalAlignment="Center" Content="Run Semua" Click="MatrixRunAll_Click" Tag="{Binding}" />
+                                                </Grid>
+                                            </Border>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </ScrollViewer>
+                        </Grid>
+                    </TabItem>
+                </TabControl>
+
+                <!-- Footer Status -->
+                <TextBlock x:Name="FooterStatusText"
+                           Grid.Row="2"
+                           Margin="0,8,0,0"
+                           FontSize="11"
+                           Foreground="{DynamicResource SkuaMutedTextBrush}"
+                           Text="Siap." />
+            </Grid>
+        </Grid>
+    </Border>
+</Window>
