@@ -100,10 +100,17 @@ jobs:
           if (Test-Path "Build\Releases") {
               Remove-Item "Build\Releases" -Recurse -Force
           }
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $portableZip = Join-Path $env:RUNNER_TEMP "KannaKiwek-v$ver-win-x64-Portable.zip"
+          if (Test-Path $portableZip) {
+              Remove-Item $portableZip -Force
+          }
+          [System.IO.Compression.ZipFile]::CreateFromDirectory((Join-Path $PWD "Build"), $portableZip, [System.IO.Compression.CompressionLevel]::Optimal, $false)
           vpk pack -u KannaKiwek -v $ver -p "Build" -e KannaKiwek.Manager.exe --packTitle "KannaKiwek Manager" --icon "KannaKiwek.Shared.Avalonia\Assets\SkuaIcon.ico" -o "Build\Releases" -r win-x64
           if ($LASTEXITCODE -ne 0) {
               throw "Velopack packaging failed with exit code $LASTEXITCODE"
           }
+          Move-Item -LiteralPath $portableZip -Destination (Join-Path "Build\Releases" "KannaKiwek-v$ver-win-x64-Portable.zip") -Force
 
       - name: Publish Release Assets
         shell: pwsh

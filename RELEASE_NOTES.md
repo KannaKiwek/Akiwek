@@ -1,3 +1,16 @@
+# KannaKiwek v2.2.0
+
+## What's New in 2.2.0
+
+### Army Command Hub, Ultra F2P Tactician & Staged Party Mode
+- **7-Pillar Army Progression Matrix**: Unified cross-account tracking for **Event Bulanan** (per-chapter parity matching Event Tracker), **Story (Party)** (19+ sagas with sequential **Run Bertahap (Party)** and automatic `[Mem]`/`[Upholder]` filtering for F2P squads), **Farming Class**, **Badges**, **Forge Enhancements**, **Boost Gear 51%/75%**, and **Ultra Bosses**.
+- **Ultra F2P Tactician & Hero-Gate Auto-Farm**: Auto-detects owned classes across Inventory & Bank, syncs `Ultrasv2/*.cfg` options across all 12 Ultra presets with strict 4-player room capping (`ArmySize <= 4`), and farms missing heroes with team Carry Support before chaining into Ultra.
+- **Auto Carry Support Focus Queue & Cell-Exact Assist**: Finished/idle teammates follow unfinished runners across maps/rooms/houses (`Enter`/`Spawn` join then target cell `Jump`), attacking exact cell monster IDs (`manualMapIDs`) while concentrating on 1 target until done (`Fokus 1 Target`) or splitting evenly.
+- **Reliability & Diagnostics**: Serialized cross-process `ArmyCommandQueue` (`SemaphoreSlim`), idle-capable `StrongReferenceMessenger` Party Invite/Summon auto-accept, Auto Server Sync with Leader, auto-yielding Room Guard on `Goto` / multi-map scripts, and 1-click **Copy Log** / **Simpan Log** diagnostic export.
+
+### Portable Requirements
+- Extract `KannaKiwek-v2.2.0-win-x64-Portable.zip` anywhere and launch `KannaKiwek.Manager.exe` or `KannaKiwek.exe` (requires [.NET 9 Desktop Runtime (Windows x64)](https://dotnet.microsoft.com/en-us/download/dotnet/9.0)).
+
 # KannaKiwek v2.1.6
 
 ## What's New in 2.1.6

@@ -3,7 +3,7 @@
 <img src="assets/banner.png" alt="Banner KannaKiwek" width="100%" />
 
 <p align="center">
-  <a href="https://github.com/KannaKiwek/Akiwek/releases"><img src="https://img.shields.io/badge/Rilis-v2.1.6-f59e0b?style=for-the-badge&logo=github" alt="Rilis v2.1.6" /></a>
+  <a href="https://github.com/KannaKiwek/Akiwek/releases"><img src="https://img.shields.io/badge/Rilis-v2.2.0-f59e0b?style=for-the-badge&logo=github" alt="Rilis v2.2.0" /></a>
   <img src="https://img.shields.io/badge/.NET-9.0-7c3aed?style=for-the-badge&logo=dotnet" alt=".NET 9.0" />
   <img src="https://img.shields.io/badge/Avalonia-12-8b5cf6?style=for-the-badge" alt="Avalonia 12" />
   <img src="https://img.shields.io/badge/Platform-Windows%20x64-0284c7?style=for-the-badge&logo=windows" alt="Windows x64" />
@@ -122,7 +122,7 @@ Paket portabel Windows x64 siap pakai tersedia di halaman **[Releases KannaKiwek
 
 | Paket | Isi & Cara Pakai |
 | :--- | :--- |
-| **ZIP Portabel (`KannaKiwek-*-win-x64.zip`)** | Ekstrak ke folder mana saja lalu jalankan `KannaKiwek.Manager.exe` atau `KannaKiwek.exe`. Sudah termasuk seluruh plugin, runtime Java 21, FFDec, dan `QuestData.json`. |
+| **ZIP Portabel (`KannaKiwek-v2.2.0-win-x64-Portable.zip`)** | Ekstrak ke folder mana saja lalu jalankan `KannaKiwek.Manager.exe` atau `KannaKiwek.exe` (membutuhkan [.NET 9 Desktop Runtime Windows x64](https://dotnet.microsoft.com/en-us/download/dotnet/9.0)). Sudah termasuk seluruh plugin, runtime Java 21, FFDec, dan `QuestData.json`. |
 
 ---
 
