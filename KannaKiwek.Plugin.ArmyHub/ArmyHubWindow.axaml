@@ -158,7 +158,9 @@
                                         <TextBox x:Name="StallThresholdBox" Width="48" Height="28" Margin="0,0,4,4" Text="90" TextChanged="WatchdogText_Changed" />
                                         <TextBlock Text="s)" VerticalAlignment="Center" Margin="0,0,10,4" FontSize="12" />
 
-                                        <Button Classes="skua-button" Height="28" Padding="10,0" Margin="0,0,4,4" Content="Reset Now" Click="CoordinatedResetNow_Click" />
+                                        <Button Classes="skua-button" Height="28" Padding="10,0" Margin="0,0,6,4" Content="Reset Now" Click="CoordinatedResetNow_Click" />
+                                        <Button Classes="skua-button skua-primary" Height="28" Padding="10,0" Margin="0,0,6,4" Content="Bantu Tim (Carry)" Click="StartCarryManual_Click" ToolTip.Tip="Akun yang sedang Idle otomatis mengikuti &amp; membantu akun yang sedang menjalankan script" />
+                                        <Button Classes="skua-button" Height="28" Padding="10,0" Margin="0,0,4,4" Content="Stop Carry" Click="StopCarry_Click" />
                                     </WrapPanel>
                                 </StackPanel>
                             </Border>
@@ -394,10 +396,11 @@
                                 <Button x:Name="CatBtnUltra" Classes="skua-button" Height="28" Padding="10,0" Margin="0,0,5,4" Content="Ultra Bosses" Click="MatrixCategory_Click" Tag="Ultra Bosses" />
                             </WrapPanel>
 
-                            <Grid Grid.Row="1" Margin="0,0,0,8" ColumnDefinitions="*,Auto,Auto">
+                            <Grid Grid.Row="1" Margin="0,0,0,8" ColumnDefinitions="*,Auto,Auto,Auto">
                                 <TextBox x:Name="MatrixSearchBox" Grid.Column="0" Height="32" PlaceholderText="Cari item / class / badge / forge / ultra..." TextChanged="MatrixSearch_TextChanged" />
                                 <CheckBox x:Name="MatrixOnlyMissingCheck" Grid.Column="1" Content="Belum Selesai Saja" Margin="10,0,10,0" VerticalAlignment="Center" IsCheckedChanged="MatrixFilter_Changed" />
                                 <CheckBox x:Name="MatrixAutoSyncRoomCheck" Grid.Column="2" Content="Auto Sync Private Room" IsChecked="True" VerticalAlignment="Center" />
+                                <CheckBox x:Name="MatrixAutoCarryCheck" Grid.Column="3" Content="Auto Carry (Akun Selesai Bantu)" IsChecked="True" Margin="10,0,0,0" VerticalAlignment="Center" ToolTip.Tip="Akun yang sudah selesai otomatis mengikuti &amp; membantu akun yang masih kurang" />
                             </Grid>
 
                             <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto">

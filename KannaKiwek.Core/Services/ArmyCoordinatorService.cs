@@ -92,6 +92,14 @@ public sealed class ArmyCoordinatorService : IArmyCoordinatorService
     private DateTime _lastDriftDetectedUtc = DateTime.MinValue;
     private DateTime _lastWipeResetUtc = DateTime.MinValue;
     private bool _supportModeActive;
+    private bool _carryModeActive;
+    private string _carryTargetUsername = string.Empty;
+    private DateTime _carryActivatedUtc = DateTime.MinValue;
+    private DateTime _lastCarryMoveUtc = DateTime.MinValue;
+    private DateTime _carryAllIdleSinceUtc = DateTime.MinValue;
+    private int _carryMoveInFlight;
+    private DateTime _lastSupportMoveUtc = DateTime.MinValue;
+    private int _supportMoveInFlight;
 
     private volatile string _activeCommandActivity = string.Empty;
     private volatile bool _activeCommandBusy;
@@ -346,10 +354,13 @@ public sealed class ArmyCoordinatorService : IArmyCoordinatorService
             EvaluateRoomGuard(bot, config);
             EvaluateReadyCheck(bot, config);
             EvaluateSharedGoalAndSupport(bot, config);
+            EvaluateCarrySupport(bot, config);
         }
         else
         {
             _supportModeActive = false;
+            _carryModeActive = false;
+            _carryTargetUsername = string.Empty;
             _lastServerMismatchUtc = DateTime.MinValue;
         }
 
@@ -655,7 +666,11 @@ public sealed class ArmyCoordinatorService : IArmyCoordinatorService
 
         if (!reached || !config.StaySupportUntilAllDone)
         {
-            _supportModeActive = false;
+            if (_supportModeActive)
+            {
+                _supportModeActive = false;
+                try { bot.Auto.Stop(); } catch { }
+            }
             return;
         }
 
@@ -672,36 +687,214 @@ public sealed class ArmyCoordinatorService : IArmyCoordinatorService
             return;
         }
 
+        ArmyMemberTelemetry? leader = peers.FirstOrDefault(p =>
+                !string.IsNullOrWhiteSpace(config.LeaderUsername)
+                && string.Equals(p.Username, config.LeaderUsername, StringComparison.OrdinalIgnoreCase)
+                && p.Pid != Environment.ProcessId)
+            ?? peers.FirstOrDefault(p => !p.GoalReached && p.Pid != Environment.ProcessId)
+            ?? peers.FirstOrDefault(p => p.Pid != Environment.ProcessId);
+
         if (!_supportModeActive)
         {
             _supportModeActive = true;
             _lazyLogger.Value.ScriptLog($"[Army SharedGoal] Target '{config.GoalItemName}' x{target} tercapai ({have}). Masuk Support Mode menunggu rekan...");
-            _ = Task.Run(async () =>
+            AppendActivityLog($"[{(string.IsNullOrWhiteSpace(bot.Player.Username) ? $"PID-{Environment.ProcessId}" : bot.Player.Username)}] Target tercapai ({have}/{target}) → masuk Support Mode.");
+            if (bot.Manager.ScriptRunning)
+                _ = Task.Run(async () => { try { await bot.Manager.StopScript(); } catch { } });
+        }
+
+        if (leader != null)
+            FollowTargetAndAssist(bot, leader, "Support", isCarry: false);
+    }
+
+    private void EvaluateCarrySupport(IScriptInterface bot, ArmySharedConfig config)
+    {
+        if (!config.CarrySupportEnabled)
+        {
+            if (_carryModeActive)
             {
+                _carryModeActive = false;
+                _carryTargetUsername = string.Empty;
+                try { bot.Auto.Stop(); } catch { }
+            }
+            return;
+        }
+
+        string selfName = (bot.Player.Username ?? string.Empty).Trim();
+        bool hasExplicitTargets = config.CarryTargetUsernames.Count > 0;
+        bool isRunner = hasExplicitTargets
+            ? config.CarryTargetUsernames.Contains(selfName, StringComparer.OrdinalIgnoreCase)
+            : bot.Manager.ScriptRunning;
+
+        if (isRunner)
+        {
+            if (_carryModeActive)
+            {
+                _carryModeActive = false;
+                _carryTargetUsername = string.Empty;
+            }
+            return;
+        }
+
+        List<ArmyMemberTelemetry> peers = ReadLiveMembers().Where(m => m.Playing).ToList();
+        DateTime now = DateTime.UtcNow;
+        bool inGrace = _carryActivatedUtc != DateTime.MinValue && (now - _carryActivatedUtc).TotalSeconds < 25;
+
+        List<ArmyMemberTelemetry> activeTargets = (hasExplicitTargets
+            ? peers.Where(m => m.Pid != Environment.ProcessId
+                && config.CarryTargetUsernames.Contains(m.Username, StringComparer.OrdinalIgnoreCase)
+                && (m.ScriptRunning || inGrace))
+            : peers.Where(m => m.Pid != Environment.ProcessId && m.ScriptRunning))
+            .OrderBy(m => m.Username, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(m => m.Pid)
+            .ToList();
+
+        if (activeTargets.Count == 0)
+        {
+            if (_carryModeActive && !inGrace)
+            {
+                _carryModeActive = false;
+                _carryTargetUsername = string.Empty;
+                try { bot.Auto.Stop(); } catch { }
+                AppendActivityLog($"[{(string.IsNullOrWhiteSpace(selfName) ? $"PID-{Environment.ProcessId}" : selfName)}] Carry Support selesai (tidak ada target aktif).");
+            }
+            return;
+        }
+
+        HashSet<int> targetPids = activeTargets.Select(t => t.Pid).ToHashSet();
+        List<ArmyMemberTelemetry> helpers = (hasExplicitTargets
+            ? peers.Where(m => !targetPids.Contains(m.Pid)
+                && !config.CarryTargetUsernames.Contains(m.Username, StringComparer.OrdinalIgnoreCase))
+            : peers.Where(m => !targetPids.Contains(m.Pid) && !m.ScriptRunning))
+            .OrderBy(m => m.Username, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(m => m.Pid)
+            .ToList();
+
+        int myIdx = helpers.FindIndex(h => h.Pid == Environment.ProcessId);
+        if (myIdx < 0)
+            myIdx = 0;
+
+        ArmyMemberTelemetry target = activeTargets[myIdx % activeTargets.Count];
+
+        if (!_carryModeActive)
+        {
+            _carryModeActive = true;
+            _carryActivatedUtc = now;
+            _carryTargetUsername = target.Username;
+            string taskLabel = string.IsNullOrWhiteSpace(config.CarryTaskName) ? "tim" : config.CarryTaskName;
+            AppendActivityLog($"[{(string.IsNullOrWhiteSpace(selfName) ? $"PID-{Environment.ProcessId}" : selfName)}] Masuk Carry Support ({taskLabel}) → membantu {target.Username}.");
+            if (bot.Manager.ScriptRunning)
+                _ = Task.Run(async () => { try { await bot.Manager.StopScript(); } catch { } });
+        }
+        else if (!string.Equals(_carryTargetUsername, target.Username, StringComparison.OrdinalIgnoreCase))
+        {
+            _carryTargetUsername = target.Username;
+            AppendActivityLog($"[{(string.IsNullOrWhiteSpace(selfName) ? $"PID-{Environment.ProcessId}" : selfName)}] Carry pindah bantu {target.Username} di /{target.FullMapName} [{target.Cell}].");
+        }
+
+        FollowTargetAndAssist(bot, target, $"Carry {target.Username}", isCarry: true);
+    }
+
+    private void FollowTargetAndAssist(IScriptInterface bot, ArmyMemberTelemetry target, string modeLabel, bool isCarry)
+    {
+        try
+        {
+            string myServer = ResolveCurrentServerName(bot);
+            if (!string.IsNullOrWhiteSpace(myServer)
+                && !string.IsNullOrWhiteSpace(target.ServerName)
+                && !string.Equals(myServer, target.ServerName, StringComparison.OrdinalIgnoreCase))
+            {
+                return;
+            }
+
+            bool inFlight = isCarry
+                ? Volatile.Read(ref _carryMoveInFlight) != 0
+                : Volatile.Read(ref _supportMoveInFlight) != 0;
+
+            if (bot.Map.Loading || inFlight || string.IsNullOrWhiteSpace(target.MapName))
+                return;
+
+            string dest = target.RoomNumber > 0 ? $"{target.MapName}-{target.RoomNumber}" : target.MapName;
+            string tCell = string.IsNullOrWhiteSpace(target.Cell) ? "Enter" : target.Cell;
+            string tPad = string.IsNullOrWhiteSpace(target.Pad) ? "Spawn" : target.Pad;
+
+            bool sameMap = string.Equals(bot.Map.Name, target.MapName, StringComparison.OrdinalIgnoreCase)
+                && (target.RoomNumber <= 0 || bot.Map.RoomNumber == target.RoomNumber);
+            bool sameCell = string.Equals(bot.Player.Cell, tCell, StringComparison.OrdinalIgnoreCase);
+
+            DateTime now = DateTime.UtcNow;
+            DateTime lastMove = isCarry ? _lastCarryMoveUtc : _lastSupportMoveUtc;
+
+            if (!sameMap)
+            {
+                if ((now - lastMove).TotalSeconds < 5)
+                    return;
+
+                if (isCarry)
+                    _lastCarryMoveUtc = now;
+                else
+                    _lastSupportMoveUtc = now;
+
+                if (isCarry && Interlocked.CompareExchange(ref _carryMoveInFlight, 1, 0) != 0)
+                    return;
+                if (!isCarry && Interlocked.CompareExchange(ref _supportMoveInFlight, 1, 0) != 0)
+                    return;
+
+                _ = Task.Run(() =>
+                {
+                    SetCommandActivity($"{modeLabel}: pindah ke /{dest} [{tCell}]...");
+                    try
+                    {
+                        try { if (bot.Auto.IsRunning) bot.Auto.Stop(); } catch { }
+                        bot.Map.Join(dest, tCell, tPad);
+                        if (!string.Equals(bot.Map.Name, target.MapName, StringComparison.OrdinalIgnoreCase))
+                        {
+                            try { bot.Player.Goto(target.Username); } catch { }
+                        }
+                    }
+                    catch { }
+                    finally
+                    {
+                        ClearCommandActivity();
+                        if (isCarry)
+                            Interlocked.Exchange(ref _carryMoveInFlight, 0);
+                        else
+                            Interlocked.Exchange(ref _supportMoveInFlight, 0);
+                    }
+                });
+            }
+            else if (!sameCell)
+            {
+                if ((now - lastMove).TotalSeconds < 2)
+                    return;
+
+                if (isCarry)
+                    _lastCarryMoveUtc = now;
+                else
+                    _lastSupportMoveUtc = now;
+
                 try
                 {
-                    if (bot.Manager.ScriptRunning)
-                        await bot.Manager.StopScript();
-
-                    ArmyMemberTelemetry? leader = peers.FirstOrDefault(p =>
-                        !string.IsNullOrWhiteSpace(config.LeaderUsername)
-                        && string.Equals(p.Username, config.LeaderUsername, StringComparison.OrdinalIgnoreCase))
-                        ?? peers.FirstOrDefault(p => !p.GoalReached);
-
-                    if (leader != null && !string.IsNullOrWhiteSpace(leader.MapName))
-                    {
-                        string dest = leader.RoomNumber > 0 ? $"{leader.MapName}-{leader.RoomNumber}" : leader.MapName;
-                        if (!string.Equals(bot.Map.FullName, dest, StringComparison.OrdinalIgnoreCase))
-                            bot.Map.Join(dest, leader.Cell, leader.Pad);
-                        else if (!string.Equals(bot.Player.Cell, leader.Cell, StringComparison.OrdinalIgnoreCase))
-                            bot.Map.Jump(leader.Cell, leader.Pad);
-                    }
-
-                    bot.Auto.StartAutoAttack();
+                    if (bot.Auto.IsRunning)
+                        bot.Auto.Stop();
+                    bot.Map.Jump(tCell, tPad);
                 }
                 catch { }
-            });
+            }
+            else
+            {
+                bool hasMonsters = target.InCombat || ((bot.Monsters.CurrentAvailableMonsters?.Count ?? 0) > 0);
+                if (hasMonsters && !bot.Auto.IsRunning)
+                {
+                    try { bot.Auto.StartAutoAttack(); } catch { }
+                }
+                else if (!hasMonsters && bot.Auto.IsRunning)
+                {
+                    try { bot.Auto.Stop(); } catch { }
+                }
+            }
         }
+        catch { }
     }
 
     private void EvaluateLeaderGroupAutomation(IScriptInterface bot, ArmySharedConfig config)
@@ -747,6 +940,40 @@ public sealed class ArmyCoordinatorService : IArmyCoordinatorService
             {
                 SendBroadcastCommand("RunScript", new Dictionary<string, string> { ["path"] = config.GoalNextScriptPath });
             }
+        }
+
+        // Auto-finish Carry Support once all target accounts stop running
+        if (config.CarrySupportEnabled)
+        {
+            bool anyCarryTargetRunning = config.CarryTargetUsernames.Count > 0
+                ? members.Any(m => config.CarryTargetUsernames.Contains(m.Username, StringComparer.OrdinalIgnoreCase) && m.ScriptRunning)
+                : members.Any(m => m.ScriptRunning);
+
+            if (anyCarryTargetRunning)
+            {
+                _carryAllIdleSinceUtc = DateTime.MinValue;
+            }
+            else
+            {
+                if (_carryAllIdleSinceUtc == DateTime.MinValue)
+                {
+                    _carryAllIdleSinceUtc = DateTime.UtcNow;
+                }
+                else if ((DateTime.UtcNow - _carryAllIdleSinceUtc).TotalSeconds >= 25)
+                {
+                    string taskLabel = config.CarryTaskName;
+                    config.CarrySupportEnabled = false;
+                    config.CarryTargetUsernames.Clear();
+                    config.CarryTaskName = string.Empty;
+                    SaveConfig(config);
+                    AppendActivityLog($"Carry Support '{(string.IsNullOrWhiteSpace(taskLabel) ? "tim" : taskLabel)}' selesai otomatis.");
+                    _carryAllIdleSinceUtc = DateTime.MinValue;
+                }
+            }
+        }
+        else
+        {
+            _carryAllIdleSinceUtc = DateTime.MinValue;
         }
 
         if (!config.GroupWatchdogEnabled)
@@ -877,7 +1104,8 @@ public sealed class ArmyCoordinatorService : IArmyCoordinatorService
 
         int stallSec = playing ? Math.Max(0, (int)(DateTime.UtcNow - _lastActivityUtc).TotalSeconds) : 0;
         bool cmdBusy = _activeCommandBusy && !string.IsNullOrWhiteSpace(_activeCommandActivity);
-        string status = ComputeStatus(playing, relogging, cmdBusy, alive, _supportModeActive, scriptRunning, scriptPaused, combat, stallSec, config.StallThresholdSeconds);
+        bool supportingAny = _supportModeActive || _carryModeActive;
+        string status = ComputeStatus(playing, relogging, cmdBusy, alive, supportingAny, scriptRunning, scriptPaused, combat, stallSec, config.StallThresholdSeconds);
 
         bool isReady = false;
         string readyNote = string.Empty;
@@ -931,6 +1159,13 @@ public sealed class ArmyCoordinatorService : IArmyCoordinatorService
         {
             isBusy = false;
             currentActivity = "Mati — menunggu respawn";
+        }
+        else if (_carryModeActive)
+        {
+            isBusy = true;
+            currentActivity = combat && !string.IsNullOrWhiteSpace(targetName)
+                ? $"Carry {_carryTargetUsername}: menyerang {targetName} (HP {targetHp:N0})"
+                : $"Carry {_carryTargetUsername} di /{fullMap} [{cell}]";
         }
         else if (_supportModeActive)
         {
@@ -1008,7 +1243,8 @@ public sealed class ArmyCoordinatorService : IArmyCoordinatorService
             GoalHave = goalHave,
             GoalTarget = goalTarget,
             GoalReached = goalReached,
-            SupportModeActive = _supportModeActive,
+            SupportModeActive = _supportModeActive || _carryModeActive,
+            CarryTargetUsername = _carryModeActive ? _carryTargetUsername : string.Empty,
             TrackedSlotValues = new Dictionary<int, int>(_cachedSlotValues),
             OwnedKeyItems = [.. _cachedOwnedItems],
             IsBusy = isBusy,
@@ -1217,6 +1453,9 @@ public sealed class ArmyCoordinatorService : IArmyCoordinatorService
                 case "StopScript":
                 {
                     SetCommandActivity("Menghentikan script...");
+                    _carryModeActive = false;
+                    _carryTargetUsername = string.Empty;
+                    _supportModeActive = false;
                     if (bot.Manager.ScriptRunning)
                         await bot.Manager.StopScript();
                     try { bot.Auto.Stop(); } catch { }

@@ -254,8 +254,11 @@ public partial class ArmyHubWindow : Window
         string ready = cfg.ReadyCheckActive
             ? $" • Ready: {_latestMembers.Count(m => m.IsReady)}/{playing}"
             : string.Empty;
+        string carry = cfg.CarrySupportEnabled
+            ? $" • Carry: {(string.IsNullOrWhiteSpace(cfg.CarryTaskName) ? "ON" : cfg.CarryTaskName)}"
+            : string.Empty;
 
-        HeaderSummaryText.Text = $"{total} tab terdeteksi • {playing} in-game • {busy} berjalan • {issues} bermasalah{srv}{guard}{ready}";
+        HeaderSummaryText.Text = $"{total} tab terdeteksi • {playing} in-game • {busy} berjalan • {issues} bermasalah{srv}{guard}{ready}{carry}";
     }
 
     private ArmyMemberTelemetry? ResolveLeader()
@@ -525,9 +528,76 @@ public partial class ArmyHubWindow : Window
         SetStatus(anyRunning ? "Seluruh script di-pause." : "Seluruh script di-resume.");
     }
 
+    private void StartCarryManual_Click(object? sender, RoutedEventArgs e)
+    {
+        if (_coordinator == null)
+            return;
+
+        List<ArmyMemberTelemetry> runners = _latestMembers.Where(m => m.Playing && m.ScriptRunning).ToList();
+        if (runners.Count == 0)
+        {
+            SetStatus("Belum ada akun yang sedang menjalankan script untuk dibantu.");
+            return;
+        }
+
+        List<ArmyMemberTelemetry> helpers = _latestMembers.Where(m => m.Playing && !m.ScriptRunning).ToList();
+        if (helpers.Count == 0)
+        {
+            SetStatus("Semua akun sedang menjalankan script (tidak ada akun Idle untuk Carry).");
+            return;
+        }
+
+        ArmySharedConfig cfg = _coordinator.LoadConfig();
+        cfg.CarrySupportEnabled = true;
+        cfg.CarryTaskName = string.IsNullOrWhiteSpace(runners[0].LoadedScriptName) ? "Party Carry" : runners[0].LoadedScriptName;
+        cfg.CarryTargetUsernames = runners.Select(r => r.Username).ToList();
+        if (cfg.RoomGuardEnabled)
+        {
+            cfg.RoomGuardEnabled = false;
+            SyncRoomGuardCheckboxUi(false);
+            _coordinator.AppendActivityLog("Room Guard dimatikan otomatis agar tim Carry bisa mengikuti pindah map.");
+        }
+        _coordinator.SaveConfig(cfg);
+
+        _coordinator.AppendActivityLog($"Carry Support aktif: {helpers.Count} akun membantu {string.Join(", ", cfg.CarryTargetUsernames)}.");
+        SetStatus($"Carry Support aktif: {helpers.Count} akun membantu {string.Join(", ", cfg.CarryTargetUsernames)}.");
+    }
+
+    private void StopCarry_Click(object? sender, RoutedEventArgs e)
+    {
+        if (_coordinator == null)
+            return;
+
+        ArmySharedConfig cfg = _coordinator.LoadConfig();
+        cfg.CarrySupportEnabled = false;
+        cfg.CarryTargetUsernames.Clear();
+        cfg.CarryTaskName = string.Empty;
+        _coordinator.SaveConfig(cfg);
+        _coordinator.AppendActivityLog("Carry Support dimatikan.");
+        SetStatus("Carry Support dimatikan.");
+    }
+
+    private void SyncRoomGuardCheckboxUi(bool isEnabled)
+    {
+        _suppressUiEvents = true;
+        try { RoomGuardCheck.IsChecked = isEnabled; }
+        finally { _suppressUiEvents = false; }
+    }
+
     private void StopAll_Click(object? sender, RoutedEventArgs e)
     {
-        _coordinator.SendBroadcastCommand("StopScript");
+        if (_coordinator != null)
+        {
+            ArmySharedConfig cfg = _coordinator.LoadConfig();
+            if (cfg.CarrySupportEnabled || cfg.CarryTargetUsernames.Count > 0)
+            {
+                cfg.CarrySupportEnabled = false;
+                cfg.CarryTargetUsernames.Clear();
+                cfg.CarryTaskName = string.Empty;
+                _coordinator.SaveConfig(cfg);
+            }
+        }
+        _coordinator?.SendBroadcastCommand("StopScript");
         SetStatus("Perintah Stop All dikirim.");
     }
 
@@ -833,10 +903,39 @@ public partial class ArmyHubWindow : Window
             return;
         }
 
+        bool isSingleRoomCategory = string.Equals(row.Item.Category, "Ultra Bosses", StringComparison.OrdinalIgnoreCase);
+        ArmySharedConfig cfg = _coordinator.LoadConfig();
+        if (!isSingleRoomCategory && cfg.RoomGuardEnabled)
+        {
+            cfg.RoomGuardEnabled = false;
+            SyncRoomGuardCheckboxUi(false);
+            _coordinator.AppendActivityLog($"Room Guard dimatikan otomatis untuk script multi-map '{row.Name}'.");
+        }
+
+        List<ArmyMemberTelemetry> missingMembers = _latestMembers.Where(m => targets.Contains(m.Pid)).ToList();
+        List<ArmyMemberTelemetry> helperMembers = _latestMembers.Where(m => m.Playing && !targets.Contains(m.Pid)).ToList();
+
+        if (MatrixAutoCarryCheck?.IsChecked == true && helperMembers.Count > 0)
+        {
+            cfg.CarrySupportEnabled = true;
+            cfg.CarryTaskName = row.Name;
+            cfg.CarryTargetUsernames = missingMembers.Select(m => m.Username).ToList();
+            _coordinator.AppendActivityLog($"Auto Carry aktif untuk '{row.Name}': {helperMembers.Count} akun selesai membantu {missingMembers.Count} akun kurang.");
+        }
+        else
+        {
+            cfg.CarrySupportEnabled = false;
+            cfg.CarryTargetUsernames.Clear();
+            cfg.CarryTaskName = string.Empty;
+        }
+        _coordinator.SaveConfig(cfg);
+
         foreach (int pid in targets)
             _coordinator.SendTargetedCommand(pid, "RunScript", new Dictionary<string, string> { ["path"] = fullPath });
 
-        SetStatus($"Menjalankan {row.Name} di {targets.Count} akun yang masih kurang.");
+        SetStatus(cfg.CarrySupportEnabled
+            ? $"Menjalankan {row.Name} di {targets.Count} akun kurang • {helperMembers.Count} akun masuk Carry Support."
+            : $"Menjalankan {row.Name} di {targets.Count} akun yang masih kurang.");
     }
 
     private void MatrixRunAll_Click(object? sender, RoutedEventArgs e)
@@ -851,17 +950,29 @@ public partial class ArmyHubWindow : Window
             return;
         }
 
-        if (MatrixAutoSyncRoomCheck.IsChecked == true && !string.IsNullOrWhiteSpace(row.Item.MapName))
+        bool isSingleRoomCategory = string.Equals(row.Item.Category, "Ultra Bosses", StringComparison.OrdinalIgnoreCase);
+        ArmySharedConfig cfg = _coordinator.LoadConfig();
+        cfg.CarrySupportEnabled = false;
+        cfg.CarryTargetUsernames.Clear();
+        cfg.CarryTaskName = string.Empty;
+
+        if (isSingleRoomCategory && MatrixAutoSyncRoomCheck.IsChecked == true && !string.IsNullOrWhiteSpace(row.Item.MapName))
         {
             int room = _coordinator.GeneratePrivateRoomNumber();
-            ArmySharedConfig cfg = _coordinator.LoadConfig();
             cfg.RoomGuardEnabled = true;
             cfg.GuardMap = row.Item.MapName;
             cfg.GuardRoom = room;
             cfg.GuardCell = "Enter";
             cfg.GuardPad = "Spawn";
-            _coordinator.SaveConfig(cfg);
+            SyncRoomGuardCheckboxUi(true);
         }
+        else if (!isSingleRoomCategory && cfg.RoomGuardEnabled)
+        {
+            cfg.RoomGuardEnabled = false;
+            SyncRoomGuardCheckboxUi(false);
+            _coordinator.AppendActivityLog($"Room Guard dimatikan otomatis untuk script multi-map '{row.Name}'.");
+        }
+        _coordinator.SaveConfig(cfg);
 
         _coordinator.SendBroadcastCommand("RunScript", new Dictionary<string, string> { ["path"] = fullPath });
         SetStatus($"Menjalankan '{row.Name}' serentak di seluruh tab.");

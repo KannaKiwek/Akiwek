@@ -126,6 +126,9 @@ public sealed class ArmyMemberTelemetry
     [JsonPropertyName("SupportModeActive")]
     public bool SupportModeActive { get; set; }
 
+    [JsonPropertyName("CarryTargetUsername")]
+    public string CarryTargetUsername { get; set; } = string.Empty;
+
     [JsonPropertyName("TrackedSlotValues")]
     public Dictionary<int, int> TrackedSlotValues { get; set; } = new();
 
@@ -230,6 +233,15 @@ public sealed class ArmySharedConfig
 
     [JsonPropertyName("LeaderServerName")]
     public string LeaderServerName { get; set; } = string.Empty;
+
+    [JsonPropertyName("CarrySupportEnabled")]
+    public bool CarrySupportEnabled { get; set; }
+
+    [JsonPropertyName("CarryTaskName")]
+    public string CarryTaskName { get; set; } = string.Empty;
+
+    [JsonPropertyName("CarryTargetUsernames")]
+    public List<string> CarryTargetUsernames { get; set; } = new();
 }
 
 public sealed class ArmyCommandEnvelope
