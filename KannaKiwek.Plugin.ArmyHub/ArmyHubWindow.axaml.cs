@@ -511,6 +511,26 @@ public partial class ArmyHubWindow : Window
         SetStatus($"Party invite dikirim dari {leader.Username} ke {targets}.");
     }
 
+    private void DisableRoomGuardIfDifferentMap(string targetMap, int targetRoom, string reason)
+    {
+        if (_coordinator == null || string.IsNullOrWhiteSpace(targetMap))
+            return;
+
+        ArmySharedConfig cfg = _coordinator.LoadConfig();
+        if (!cfg.RoomGuardEnabled)
+            return;
+
+        bool diffMap = !string.Equals(cfg.GuardMap, targetMap, StringComparison.OrdinalIgnoreCase);
+        bool diffRoom = targetRoom > 0 && cfg.GuardRoom > 0 && cfg.GuardRoom != targetRoom;
+        if (!diffMap && !diffRoom)
+            return;
+
+        cfg.RoomGuardEnabled = false;
+        _coordinator.SaveConfig(cfg);
+        SyncRoomGuardCheckboxUi(false);
+        _coordinator.AppendActivityLog($"Room Guard dimatikan otomatis karena {reason} ke /{targetMap}{(targetRoom > 0 ? $"-{targetRoom}" : "")}.");
+    }
+
     private void GotoLeader_Click(object? sender, RoutedEventArgs e)
     {
         ArmyMemberTelemetry? leader = ResolveLeader();
@@ -522,6 +542,8 @@ public partial class ArmyHubWindow : Window
             SetStatus($"Map leader {leader.Username} belum terbaca.");
             return;
         }
+
+        DisableRoomGuardIfDifferentMap(leader.MapName, leader.RoomNumber, $"Goto Leader {leader.Username}");
 
         int sent = 0;
         foreach (ArmyMemberTelemetry m in _latestMembers.Where(x => x.Playing && x.Pid != leader.Pid))
@@ -705,6 +727,7 @@ public partial class ArmyHubWindow : Window
         cfg.StagedQueueIndex = 0;
         cfg.StagedQueueName = string.Empty;
         cfg.StagedChapters.Clear();
+        cfg.StagedParticipantUsernames.Clear();
         cfg.CarrySupportEnabled = false;
         cfg.CarryTargetUsernames.Clear();
         cfg.CarryActiveFocusUsername = string.Empty;
@@ -713,6 +736,7 @@ public partial class ArmyHubWindow : Window
         cfg.CarryGoalSlot = 0;
         cfg.CarryGoalSlotValue = 0;
         cfg.CarryNextScriptPath = string.Empty;
+        cfg.CarryNextTargetUsernames.Clear();
         _coordinator.SaveConfig(cfg);
         _coordinator.AppendActivityLog("Carry Support & antrean bertahap dimatikan.");
         SetStatus("Carry Support & antrean bertahap dimatikan.");
@@ -730,19 +754,31 @@ public partial class ArmyHubWindow : Window
         if (_coordinator != null)
         {
             ArmySharedConfig cfg = _coordinator.LoadConfig();
-            if (cfg.CarrySupportEnabled || cfg.CarryTargetUsernames.Count > 0 || cfg.StagedQueueActive)
+            if (cfg.CarrySupportEnabled
+                || cfg.CarryTargetUsernames.Count > 0
+                || cfg.StagedQueueActive
+                || cfg.ReadyCheckActive
+                || cfg.SharedGoalEnabled)
             {
                 cfg.StagedQueueActive = false;
                 cfg.StagedQueueDispatchedIndex = -1;
                 cfg.StagedQueueIndex = 0;
                 cfg.StagedQueueName = string.Empty;
                 cfg.StagedChapters.Clear();
+                cfg.StagedParticipantUsernames.Clear();
                 cfg.CarrySupportEnabled = false;
                 cfg.CarryTargetUsernames.Clear();
                 cfg.CarryActiveFocusUsername = string.Empty;
                 cfg.CarryTaskName = string.Empty;
                 cfg.CarryGoalItemName = string.Empty;
+                cfg.CarryGoalSlot = 0;
+                cfg.CarryGoalSlotValue = 0;
                 cfg.CarryNextScriptPath = string.Empty;
+                cfg.CarryNextTargetUsernames.Clear();
+                cfg.ReadyCheckActive = false;
+                cfg.ReadyDispatched = false;
+                cfg.SharedGoalEnabled = false;
+                cfg.GoalAllCompletedDispatched = false;
                 _coordinator.SaveConfig(cfg);
             }
         }
@@ -756,18 +792,29 @@ public partial class ArmyHubWindow : Window
             return;
 
         ArmyMemberTelemetry? target = _latestMembers.FirstOrDefault(m => m.Pid == pid);
-        if (target == null || !target.Playing)
+        if (target == null || !target.Playing || string.IsNullOrWhiteSpace(target.MapName))
             return;
 
-        _coordinator.SendBroadcastCommand("JoinRoom", new Dictionary<string, string>
+        DisableRoomGuardIfDifferentMap(target.MapName, target.RoomNumber, $"Goto {target.Username}");
+
+        int sent = 0;
+        foreach (ArmyMemberTelemetry m in _latestMembers.Where(x => x.Playing && x.Pid != target.Pid))
         {
-            ["map"] = target.MapName,
-            ["room"] = target.RoomNumber.ToString(),
-            ["cell"] = target.Cell,
-            ["pad"] = target.Pad,
-            ["username"] = target.Username
-        });
-        SetStatus($"Semua akun bergerak ke {target.Username} (/{target.FullMapName}).");
+            sent++;
+            _coordinator.SendTargetedCommand(m.Pid, "JoinRoom", new Dictionary<string, string>
+            {
+                ["map"] = target.MapName,
+                ["room"] = target.RoomNumber.ToString(),
+                ["cell"] = string.IsNullOrWhiteSpace(target.Cell) ? "Enter" : target.Cell,
+                ["pad"] = string.IsNullOrWhiteSpace(target.Pad) ? "Spawn" : target.Pad,
+                ["username"] = target.Username
+            });
+        }
+
+        _coordinator.AppendActivityLog($"Goto {target.Username}: {sent} akun menuju /{target.FullMapName} [{target.Cell}].");
+        SetStatus(sent > 0
+            ? $"{sent} akun bergerak ke {target.Username} (/{target.FullMapName})."
+            : "Tidak ada akun lain yang sedang in-game.");
     }
 
     private void MemberStop_Click(object? sender, RoutedEventArgs e)
@@ -912,7 +959,8 @@ public partial class ArmyHubWindow : Window
     private void LaunchHeroFarmQueue(
         List<(ArmyMemberTelemetry Member, string ClassName, string FullPath)> jobs,
         List<ArmyMemberTelemetry> helpers,
-        string nextScriptPath = "")
+        string nextScriptPath = "",
+        List<string>? nextTargetUsernames = null)
     {
         if (_coordinator == null || jobs.Count == 0)
             return;
@@ -927,6 +975,10 @@ public partial class ArmyHubWindow : Window
 
         List<string> targetUsers = jobs.Select(j => j.Member.Username).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         List<string> distinctClasses = jobs.Select(j => j.ClassName).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        List<string> cleanNextTargets = nextTargetUsernames?
+            .Where(u => !string.IsNullOrWhiteSpace(u))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList() ?? [];
 
         if (helpers.Count > 0 || targetUsers.Count > 1)
         {
@@ -937,6 +989,7 @@ public partial class ArmyHubWindow : Window
             cfg.CarryGoalSlot = 0;
             cfg.CarryGoalSlotValue = 0;
             cfg.CarryNextScriptPath = nextScriptPath ?? string.Empty;
+            cfg.CarryNextTargetUsernames = cleanNextTargets;
             if (distinctClasses.Count == 1)
             {
                 cfg.CarryGoalItemName = distinctClasses[0];
@@ -956,6 +1009,7 @@ public partial class ArmyHubWindow : Window
             cfg.CarryTaskName = string.Empty;
             cfg.CarryGoalItemName = string.Empty;
             cfg.CarryNextScriptPath = string.Empty;
+            cfg.CarryNextTargetUsernames.Clear();
         }
         _coordinator.SaveConfig(cfg);
 
@@ -1110,21 +1164,39 @@ public partial class ArmyHubWindow : Window
             }
         }
 
-        if (tactic != null)
-            UltraF2pTactician.WriteUltraV2Config(preset.Id, assignments, playing.Count);
+        int maxSlots = tactic != null ? Math.Min(4, assignments.Count) : assignments.Count;
+        List<(ArmyMemberTelemetry Member, ArmyRoleAssignment Role)> squadPairs = [];
+        HashSet<int> assignedPids = [];
 
-        // Check if any playing member lacks its assigned Ultra F2P hero
-        List<(ArmyMemberTelemetry Member, string ClassName, string FullPath)> missingJobs = [];
-        HashSet<int> missingPids = [];
-
-        for (int i = 0; i < assignments.Count; i++)
+        for (int i = 0; i < maxSlots; i++)
         {
             ArmyRoleAssignment role = assignments[i];
             ArmyMemberTelemetry? m = !string.IsNullOrWhiteSpace(role.AccountUsername)
-                ? playing.FirstOrDefault(x => string.Equals(x.Username, role.AccountUsername.Trim(), StringComparison.OrdinalIgnoreCase))
-                : (i < playing.Count ? playing[i] : null);
+                ? playing.FirstOrDefault(x => !assignedPids.Contains(x.Pid) && string.Equals(x.Username, role.AccountUsername.Trim(), StringComparison.OrdinalIgnoreCase))
+                : playing.FirstOrDefault(x => !assignedPids.Contains(x.Pid));
+            if (m == null)
+                continue;
 
-            if (m == null || missingPids.Contains(m.Pid) || string.IsNullOrWhiteSpace(role.ClassName))
+            assignedPids.Add(m.Pid);
+            squadPairs.Add((m, role));
+        }
+
+        if (squadPairs.Count == 0)
+        {
+            SetStatus("Tidak ada akun yang cocok dengan slot komposisi.");
+            return;
+        }
+
+        if (tactic != null)
+            UltraF2pTactician.WriteUltraV2Config(preset.Id, assignments, squadPairs.Count);
+
+        // Check if any mapped squad member lacks its assigned Ultra F2P hero
+        List<(ArmyMemberTelemetry Member, string ClassName, string FullPath)> missingJobs = [];
+        HashSet<int> missingPids = [];
+
+        foreach (var (m, role) in squadPairs)
+        {
+            if (missingPids.Contains(m.Pid) || string.IsNullOrWhiteSpace(role.ClassName))
                 continue;
 
             if (!UltraF2pTactician.MemberOwnsClass(m, role.ClassName)
@@ -1142,17 +1214,30 @@ public partial class ArmyHubWindow : Window
         if (autoFarmMissing && missingJobs.Count > 0)
         {
             List<ArmyMemberTelemetry> helpers = playing.Where(m => !missingPids.Contains(m.Pid)).ToList();
-            LaunchHeroFarmQueue(missingJobs, helpers, nextScriptPath: fullPath);
+            LaunchHeroFarmQueue(
+                missingJobs,
+                helpers,
+                nextScriptPath: fullPath,
+                nextTargetUsernames: squadPairs.Select(x => x.Member.Username).ToList());
             return;
         }
 
         ArmySharedConfig cfg = _coordinator.LoadConfig();
+        cfg.StagedQueueActive = false;
+        cfg.StagedQueueDispatchedIndex = -1;
+        cfg.StagedQueueIndex = 0;
+        cfg.StagedQueueName = string.Empty;
+        cfg.StagedChapters.Clear();
+        cfg.StagedParticipantUsernames.Clear();
         cfg.CarrySupportEnabled = false;
         cfg.CarryTargetUsernames.Clear();
         cfg.CarryActiveFocusUsername = string.Empty;
         cfg.CarryTaskName = string.Empty;
         cfg.CarryGoalItemName = string.Empty;
+        cfg.CarryGoalSlot = 0;
+        cfg.CarryGoalSlotValue = 0;
         cfg.CarryNextScriptPath = string.Empty;
+        cfg.CarryNextTargetUsernames.Clear();
         if (cfg.RoomGuardEnabled)
         {
             cfg.RoomGuardEnabled = false;
@@ -1160,23 +1245,20 @@ public partial class ArmyHubWindow : Window
         }
         _coordinator.SaveConfig(cfg);
 
-        ArmyMemberTelemetry? leader = ResolveLeader();
-        if (leader != null && playing.Count >= 2)
+        ArmyMemberTelemetry? preferredLeader = ResolveLeader();
+        ArmyMemberTelemetry partyLeader = (preferredLeader != null && squadPairs.Any(x => x.Member.Pid == preferredLeader.Pid))
+            ? preferredLeader
+            : squadPairs[0].Member;
+
+        if (squadPairs.Count >= 2)
         {
-            string inviteTargets = string.Join(",", playing.Where(m => m.Pid != leader.Pid).Select(m => m.Username));
+            string inviteTargets = string.Join(",", squadPairs.Where(x => x.Member.Pid != partyLeader.Pid).Select(x => x.Member.Username));
             if (!string.IsNullOrWhiteSpace(inviteTargets))
-                _coordinator.SendTargetedCommand(leader.Pid, "PartyInvite", new Dictionary<string, string> { ["targets"] = inviteTargets });
+                _coordinator.SendTargetedCommand(partyLeader.Pid, "PartyInvite", new Dictionary<string, string> { ["targets"] = inviteTargets });
         }
 
-        for (int i = 0; i < assignments.Count; i++)
+        foreach (var (m, role) in squadPairs)
         {
-            ArmyRoleAssignment role = assignments[i];
-            ArmyMemberTelemetry? m = !string.IsNullOrWhiteSpace(role.AccountUsername)
-                ? playing.FirstOrDefault(x => string.Equals(x.Username, role.AccountUsername.Trim(), StringComparison.OrdinalIgnoreCase))
-                : (i < playing.Count ? playing[i] : null);
-            if (m == null)
-                continue;
-
             _coordinator.SendTargetedCommand(m.Pid, "ApplyRole", new Dictionary<string, string>
             {
                 ["role"] = role.RoleName,
@@ -1187,13 +1269,17 @@ public partial class ArmyHubWindow : Window
                 ["potion"] = role.PotionOrScroll,
                 ["skillMode"] = role.SkillMode
             });
+            _coordinator.SendTargetedCommand(m.Pid, "RunScript", new Dictionary<string, string> { ["path"] = fullPath });
         }
 
-        if (tactic != null)
-            _coordinator.AppendActivityLog($"Ultra Tactician '{preset.Name}': config {tactic.OptionsStorage}.cfg disimpan, Party & Boost Gear disiapkan → start {Path.GetFileName(fullPath)}.");
+        string extraIdleNote = playing.Count > squadPairs.Count
+            ? $" ({playing.Count - squadPairs.Count} akun tambahan Idle karena kapasitas room {squadPairs.Count} pemain)"
+            : string.Empty;
 
-        _coordinator.SendBroadcastCommand("RunScript", new Dictionary<string, string> { ["path"] = fullPath });
-        SetStatus($"Apply & Start '{preset.Name}' ({playing.Count} akun) — mekanik Ultra F2P aktif.");
+        if (tactic != null)
+            _coordinator.AppendActivityLog($"Ultra Tactician '{preset.Name}': config {tactic.OptionsStorage}.cfg disimpan, Party ({squadPairs.Count} akun) & Boost Gear disiapkan → start {Path.GetFileName(fullPath)}.{extraIdleNote}");
+
+        SetStatus($"Apply & Start '{preset.Name}' ({squadPairs.Count} akun){extraIdleNote}.");
     }
 
     // ─── Tab 3: Shared Goal (#6) ───────────────────────────────────────

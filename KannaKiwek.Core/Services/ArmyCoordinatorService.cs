@@ -6,8 +6,10 @@ using System.Linq;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using CommunityToolkit.Mvvm.Messaging;
 using Skua.Core.Interfaces;
 using Skua.Core.Interfaces.Services;
+using Skua.Core.Messaging;
 using Skua.Core.Models;
 using Skua.Core.Models.Monsters;
 
@@ -111,10 +113,13 @@ public sealed class ArmyCoordinatorService : IArmyCoordinatorService
     private List<string> _cachedOwnedItems = [];
     private Dictionary<string, int> _cachedConsumables = new(StringComparer.OrdinalIgnoreCase);
 
+    private readonly SemaphoreSlim _commandGate = new(1, 1);
     private CancellationTokenSource? _cts;
     private Task? _loopTask;
     private bool _isRunning;
     private bool _partyListenerHooked;
+    private volatile HashSet<string> _knownPeerUsernames = new(StringComparer.OrdinalIgnoreCase);
+    private bool _partyOnSentThisSession;
 
     private long _lastBroadcastSeq;
     private long _lastTargetSeq;
@@ -129,6 +134,7 @@ public sealed class ArmyCoordinatorService : IArmyCoordinatorService
     private bool _supportModeActive;
     private bool _carryModeActive;
     private string _carryTargetUsername = string.Empty;
+    private string _lastCarryTaskKey = string.Empty;
     private DateTime _carryActivatedUtc = DateTime.MinValue;
     private DateTime _lastCarryMoveUtc = DateTime.MinValue;
     private DateTime _carryAllIdleSinceUtc = DateTime.MinValue;
@@ -172,8 +178,8 @@ public sealed class ArmyCoordinatorService : IArmyCoordinatorService
                 return;
 
             Directory.CreateDirectory(LiveDir);
-            _lastBroadcastSeq = ReadCommandEnvelope(BroadcastCmdPath)?.Seq ?? 0;
-            _lastTargetSeq = ReadCommandEnvelope(TargetCmdPath(Environment.ProcessId))?.Seq ?? 0;
+            _lastBroadcastSeq = ReadCommandQueueLatestSeq(BroadcastCmdPath);
+            _lastTargetSeq = ReadCommandQueueLatestSeq(TargetCmdPath(Environment.ProcessId));
             _lastActivityUtc = DateTime.UtcNow;
 
             EnsurePartyAutoAcceptHooked();
@@ -196,6 +202,8 @@ public sealed class ArmyCoordinatorService : IArmyCoordinatorService
             _cts = null;
         }
 
+        try { StrongReferenceMessenger.Default.UnregisterAll(this, (int)MessageChannels.GameEvents); } catch { }
+        _partyListenerHooked = false;
         try { cts?.Cancel(); } catch { }
         try { cts?.Dispose(); } catch { }
         try { if (File.Exists(SelfPidPath)) File.Delete(SelfPidPath); } catch { }
@@ -228,8 +236,13 @@ public sealed class ArmyCoordinatorService : IArmyCoordinatorService
         }
         catch { }
 
+        _knownPeerUsernames = new HashSet<string>(
+            result.Select(m => m.Username).Where(u => !string.IsNullOrWhiteSpace(u)),
+            StringComparer.OrdinalIgnoreCase);
+
+        string leaderUser = LoadConfig().LeaderUsername;
         return result
-            .OrderByDescending(m => string.Equals(m.Username, LoadConfig().LeaderUsername, StringComparison.OrdinalIgnoreCase))
+            .OrderByDescending(m => string.Equals(m.Username, leaderUser, StringComparison.OrdinalIgnoreCase))
             .ThenBy(m => m.Username, StringComparer.OrdinalIgnoreCase)
             .ThenBy(m => m.Pid)
             .ToList();
@@ -325,15 +338,20 @@ public sealed class ArmyCoordinatorService : IArmyCoordinatorService
         WithConfigLock(() =>
         {
             Directory.CreateDirectory(LiveDir);
-            long prevSeq = ReadCommandEnvelope(path)?.Seq ?? 0;
+            ArmyCommandQueue queue = ReadCommandQueue(path);
+            long nextSeq = queue.LastSeq + 1;
             ArmyCommandEnvelope envelope = new()
             {
-                Seq = prevSeq + 1,
+                Seq = nextSeq,
                 CreatedUtc = DateTime.UtcNow,
                 Action = action,
                 Params = parameters != null ? new Dictionary<string, string>(parameters, StringComparer.OrdinalIgnoreCase) : new(StringComparer.OrdinalIgnoreCase)
             };
-            WriteJsonAtomic(path, envelope);
+            queue.LastSeq = nextSeq;
+            queue.Commands.Add(envelope);
+            if (queue.Commands.Count > 16)
+                queue.Commands = queue.Commands.Skip(queue.Commands.Count - 16).ToList();
+            WriteJsonAtomic(path, queue);
         });
     }
 
@@ -386,6 +404,12 @@ public sealed class ArmyCoordinatorService : IArmyCoordinatorService
 
         if (playing && worldLoaded && !relogging)
         {
+            if (!_partyOnSentThisSession)
+            {
+                _partyOnSentThisSession = true;
+                try { bot.Send.Packet("%xt%zm%cmd%1%partyon%"); } catch { }
+            }
+
             UpdateDeathAndStallTracking(bot);
 
             if (_tickCount == 1 || _tickCount % 12 == 0)
@@ -411,6 +435,7 @@ public sealed class ArmyCoordinatorService : IArmyCoordinatorService
             _lastServerMismatchUtc = DateTime.MinValue;
             _bankLoadedOnce = false;
             _lastCarryAssistLoggedKey = string.Empty;
+            _partyOnSentThisSession = false;
         }
 
         ArmyMemberTelemetry telemetry = BuildTelemetrySnapshot(bot, config, playing, relogging);
@@ -826,9 +851,13 @@ public sealed class ArmyCoordinatorService : IArmyCoordinatorService
         ArmyMemberTelemetry? leader = peers.FirstOrDefault(p =>
                 !string.IsNullOrWhiteSpace(config.LeaderUsername)
                 && string.Equals(p.Username, config.LeaderUsername, StringComparison.OrdinalIgnoreCase)
+                && !p.GoalReached
                 && p.Pid != Environment.ProcessId)
-            ?? peers.FirstOrDefault(p => !p.GoalReached && p.Pid != Environment.ProcessId)
-            ?? peers.FirstOrDefault(p => p.Pid != Environment.ProcessId);
+            ?? peers
+                .Where(p => !p.GoalReached && p.Pid != Environment.ProcessId)
+                .OrderBy(p => p.Username, StringComparer.OrdinalIgnoreCase)
+                .ThenBy(p => p.Pid)
+                .FirstOrDefault();
 
         if (!_supportModeActive)
         {
@@ -913,6 +942,7 @@ public sealed class ArmyCoordinatorService : IArmyCoordinatorService
         if (!config.CarrySupportEnabled)
         {
             _carryActivatedUtc = DateTime.MinValue;
+            _lastCarryTaskKey = string.Empty;
             if (_carryModeActive)
             {
                 _carryModeActive = false;
@@ -923,8 +953,12 @@ public sealed class ArmyCoordinatorService : IArmyCoordinatorService
         }
 
         DateTime now = DateTime.UtcNow;
-        if (_carryActivatedUtc == DateTime.MinValue)
+        string taskKey = $"{config.CarryTaskName}|{config.StagedQueueIndex}";
+        if (_carryActivatedUtc == DateTime.MinValue || !string.Equals(_lastCarryTaskKey, taskKey, StringComparison.OrdinalIgnoreCase))
+        {
+            _lastCarryTaskKey = taskKey;
             _carryActivatedUtc = now;
+        }
 
         bool inGrace = (now - _carryActivatedUtc).TotalSeconds < 20;
         string selfName = (bot.Player.Username ?? string.Empty).Trim();
@@ -954,7 +988,8 @@ public sealed class ArmyCoordinatorService : IArmyCoordinatorService
         if (isListedTarget && selfGoalDone && scriptRunning)
         {
             try { _ = Task.Run(async () => { try { await bot.Manager.StopScript(); } catch { } }); } catch { }
-            AppendActivityLog($"[{selfLabel}] Target '{config.CarryGoalItemName}' selesai! Pindah menjadi Carry Helper.");
+            string goalLabel = !string.IsNullOrWhiteSpace(config.CarryGoalItemName) ? config.CarryGoalItemName : config.CarryTaskName;
+            AppendActivityLog($"[{selfLabel}] Target '{goalLabel}' selesai! Pindah menjadi Carry Helper.");
         }
 
         List<ArmyMemberTelemetry> peers = ReadLiveMembers().Where(m => m.Playing).ToList();
@@ -1227,6 +1262,9 @@ public sealed class ArmyCoordinatorService : IArmyCoordinatorService
                 {
                     string taskLabel = config.CarryTaskName;
                     string nextScript = config.CarryNextScriptPath;
+                    List<string> nextTargets = config.CarryNextTargetUsernames
+                        .Where(u => !string.IsNullOrWhiteSpace(u))
+                        .ToList();
                     config.CarrySupportEnabled = false;
                     config.CarryTargetUsernames.Clear();
                     config.CarryActiveFocusUsername = string.Empty;
@@ -1235,14 +1273,27 @@ public sealed class ArmyCoordinatorService : IArmyCoordinatorService
                     config.CarryGoalSlot = 0;
                     config.CarryGoalSlotValue = 0;
                     config.CarryNextScriptPath = string.Empty;
+                    config.CarryNextTargetUsernames.Clear();
                     SaveConfig(config);
                     AppendActivityLog($"Carry Support '{(string.IsNullOrWhiteSpace(taskLabel) ? "tim" : taskLabel)}' selesai otomatis.");
                     _carryAllIdleSinceUtc = DateTime.MinValue;
 
                     if (!string.IsNullOrWhiteSpace(nextScript) && File.Exists(nextScript))
                     {
-                        SendBroadcastCommand("RunScript", new Dictionary<string, string> { ["path"] = nextScript });
-                        AppendActivityLog($"Semua hero selesai difarming! Otomatis melanjutkan ke {Path.GetFileName(nextScript)}...");
+                        if (nextTargets.Count > 0)
+                        {
+                            List<ArmyMemberTelemetry> nextMembers = members
+                                .Where(m => nextTargets.Contains(m.Username, StringComparer.OrdinalIgnoreCase))
+                                .ToList();
+                            foreach (ArmyMemberTelemetry nm in nextMembers)
+                                SendTargetedCommand(nm.Pid, "RunScript", new Dictionary<string, string> { ["path"] = nextScript });
+                            AppendActivityLog($"Semua hero selesai difarming! Melanjutkan {Path.GetFileName(nextScript)} untuk {nextMembers.Count} akun...");
+                        }
+                        else
+                        {
+                            SendBroadcastCommand("RunScript", new Dictionary<string, string> { ["path"] = nextScript });
+                            AppendActivityLog($"Semua hero selesai difarming! Otomatis melanjutkan ke {Path.GetFileName(nextScript)}...");
+                        }
                     }
                 }
             }
@@ -1789,21 +1840,25 @@ public sealed class ArmyCoordinatorService : IArmyCoordinatorService
 
     private void ProcessPendingCommands(IScriptInterface bot, CancellationToken token)
     {
-        ArmyCommandEnvelope? broadcast = ReadCommandEnvelope(BroadcastCmdPath);
-        if (broadcast != null && broadcast.Seq > _lastBroadcastSeq)
+        ArmyCommandQueue broadcastQueue = ReadCommandQueue(BroadcastCmdPath);
+        foreach (ArmyCommandEnvelope cmd in broadcastQueue.Commands.Where(c => c.Seq > _lastBroadcastSeq).OrderBy(c => c.Seq))
         {
-            _lastBroadcastSeq = broadcast.Seq;
-            if ((DateTime.UtcNow - broadcast.CreatedUtc) <= CommandExpiry)
-                DispatchCommand(bot, broadcast, token);
+            _lastBroadcastSeq = cmd.Seq;
+            if ((DateTime.UtcNow - cmd.CreatedUtc) <= CommandExpiry)
+                DispatchCommand(bot, cmd, token);
         }
+        if (broadcastQueue.LastSeq > _lastBroadcastSeq)
+            _lastBroadcastSeq = broadcastQueue.LastSeq;
 
-        ArmyCommandEnvelope? targeted = ReadCommandEnvelope(TargetCmdPath(Environment.ProcessId));
-        if (targeted != null && targeted.Seq > _lastTargetSeq)
+        ArmyCommandQueue targetQueue = ReadCommandQueue(TargetCmdPath(Environment.ProcessId));
+        foreach (ArmyCommandEnvelope cmd in targetQueue.Commands.Where(c => c.Seq > _lastTargetSeq).OrderBy(c => c.Seq))
         {
-            _lastTargetSeq = targeted.Seq;
-            if ((DateTime.UtcNow - targeted.CreatedUtc) <= CommandExpiry)
-                DispatchCommand(bot, targeted, token);
+            _lastTargetSeq = cmd.Seq;
+            if ((DateTime.UtcNow - cmd.CreatedUtc) <= CommandExpiry)
+                DispatchCommand(bot, cmd, token);
         }
+        if (targetQueue.LastSeq > _lastTargetSeq)
+            _lastTargetSeq = targetQueue.LastSeq;
     }
 
     private void DispatchCommand(IScriptInterface bot, ArmyCommandEnvelope cmd, CancellationToken token)
@@ -1816,9 +1871,16 @@ public sealed class ArmyCoordinatorService : IArmyCoordinatorService
 
         _ = Task.Run(async () =>
         {
+            bool acquired = false;
             try
             {
+                await _commandGate.WaitAsync(token);
+                acquired = true;
                 await ExecuteCommandAsync(bot, cmd, token);
+            }
+            catch (OperationCanceledException)
+            {
+                // Ignore shutdown cancellation while waiting on command gate.
             }
             catch (Exception ex)
             {
@@ -1827,6 +1889,13 @@ public sealed class ArmyCoordinatorService : IArmyCoordinatorService
                 string uLabel = string.IsNullOrWhiteSpace(u) ? $"PID-{Environment.ProcessId}" : u;
                 AppendActivityLog($"[{uLabel}] ERROR {cmd.Action}: {ex.Message}");
                 _lazyLogger.Value.ScriptLog($"[ArmyCmd] {cmd.Action} failed: {ex.Message}");
+            }
+            finally
+            {
+                if (acquired)
+                {
+                    try { _commandGate.Release(); } catch { }
+                }
             }
         }, token);
     }
@@ -2204,7 +2273,10 @@ public sealed class ArmyCoordinatorService : IArmyCoordinatorService
         _partyListenerHooked = true;
         try
         {
-            _lazyBot.Value.Events.ExtensionPacketReceived += OnExtensionPacketForParty;
+            StrongReferenceMessenger.Default.Register<ArmyCoordinatorService, ExtensionPacketMessage, int>(
+                this,
+                (int)MessageChannels.GameEvents,
+                static (recipient, message) => recipient.OnExtensionPacketForParty(message.Packet));
         }
         catch { }
     }
@@ -2220,28 +2292,66 @@ public sealed class ArmyCoordinatorService : IArmyCoordinatorService
             if (p == null)
                 return;
 
-            string cmd = Convert.ToString(p.cmd) ?? Convert.ToString(p.dataObj?[0]) ?? string.Empty;
-            if (!string.Equals(cmd, "pi", StringComparison.OrdinalIgnoreCase))
-                return;
+            dynamic? data = p.dataObj;
+            string cmd = (data != null ? Convert.ToString(data.cmd) : null)
+                ?? Convert.ToString(p.cmd)
+                ?? string.Empty;
 
-            string owner = Convert.ToString(p.owner) ?? string.Empty;
-            string pidStr = Convert.ToString(p.pid) ?? string.Empty;
-            if (string.IsNullOrWhiteSpace(pidStr))
-                return;
-
-            List<ArmyMemberTelemetry> peers = ReadLiveMembers();
-            if (peers.Any(m => string.Equals(m.Username, owner, StringComparison.OrdinalIgnoreCase)))
+            if (string.Equals(cmd, "pi", StringComparison.OrdinalIgnoreCase))
             {
-                _lazyBot.Value.Send.Packet($"%xt%zm%gp%1%pa%{pidStr}%");
-                _lazyLogger.Value.ScriptLog($"[Army Party] Auto-accepted party invite from {owner}.");
+                string owner = ((data != null ? Convert.ToString(data.owner) : null)
+                    ?? Convert.ToString(p.owner)
+                    ?? string.Empty).Trim();
+                string pidStr = ((data != null ? Convert.ToString(data.pid) : null)
+                    ?? Convert.ToString(p.pid)
+                    ?? string.Empty).Trim();
+                if (string.IsNullOrWhiteSpace(pidStr))
+                    return;
+
+                if (_knownPeerUsernames.Contains(owner))
+                {
+                    _lazyBot.Value.Send.Packet($"%xt%zm%gp%1%pa%{pidStr}%");
+                    _lazyLogger.Value.ScriptLog($"[Army Party] Auto-accepted party invite from {owner}.");
+                    AppendActivityLog($"[{(_lazyBot.Value.Player.Username ?? "Tab")}] Auto-accept party dari {owner}.");
+                }
+            }
+            else if (string.Equals(cmd, "ps", StringComparison.OrdinalIgnoreCase))
+            {
+                string owner = ((data != null ? Convert.ToString(data.unm) : null)
+                    ?? (data != null ? Convert.ToString(data.owner) : null)
+                    ?? Convert.ToString(p.owner)
+                    ?? string.Empty).Trim();
+
+                if (string.IsNullOrWhiteSpace(owner) || _knownPeerUsernames.Contains(owner))
+                    _lazyBot.Value.Send.Packet("%xt%zm%gp%1%psa%");
             }
         }
         catch { }
     }
 
-    private static ArmyCommandEnvelope? ReadCommandEnvelope(string path)
+    private static long ReadCommandQueueLatestSeq(string path)
     {
-        return ReadJson<ArmyCommandEnvelope>(path);
+        ArmyCommandQueue queue = ReadCommandQueue(path);
+        return queue.LastSeq;
+    }
+
+    private static ArmyCommandQueue ReadCommandQueue(string path)
+    {
+        ArmyCommandQueue? q = ReadJson<ArmyCommandQueue>(path);
+        if (q != null && (q.LastSeq > 0 || q.Commands.Count > 0))
+            return q;
+
+        ArmyCommandEnvelope? legacy = ReadJson<ArmyCommandEnvelope>(path);
+        if (legacy != null && legacy.Seq > 0)
+        {
+            return new ArmyCommandQueue
+            {
+                LastSeq = legacy.Seq,
+                Commands = [legacy]
+            };
+        }
+
+        return new ArmyCommandQueue();
     }
 
     private static T? ReadJson<T>(string path) where T : class

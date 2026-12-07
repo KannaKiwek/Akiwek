@@ -30,7 +30,7 @@ public static class UltraF2pTactician
         ["Dragon of Time"] = @"Other\Classes\DragonOfTime.cs",
         ["LightCaster"] = @"Other\Classes\LightCaster.cs",
         ["King's Echo"] = @"Other\Classes\KingsEcho.cs",
-        ["Blaze Binder"] = @"Other\Classes\REP-based\BlazeBinder.cs",
+        ["Blaze Binder"] = @"Other\Classes\Daily-Classes\BlazeBinder.cs",
         ["Shaman"] = @"Other\Classes\REP-based\Shaman.cs",
     };
 
@@ -372,9 +372,10 @@ public static class UltraF2pTactician
                 ? Norm(assignments[idx].ClassName)
                 : Norm(fallback);
 
+        int maxUltraSlots = Math.Max(1, Math.Min(4, assignments.Count));
         List<string> lines =
         [
-            $"Options:ArmySize={Math.Clamp(armySize, 1, 7)}",
+            $"Options:ArmySize={Math.Clamp(armySize, 1, maxUltraSlots)}",
             "Options:DoEnh=True",
             "Options:UsePotions=True",
             "Options:PotionQuantity=10",

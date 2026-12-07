@@ -261,6 +261,9 @@ public sealed class ArmySharedConfig
     [JsonPropertyName("CarryNextScriptPath")]
     public string CarryNextScriptPath { get; set; } = string.Empty;
 
+    [JsonPropertyName("CarryNextTargetUsernames")]
+    public List<string> CarryNextTargetUsernames { get; set; } = new();
+
     [JsonPropertyName("StagedQueueActive")]
     public bool StagedQueueActive { get; set; }
 
@@ -308,6 +311,15 @@ public sealed class ArmyCommandEnvelope
 
     [JsonPropertyName("Params")]
     public Dictionary<string, string> Params { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+}
+
+public sealed class ArmyCommandQueue
+{
+    [JsonPropertyName("LastSeq")]
+    public long LastSeq { get; set; }
+
+    [JsonPropertyName("Commands")]
+    public List<ArmyCommandEnvelope> Commands { get; set; } = new();
 }
 
 public sealed class ArmyRoleAssignment

@@ -136,8 +136,8 @@ public static class ArmyProgressionCatalog
         Class("cls_lc", "LightCaster", "Strong F2P Ultra Support / Healer / Darkon DPS", @"Other\Classes\LightCaster.cs", "celestialrealm"),
         Class("cls_dot", "Dragon of Time", "HP Scaling DPS & Forge Quest Prerequisite", @"Other\Classes\DragonOfTime.cs", "classhall"),
         Class("cls_ai", "Arcana Invoker", "Top Endgame DPS / AOE (Non-Insignia)", @"Other\Classes\ArcanaInvoker[Non-Insignia].cs", "arcana"),
-        Class("cls_bb", "Blaze Binder", "Fast Early-Mid AOE Farmer", @"Other\Classes\BlazeBinder.cs", "fireforge"),
-        Class("cls_shaman", "Shaman", "Arcangrove REP AOE Farmer", @"Other\Classes\Shaman.cs", "arcangrove"),
+        Class("cls_bb", "Blaze Binder", "Fast Early-Mid AOE Farmer", @"Other\Classes\Daily-Classes\BlazeBinder.cs", "fireforge"),
+        Class("cls_shaman", "Shaman", "Arcangrove REP AOE Farmer", @"Other\Classes\REP-based\Shaman.cs", "arcangrove"),
         Class("cls_fb", "Frostval Barbarian", "Seasonal Haste/Crit Buffer & Farmer", @"Seasonal\Frostvale\FrostvalBarbarian.cs", "frostvale"),
         Class("cls_vpl", "Vampire Lord", "Seasonal Mogloween Speed Farmer", @"Seasonal\Mogloween\VampireLord(Class).cs", "mogloween"),
         Class("cls_dl", "Dark Lord", "Seasonal May 4th AOE Farmer", @"Seasonal\MayThe4th\DarkLord.cs", "murdermoon"),
@@ -192,10 +192,10 @@ public static class ArmyProgressionCatalog
         Boost("bst_apotheosis", "Exalted Apotheosis (+51% All)", "TimeInn Ultra daily weapon (+51% All)", @"Other\Weapons\ExaltedApotheosisPreReqs.cs", "timeinn", "Exalted Apotheosis"),
         Boost("bst_bboa", "Burning Blade of Abezeth (+30% All)", "Starter 30% All boost weapon", @"Other\Weapons\BurningBladeOfAbezeth.cs", "celestialarena", "Burning Blade of Abezeth"),
         Boost("bst_polly", "Polly Roger (+30% Tagged Pet)", "Seasonal TLAPD pet (+30% to main monster types)", @"Seasonal\TalkLikeaPirateDay\CelestialPirateCommander[PollyRogers].cs", "pirates", "Polly Roger"),
-        Boost("bst_awe", "Cape of Awe (+25% REP/XP/Gold/CP)", "Quick farm boost cape", @"Other\Armor\CapeOfAwe.cs", "museum", "Cape of Awe"),
-        Boost("bst_blod", "Blinding Light of Destiny (+75% Undead)", "Essential Undead damage weapon + NSoD prereq", @"Good\BLoD\TheBlindingLightofDestiny.cs", "necropolis", "Blinding Light of Destiny"),
+        Boost("bst_awe", "Cape of Awe (+25% REP/XP/Gold/CP)", "Quick farm boost cape", @"Good\GearOfAwe\CapeOfAwe.cs", "museum", "Cape of Awe"),
+        Boost("bst_blod", "Blinding Light of Destiny (+75% Undead)", "Essential Undead damage weapon + NSoD prereq", @"Good\BLoD\0TheBlindingLightofDestiny.cs", "necropolis", "Blinding Light of Destiny"),
         Boost("bst_sdka", "Sepulchure's DoomKnight Armor (+51% Human)", "Member shortcut for NSoD Void Aura", @"Evil\SepulchuresOriginalHelm.cs", "necropolis", "Sepulchure's DoomKnight Armor", true),
-        Boost("bst_awescended", "Awescended (+50% CP/Gold/REP/XP)", "Endgame omni-boost armor", @"Other\Armor\Awescended.cs", "museum", "Awescended")
+        Boost("bst_awescended", "Awescended (+50% CP/Gold/REP/XP)", "Endgame omni-boost armor", @"Good\GearOfAwe\Awescended.cs", "museum", "Awescended")
     ];
 
     private static ArmyProgressionItem Boost(string id, string name, string sub, string script, string map, string checkItem, bool mem = false)
