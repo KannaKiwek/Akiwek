@@ -242,6 +242,21 @@ public sealed class ArmySharedConfig
 
     [JsonPropertyName("CarryTargetUsernames")]
     public List<string> CarryTargetUsernames { get; set; } = new();
+
+    [JsonPropertyName("CarryFocusOneTargetAtATime")]
+    public bool CarryFocusOneTargetAtATime { get; set; } = true;
+
+    [JsonPropertyName("CarryActiveFocusUsername")]
+    public string CarryActiveFocusUsername { get; set; } = string.Empty;
+
+    [JsonPropertyName("CarryGoalItemName")]
+    public string CarryGoalItemName { get; set; } = string.Empty;
+
+    [JsonPropertyName("CarryGoalSlot")]
+    public int CarryGoalSlot { get; set; }
+
+    [JsonPropertyName("CarryGoalSlotValue")]
+    public int CarryGoalSlotValue { get; set; }
 }
 
 public sealed class ArmyCommandEnvelope

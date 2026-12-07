@@ -48,6 +48,13 @@ public sealed class ArmyCoordinatorService : IArmyCoordinatorService
         "Chaos Avenger",
         "Dragon of Time",
         "Verus DoomKnight",
+        "StoneCrusher",
+        "King's Echo",
+        "LightCaster",
+        "ShadowWeaver of Time",
+        "Legion DoomKnight",
+        "ShadowScythe General",
+        "Scarlet Sorceress",
         "ArchMage",
         "Arcana Invoker",
         "Blaze Binder",
@@ -56,14 +63,36 @@ public sealed class ArmyCoordinatorService : IArmyCoordinatorService
         "Vampire Lord",
         "Dark Lord",
         "Cryomancer",
+        "Dual Necrotic Sword of Doom",
         "Necrotic Sword of Doom",
         "Exalted Apotheosis",
+        "Sin of the Abyss",
+        "Hollowborn Oblivion Blade",
+        "Necrotic Blade of the Underworld",
+        "Empowered Blade of Chaos",
         "Burning Blade of Abezeth",
+        "Burning Blade",
+        "ArchFiend DoomLord",
+        "Radiant Goddess of War",
+        "Armor of Awe",
         "Polly Roger",
         "Cape of Awe",
         "Blinding Light of Destiny",
         "Sepulchure's DoomKnight Armor",
         "Awescended"
+    ];
+
+    private static readonly string[] F2pBoostWeapons =
+    [
+        "Dual Necrotic Sword of Doom",
+        "Necrotic Sword of Doom",
+        "Exalted Apotheosis",
+        "Sin of the Abyss",
+        "Hollowborn Oblivion Blade",
+        "Necrotic Blade of the Underworld",
+        "Empowered Blade of Chaos",
+        "Burning Blade of Abezeth",
+        "Burning Blade"
     ];
 
     private readonly Lazy<IScriptInterface> _lazyBot;
@@ -707,10 +736,76 @@ public sealed class ArmyCoordinatorService : IArmyCoordinatorService
             FollowTargetAndAssist(bot, leader, "Support", isCarry: false);
     }
 
+    private static bool HasCompletedCarryGoal(ArmyMemberTelemetry member, ArmySharedConfig config)
+    {
+        if (config.CarryGoalSlot > 0 && config.CarryGoalSlotValue > 0
+            && member.TrackedSlotValues.TryGetValue(config.CarryGoalSlot, out int slotVal)
+            && slotVal >= config.CarryGoalSlotValue)
+        {
+            return true;
+        }
+
+        if (!string.IsNullOrWhiteSpace(config.CarryGoalItemName))
+        {
+            return string.Equals(member.ClassName, config.CarryGoalItemName, StringComparison.OrdinalIgnoreCase)
+                || member.OwnedKeyItems.Contains(config.CarryGoalItemName, StringComparer.OrdinalIgnoreCase);
+        }
+
+        return false;
+    }
+
+    private bool HasSelfCompletedCarryGoal(IScriptInterface bot, ArmySharedConfig config)
+    {
+        if (config.CarryGoalSlot > 0 && config.CarryGoalSlotValue > 0
+            && _cachedSlotValues.TryGetValue(config.CarryGoalSlot, out int slotVal)
+            && slotVal >= config.CarryGoalSlotValue)
+        {
+            return true;
+        }
+
+        if (!string.IsNullOrWhiteSpace(config.CarryGoalItemName))
+        {
+            try
+            {
+                if (string.Equals(bot.Player.CurrentClass?.Name, config.CarryGoalItemName, StringComparison.OrdinalIgnoreCase))
+                    return true;
+                if (bot.Inventory.Contains(config.CarryGoalItemName, 1)
+                    || (bot.Bank.Loaded && bot.Bank.Contains(config.CarryGoalItemName, 1))
+                    || _cachedOwnedItems.Contains(config.CarryGoalItemName, StringComparer.OrdinalIgnoreCase))
+                    return true;
+            }
+            catch { }
+        }
+
+        return false;
+    }
+
+    private static List<ArmyMemberTelemetry> OrderTargetsByQueue(
+        IEnumerable<ArmyMemberTelemetry> candidates,
+        IReadOnlyList<string> explicitQueue)
+    {
+        if (explicitQueue.Count == 0)
+            return candidates.OrderBy(m => m.Username, StringComparer.OrdinalIgnoreCase).ThenBy(m => m.Pid).ToList();
+
+        return candidates
+            .OrderBy(m =>
+            {
+                for (int i = 0; i < explicitQueue.Count; i++)
+                {
+                    if (string.Equals(explicitQueue[i], m.Username, StringComparison.OrdinalIgnoreCase))
+                        return i;
+                }
+                return int.MaxValue;
+            })
+            .ThenBy(m => m.Username, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+    }
+
     private void EvaluateCarrySupport(IScriptInterface bot, ArmySharedConfig config)
     {
         if (!config.CarrySupportEnabled)
         {
+            _carryActivatedUtc = DateTime.MinValue;
             if (_carryModeActive)
             {
                 _carryModeActive = false;
@@ -720,13 +815,25 @@ public sealed class ArmyCoordinatorService : IArmyCoordinatorService
             return;
         }
 
-        string selfName = (bot.Player.Username ?? string.Empty).Trim();
-        bool hasExplicitTargets = config.CarryTargetUsernames.Count > 0;
-        bool isRunner = hasExplicitTargets
-            ? config.CarryTargetUsernames.Contains(selfName, StringComparer.OrdinalIgnoreCase)
-            : bot.Manager.ScriptRunning;
+        DateTime now = DateTime.UtcNow;
+        if (_carryActivatedUtc == DateTime.MinValue)
+            _carryActivatedUtc = now;
 
-        if (isRunner)
+        bool inGrace = (now - _carryActivatedUtc).TotalSeconds < 20;
+        string selfName = (bot.Player.Username ?? string.Empty).Trim();
+        string selfLabel = string.IsNullOrWhiteSpace(selfName) ? $"PID-{Environment.ProcessId}" : selfName;
+        bool hasExplicitTargets = config.CarryTargetUsernames.Count > 0;
+
+        bool isListedTarget = hasExplicitTargets && config.CarryTargetUsernames.Contains(selfName, StringComparer.OrdinalIgnoreCase);
+        bool selfGoalDone = HasSelfCompletedCarryGoal(bot, config);
+        bool scriptRunning = false;
+        try { scriptRunning = bot.Manager.ScriptRunning; } catch { }
+
+        bool isActiveRunner = hasExplicitTargets
+            ? (isListedTarget && !selfGoalDone && (scriptRunning || inGrace))
+            : scriptRunning;
+
+        if (isActiveRunner)
         {
             if (_carryModeActive)
             {
@@ -736,18 +843,23 @@ public sealed class ArmyCoordinatorService : IArmyCoordinatorService
             return;
         }
 
-        List<ArmyMemberTelemetry> peers = ReadLiveMembers().Where(m => m.Playing).ToList();
-        DateTime now = DateTime.UtcNow;
-        bool inGrace = _carryActivatedUtc != DateTime.MinValue && (now - _carryActivatedUtc).TotalSeconds < 25;
+        // If this tab finished its CarryGoal while running script, stop own script cleanly and graduate to helper
+        if (isListedTarget && selfGoalDone && scriptRunning)
+        {
+            try { _ = Task.Run(async () => { try { await bot.Manager.StopScript(); } catch { } }); } catch { }
+            AppendActivityLog($"[{selfLabel}] Target '{config.CarryGoalItemName}' selesai! Pindah menjadi Carry Helper.");
+        }
 
-        List<ArmyMemberTelemetry> activeTargets = (hasExplicitTargets
+        List<ArmyMemberTelemetry> peers = ReadLiveMembers().Where(m => m.Playing).ToList();
+
+        IEnumerable<ArmyMemberTelemetry> candidateTargets = hasExplicitTargets
             ? peers.Where(m => m.Pid != Environment.ProcessId
                 && config.CarryTargetUsernames.Contains(m.Username, StringComparer.OrdinalIgnoreCase)
+                && !HasCompletedCarryGoal(m, config)
                 && (m.ScriptRunning || inGrace))
-            : peers.Where(m => m.Pid != Environment.ProcessId && m.ScriptRunning))
-            .OrderBy(m => m.Username, StringComparer.OrdinalIgnoreCase)
-            .ThenBy(m => m.Pid)
-            .ToList();
+            : peers.Where(m => m.Pid != Environment.ProcessId && m.ScriptRunning);
+
+        List<ArmyMemberTelemetry> activeTargets = OrderTargetsByQueue(candidateTargets, config.CarryTargetUsernames);
 
         if (activeTargets.Count == 0)
         {
@@ -756,40 +868,48 @@ public sealed class ArmyCoordinatorService : IArmyCoordinatorService
                 _carryModeActive = false;
                 _carryTargetUsername = string.Empty;
                 try { bot.Auto.Stop(); } catch { }
-                AppendActivityLog($"[{(string.IsNullOrWhiteSpace(selfName) ? $"PID-{Environment.ProcessId}" : selfName)}] Carry Support selesai (tidak ada target aktif).");
+                AppendActivityLog($"[{selfLabel}] Carry Support selesai (seluruh target rampung).");
             }
             return;
         }
 
-        HashSet<int> targetPids = activeTargets.Select(t => t.Pid).ToHashSet();
-        List<ArmyMemberTelemetry> helpers = (hasExplicitTargets
-            ? peers.Where(m => !targetPids.Contains(m.Pid)
-                && !config.CarryTargetUsernames.Contains(m.Username, StringComparer.OrdinalIgnoreCase))
-            : peers.Where(m => !targetPids.Contains(m.Pid) && !m.ScriptRunning))
-            .OrderBy(m => m.Username, StringComparer.OrdinalIgnoreCase)
-            .ThenBy(m => m.Pid)
-            .ToList();
+        ArmyMemberTelemetry target;
+        if (config.CarryFocusOneTargetAtATime)
+        {
+            target = (!string.IsNullOrWhiteSpace(config.CarryActiveFocusUsername)
+                ? activeTargets.FirstOrDefault(t => string.Equals(t.Username, config.CarryActiveFocusUsername, StringComparison.OrdinalIgnoreCase))
+                : null)
+                ?? activeTargets[0];
+        }
+        else
+        {
+            HashSet<int> targetPids = activeTargets.Select(t => t.Pid).ToHashSet();
+            List<ArmyMemberTelemetry> helpers = peers
+                .Where(m => !targetPids.Contains(m.Pid) && !m.ScriptRunning)
+                .OrderBy(m => m.Username, StringComparer.OrdinalIgnoreCase)
+                .ThenBy(m => m.Pid)
+                .ToList();
 
-        int myIdx = helpers.FindIndex(h => h.Pid == Environment.ProcessId);
-        if (myIdx < 0)
-            myIdx = 0;
+            int myIdx = helpers.FindIndex(h => h.Pid == Environment.ProcessId);
+            if (myIdx < 0)
+                myIdx = 0;
 
-        ArmyMemberTelemetry target = activeTargets[myIdx % activeTargets.Count];
+            target = activeTargets[myIdx % activeTargets.Count];
+        }
 
         if (!_carryModeActive)
         {
             _carryModeActive = true;
-            _carryActivatedUtc = now;
             _carryTargetUsername = target.Username;
             string taskLabel = string.IsNullOrWhiteSpace(config.CarryTaskName) ? "tim" : config.CarryTaskName;
-            AppendActivityLog($"[{(string.IsNullOrWhiteSpace(selfName) ? $"PID-{Environment.ProcessId}" : selfName)}] Masuk Carry Support ({taskLabel}) → membantu {target.Username}.");
-            if (bot.Manager.ScriptRunning)
+            AppendActivityLog($"[{selfLabel}] Masuk Carry Support ({taskLabel}) → fokus bantu {target.Username}.");
+            if (scriptRunning)
                 _ = Task.Run(async () => { try { await bot.Manager.StopScript(); } catch { } });
         }
         else if (!string.Equals(_carryTargetUsername, target.Username, StringComparison.OrdinalIgnoreCase))
         {
             _carryTargetUsername = target.Username;
-            AppendActivityLog($"[{(string.IsNullOrWhiteSpace(selfName) ? $"PID-{Environment.ProcessId}" : selfName)}] Carry pindah bantu {target.Username} di /{target.FullMapName} [{target.Cell}].");
+            AppendActivityLog($"[{selfLabel}] Carry pindah fokus bantu {target.Username} di /{target.FullMapName} [{target.Cell}].");
         }
 
         FollowTargetAndAssist(bot, target, $"Carry {target.Username}", isCarry: true);
@@ -942,16 +1062,34 @@ public sealed class ArmyCoordinatorService : IArmyCoordinatorService
             }
         }
 
-        // Auto-finish Carry Support once all target accounts stop running
+        // Auto-advance Sticky Focus-First target & auto-finish Carry Support
         if (config.CarrySupportEnabled)
         {
-            bool anyCarryTargetRunning = config.CarryTargetUsernames.Count > 0
-                ? members.Any(m => config.CarryTargetUsernames.Contains(m.Username, StringComparer.OrdinalIgnoreCase) && m.ScriptRunning)
-                : members.Any(m => m.ScriptRunning);
+            bool hasExplicit = config.CarryTargetUsernames.Count > 0;
+            bool inGrace = _carryActivatedUtc != DateTime.MinValue && (DateTime.UtcNow - _carryActivatedUtc).TotalSeconds < 20;
 
-            if (anyCarryTargetRunning)
+            IEnumerable<ArmyMemberTelemetry> remaining = hasExplicit
+                ? members.Where(m => config.CarryTargetUsernames.Contains(m.Username, StringComparer.OrdinalIgnoreCase)
+                    && !HasCompletedCarryGoal(m, config)
+                    && (m.ScriptRunning || inGrace))
+                : members.Where(m => m.ScriptRunning);
+
+            List<ArmyMemberTelemetry> orderedRemaining = OrderTargetsByQueue(remaining, config.CarryTargetUsernames);
+
+            if (orderedRemaining.Count > 0)
             {
                 _carryAllIdleSinceUtc = DateTime.MinValue;
+                if (config.CarryFocusOneTargetAtATime)
+                {
+                    bool focusStillActive = !string.IsNullOrWhiteSpace(config.CarryActiveFocusUsername)
+                        && orderedRemaining.Any(t => string.Equals(t.Username, config.CarryActiveFocusUsername, StringComparison.OrdinalIgnoreCase));
+                    if (!focusStillActive)
+                    {
+                        config.CarryActiveFocusUsername = orderedRemaining[0].Username;
+                        SaveConfig(config);
+                        AppendActivityLog($"[Carry Queue] Fokus bantu {config.CarryActiveFocusUsername} dulu sampai selesai (sisa antrean: {orderedRemaining.Count} akun).");
+                    }
+                }
             }
             else
             {
@@ -964,7 +1102,11 @@ public sealed class ArmyCoordinatorService : IArmyCoordinatorService
                     string taskLabel = config.CarryTaskName;
                     config.CarrySupportEnabled = false;
                     config.CarryTargetUsernames.Clear();
+                    config.CarryActiveFocusUsername = string.Empty;
                     config.CarryTaskName = string.Empty;
+                    config.CarryGoalItemName = string.Empty;
+                    config.CarryGoalSlot = 0;
+                    config.CarryGoalSlotValue = 0;
                     SaveConfig(config);
                     AppendActivityLog($"Carry Support '{(string.IsNullOrWhiteSpace(taskLabel) ? "tim" : taskLabel)}' selesai otomatis.");
                     _carryAllIdleSinceUtc = DateTime.MinValue;
@@ -1555,21 +1697,42 @@ public sealed class ArmyCoordinatorService : IArmyCoordinatorService
         string potion = p.GetValueOrDefault("potion", string.Empty);
         string skillMode = p.GetValueOrDefault("skillMode", "Base");
 
-        string[] items = new[] { className, weapon, helm, cape, potion }
+        string[] explicitItems = new[] { className, weapon, helm, cape, potion }
             .Where(s => !string.IsNullOrWhiteSpace(s))
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToArray();
 
-        if (items.Length > 0 && !bot.Bank.Loaded && items.Any(i => !bot.Inventory.Contains(i, 1)))
+        if (!bot.Bank.Loaded)
         {
             try { bot.Bank.Load(true); } catch { }
         }
+
+        if (string.IsNullOrWhiteSpace(weapon))
+        {
+            foreach (string boostWpn in F2pBoostWeapons)
+            {
+                try
+                {
+                    if (bot.Inventory.Contains(boostWpn, 1) || (bot.Bank.Loaded && bot.Bank.Contains(boostWpn, 1)))
+                    {
+                        weapon = boostWpn;
+                        break;
+                    }
+                }
+                catch { }
+            }
+        }
+
+        string[] items = explicitItems
+            .Concat(string.IsNullOrWhiteSpace(weapon) ? [] : new[] { weapon })
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToArray();
 
         foreach (string item in items)
         {
             try
             {
-                if (!bot.Inventory.Contains(item, 1) && bot.Bank.Contains(item, 1))
+                if (!bot.Inventory.Contains(item, 1) && bot.Bank.Loaded && bot.Bank.Contains(item, 1))
                     bot.Bank.EnsureToInventory(item, false);
             }
             catch { }

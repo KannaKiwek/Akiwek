@@ -30,7 +30,17 @@ public static class ArmyCompCatalog
             foreach (ArmyCompPreset p in custom)
             {
                 if (!string.IsNullOrWhiteSpace(p.Id))
+                {
+                    // Prefer Ultrasv2 script paths if an older saved preset pointed to Ultras\*.cs and the v2 file exists
+                    if (merged.TryGetValue(p.Id, out ArmyCompPreset? builtIn)
+                        && p.ScriptPath.StartsWith(@"Ultras\", StringComparison.OrdinalIgnoreCase)
+                        && builtIn.ScriptPath.StartsWith(@"Ultrasv2\", StringComparison.OrdinalIgnoreCase)
+                        && File.Exists(Path.Combine(ClientFileSources.SkuaScriptsDIR, builtIn.ScriptPath)))
+                    {
+                        p.ScriptPath = builtIn.ScriptPath;
+                    }
                     merged[p.Id] = p;
+                }
             }
             return merged.Values.ToList();
         }
@@ -73,44 +83,124 @@ public static class ArmyCompCatalog
     [
         new ArmyCompPreset
         {
-            Id = "ultra_speaker",
-            Name = "Ultra Speaker (4-Man)",
-            Category = "Ultra Boss",
-            MapName = "ultraspeaker",
-            ScriptPath = @"Ultras\UltraSpeaker.cs",
-            Notes = "Standard taunt rotation: LR + AP + LOO + VDK/SC.",
+            Id = "ultra_dailies_f2p",
+            Name = "TimeInn + Tyndarius F2P Daily Run (4 Bosses)",
+            Category = "Daily Ultra",
+            MapName = "timeinn",
+            ScriptPath = @"Ultrasv2\UltraDailies.cs",
+            Notes = "Auto CounterAttack pause (Ezrajal) + Warden + Engineer Drone priority + Tyndarius Orbs + Auto Enh & Potions.",
             Roles =
             [
-                Role(1, "Taunt 1 / DPS", "Legion Revenant", "Scroll of Enrage", 30),
-                Role(2, "Taunt 2 / Tank", "ArchPaladin", "Scroll of Enrage", 30),
-                Role(3, "Support / Buff", "Lord Of Order", "Potent Honor Potion", 10),
-                Role(4, "Taunt 3 / Debuff", "Verus DoomKnight", "Scroll of Enrage", 30)
+                Role(1, "Warden T1 / Tyn T1", "ArchPaladin", "Scroll of Enrage", 20),
+                Role(2, "Tyn T2 / Support", "Lord Of Order", "Fate Tonic", 5),
+                Role(3, "Warden T2 / Ball1 T", "StoneCrusher", "Scroll of Enrage", 20),
+                Role(4, "Ball2 / Burst DPS", "King's Echo", "Potent Battle Elixir", 5)
+            ]
+        },
+        new ArmyCompPreset
+        {
+            Id = "ultra_ezrajal",
+            Name = "Ultra Ezrajal F2P (Auto CounterAttack)",
+            Category = "Daily Ultra",
+            MapName = "ultraezrajal",
+            ScriptPath = @"Ultrasv2\UltraEzrajalv2.cs",
+            Notes = "Auto berhenti menyerang saat boss Counter Attack + Auto-Enhancement & Potion.",
+            Roles =
+            [
+                Role(1, "Heal / Seal", "ArchPaladin", "Potent Battle Elixir", 5),
+                Role(2, "Support / Buff", "Lord Of Order", "Fate Tonic", 5),
+                Role(3, "Support / Haste", "StoneCrusher", "Sage Tonic", 5),
+                Role(4, "Main DPS", "King's Echo", "Potent Malevolence Elixir", 5)
+            ]
+        },
+        new ArmyCompPreset
+        {
+            Id = "ultra_warden",
+            Name = "Ultra Warden F2P (2-Taunt Loop)",
+            Category = "Daily Ultra",
+            MapName = "ultrawarden",
+            ScriptPath = @"Ultrasv2\UltraWardenv2.cs",
+            Notes = "Rotasi 2 Taunter (0s/5s) + Heal penahan HP drop + Auto-Enhancement.",
+            Roles =
+            [
+                Role(1, "Taunter 1 (0s)", "ArchPaladin", "Scroll of Enrage", 15),
+                Role(2, "Taunter 2 (5s)", "StoneCrusher", "Scroll of Enrage", 15),
+                Role(3, "Support / Buff", "Lord Of Order", "Fate Tonic", 5),
+                Role(4, "Main DPS", "Legion Revenant", "Potent Malevolence Elixir", 5)
+            ]
+        },
+        new ArmyCompPreset
+        {
+            Id = "ultra_engineer",
+            Name = "Ultra Engineer F2P (Drone Focus)",
+            Category = "Daily Ultra",
+            MapName = "ultraengineer",
+            ScriptPath = @"Ultrasv2\UltraEngineerv2.cs",
+            Notes = "Prioritas otomatis Defense Drone -> Attack Drone -> Boss + Auto-Enhancement.",
+            Roles =
+            [
+                Role(1, "AOE / Decay", "Legion Revenant", "Potent Malevolence Elixir", 5),
+                Role(2, "Support / Buff", "Lord Of Order", "Fate Tonic", 5),
+                Role(3, "Heal / Seal", "ArchPaladin", "Potent Battle Elixir", 5),
+                Role(4, "Burst DPS", "Void Highlord", "Potent Battle Elixir", 5)
+            ]
+        },
+        new ArmyCompPreset
+        {
+            Id = "ultra_tyndarius",
+            Name = "Ultra Tyndarius F2P (Orbs + 2-Taunt)",
+            Category = "Daily Ultra",
+            MapName = "ultratyndarius",
+            ScriptPath = @"Ultrasv2\UltraAvatarTyndariusv2.cs",
+            Notes = "Orb 1 Taunt + Orb 2 Killer + 2-Taunt Boss Rotation + Auto-Enhancement.",
+            Roles =
+            [
+                Role(1, "Boss Taunt 1", "ArchPaladin", "Scroll of Enrage", 20),
+                Role(2, "Ball 1 Taunter", "StoneCrusher", "Scroll of Enrage", 20),
+                Role(3, "Boss Taunt 2", "Lord Of Order", "Scroll of Enrage", 20),
+                Role(4, "Ball 2 / DPS", "King's Echo", "Potent Battle Elixir", 5)
+            ]
+        },
+        new ArmyCompPreset
+        {
+            Id = "ultra_speaker",
+            Name = "Ultra Speaker F2P (Zoning + 3-Taunt)",
+            Category = "Ultra Boss",
+            MapName = "ultraspeaker",
+            ScriptPath = @"Ultrasv2\UltraSpeakerv2.cs",
+            Notes = "Rotasi 3-Taunt (0s/4s/8s) + Auto WalkTo zona Listen/Truth/Equal.",
+            Roles =
+            [
+                Role(1, "Taunt 1 (0s)", "Lord Of Order", "Scroll of Enrage", 30),
+                Role(2, "Taunt 2 (4s)", "StoneCrusher", "Scroll of Enrage", 30),
+                Role(3, "Taunt 3 (8s)", "ArchPaladin", "Scroll of Enrage", 30),
+                Role(4, "Main DPS / Debuff", "Verus DoomKnight", "Potent Battle Elixir", 10)
             ]
         },
         new ArmyCompPreset
         {
             Id = "ultra_dage",
-            Name = "Ultra Dage (4-Man)",
+            Name = "Ultra Dage F2P (No-Heal + Safe Zone)",
             Category = "Ultra Boss",
             MapName = "ultradage",
-            ScriptPath = @"Ultras\UltraDage.cs",
-            Notes = "Health Vamp / Lifesteal recommended (NO heal!).",
+            ScriptPath = @"Ultrasv2\UltraDagev2.cs",
+            Notes = "2-Taunt (0s/5s) + Decay + Health Vamp/Lifesteal + Auto lari ke platform aman.",
             Roles =
             [
-                Role(1, "DPS / Decay", "Chaos Avenger", "Scroll of Life Steal", 25),
-                Role(2, "DPS / Debuff", "Legion Revenant", "Scroll of Enrage", 25),
-                Role(3, "DPS / Debuff", "Verus DoomKnight", "Scroll of Life Steal", 25),
-                Role(4, "Tank / Lifesteal", "Void Highlord", "Scroll of Life Steal", 25)
+                Role(1, "Taunt 1 (0s)", "ArchPaladin", "Scroll of Enrage", 25),
+                Role(2, "Taunt 2 (5s)", "StoneCrusher", "Scroll of Enrage", 25),
+                Role(3, "Primary Decayer", "Verus DoomKnight", "Scroll of Life Steal", 25),
+                Role(4, "Main DPS / Lifesteal", "Void Highlord", "Scroll of Life Steal", 25)
             ]
         },
         new ArmyCompPreset
         {
             Id = "ultra_nulgath",
-            Name = "Ultra Nulgath (4-Man)",
+            Name = "Ultra Nulgath F2P (Blade + Enrage Loop)",
             Category = "Ultra Boss",
             MapName = "ultranulgath",
-            ScriptPath = @"Ultras\UltraNulgath.cs",
-            Notes = "Focus Overfiend Blade first + Enrage loop.",
+            ScriptPath = @"Ultrasv2\UltraNulgathv2.cs",
+            Notes = "Fokus Overfiend Blade dulu + 2-Taunt Enrage Loop + Auto-Enhancement.",
             Roles =
             [
                 Role(1, "Loop Taunt 1", "Legion Revenant", "Scroll of Enrage", 30),
@@ -122,15 +212,15 @@ public static class ArmyCompCatalog
         new ArmyCompPreset
         {
             Id = "ultra_darkon",
-            Name = "Ultra Darkon (4-Man)",
+            Name = "Ultra Darkon F2P (2-Taunt + Heal Sync)",
             Category = "Ultra Boss",
             MapName = "ultradarkon",
-            ScriptPath = @"Ultras\UltraDarkon.cs",
-            Notes = "2-taunt cycle (LR + SC/CAV) + AP/LOO heals.",
+            ScriptPath = @"Ultrasv2\UltraDarkonv2.cs",
+            Notes = "2-taunt cycle (LR + SC/CAV) + AP/LOO heals & LightCaster DPS.",
             Roles =
             [
                 Role(1, "Taunt 1", "Legion Revenant", "Scroll of Enrage", 30),
-                Role(2, "Main DPS / Taunt 2", "LightCaster", "Potent Malevolence Elixir", 10),
+                Role(2, "Taunt 2 / Support", "StoneCrusher", "Scroll of Enrage", 30),
                 Role(3, "Heal / Seal", "ArchPaladin", "Potent Battle Elixir", 10),
                 Role(4, "Quixotic Support", "Lord Of Order", "Fate Tonic", 10)
             ]
@@ -138,15 +228,15 @@ public static class ArmyCompCatalog
         new ArmyCompPreset
         {
             Id = "ultra_drago",
-            Name = "Ultra Drago (4-Man)",
+            Name = "Ultra Drago F2P (Minion Order + 2-Taunt)",
             Category = "Ultra Boss",
             MapName = "ultradrago",
-            ScriptPath = @"Ultras\UltraDrago.cs",
-            Notes = "Kill Executioner -> Bowmaster -> King Drago.",
+            ScriptPath = @"Ultrasv2\UltraDragov2.cs",
+            Notes = "Kill Executioner -> Bowmaster -> King Drago + 2-Taunt Loop.",
             Roles =
             [
-                Role(1, "Taunt / Debuff", "Legion Revenant", "Scroll of Enrage", 25),
-                Role(2, "Heal / Seal", "ArchPaladin", "Potent Battle Elixir", 10),
+                Role(1, "Taunt 1 / Debuff", "Legion Revenant", "Scroll of Enrage", 25),
+                Role(2, "Taunt 2 / Seal", "ArchPaladin", "Scroll of Enrage", 25),
                 Role(3, "Support", "Lord Of Order", "Fate Tonic", 10),
                 Role(4, "Main DPS", "Chaos Avenger", "Potent Battle Elixir", 10)
             ]
@@ -154,65 +244,33 @@ public static class ArmyCompCatalog
         new ArmyCompPreset
         {
             Id = "champion_drakath",
-            Name = "Champion Drakath (4-Man)",
+            Name = "Champion Drakath F2P (Threshold Taunt)",
             Category = "Ultra Boss",
             MapName = "championdrakath",
-            ScriptPath = @"Ultras\ChampionDrakath.cs",
-            Notes = "Single taunter every phase threshold (2M/10M/etc.).",
+            ScriptPath = @"Ultrasv2\ChampionDrakathv2.cs",
+            Notes = "3-Taunter rotasi otomatis setiap kelipatan 2 Juta HP + Fase 2M Burst.",
             Roles =
             [
-                Role(1, "Dedicated Taunter", "Chaos Avenger", "Scroll of Enrage", 40),
-                Role(2, "Support", "Lord Of Order", "Fate Tonic", 10),
-                Role(3, "Heal / Seal", "ArchPaladin", "Potent Battle Elixir", 10),
+                Role(1, "Taunter 1 (Primary)", "ArchPaladin", "Scroll of Enrage", 40),
+                Role(2, "Taunter 2 (Support)", "Lord Of Order", "Scroll of Enrage", 40),
+                Role(3, "Taunter 3", "StoneCrusher", "Scroll of Enrage", 40),
                 Role(4, "Burst DPS", "Legion Revenant", "Potent Malevolence Elixir", 10)
             ]
         },
         new ArmyCompPreset
         {
             Id = "ultra_gramiel",
-            Name = "Ultra Gramiel (4-Man)",
+            Name = "Ultra Gramiel F2P (Crystal Shatter Sync)",
             Category = "Ultra Boss",
             MapName = "ultragramiel",
-            ScriptPath = @"Ultras\UltraGramiel.cs",
-            Notes = "Synchronized crystal smash + shatter cycle.",
+            ScriptPath = @"Ultrasv2\UltraGramielv2.cs",
+            Notes = "Synchronized Left/Right Crystal smash + Shatter taunt cycle.",
             Roles =
             [
-                Role(1, "Crystal / DPS", "Legion Revenant", "Scroll of Enrage", 25),
-                Role(2, "Support", "Lord Of Order", "Fate Tonic", 10),
-                Role(3, "Heal / Seal", "ArchPaladin", "Potent Battle Elixir", 10),
-                Role(4, "Main DPS", "Void Highlord", "Potent Battle Elixir", 10)
-            ]
-        },
-        new ArmyCompPreset
-        {
-            Id = "timeinn_trio",
-            Name = "TimeInn Daily Trio (Ezrajal / Warden / Engineer)",
-            Category = "Daily Ultra",
-            MapName = "timeinn",
-            ScriptPath = @"Ultras\UltraEngineer.cs",
-            Notes = "High-speed daily Exalted Insignia / Apotheosis clear.",
-            Roles =
-            [
-                Role(1, "AOE / Decay", "Legion Revenant", "Potent Malevolence Elixir", 5),
-                Role(2, "Support", "Lord Of Order", "Fate Tonic", 5),
-                Role(3, "Heal / Tank", "ArchPaladin", "Potent Battle Elixir", 5),
-                Role(4, "Burst DPS", "Void Highlord", "Potent Battle Elixir", 5)
-            ]
-        },
-        new ArmyCompPreset
-        {
-            Id = "ultra_tyndarius",
-            Name = "Ultra Tyndarius (4-Man)",
-            Category = "Daily Ultra",
-            MapName = "ultratyndarius",
-            ScriptPath = @"Ultras\UltraAvatarTyndarius.cs",
-            Notes = "Focus Orbs first with AOE taunt.",
-            Roles =
-            [
-                Role(1, "Orb / Boss Taunt", "Legion Revenant", "Scroll of Enrage", 20),
-                Role(2, "Heal / Seal", "ArchPaladin", "Potent Battle Elixir", 5),
-                Role(3, "Support", "Lord Of Order", "Fate Tonic", 5),
-                Role(4, "Main DPS", "Chaos Avenger", "Potent Battle Elixir", 5)
+                Role(1, "Left Crystal T1", "Legion Revenant", "Scroll of Enrage", 25),
+                Role(2, "Right Crystal T1", "Lord Of Order", "Scroll of Enrage", 25),
+                Role(3, "Left Crystal T2", "ArchPaladin", "Scroll of Enrage", 25),
+                Role(4, "Right Crystal T2 / DPS", "Void Highlord", "Scroll of Enrage", 25)
             ]
         },
         new ArmyCompPreset

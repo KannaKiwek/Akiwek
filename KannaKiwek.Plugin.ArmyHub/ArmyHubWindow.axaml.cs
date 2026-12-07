@@ -98,6 +98,7 @@ public partial class ArmyHubWindow : Window
             GuardCellBox.Text = string.IsNullOrWhiteSpace(cfg.GuardCell) ? "Enter" : cfg.GuardCell;
             RoomGuardCheck.IsChecked = cfg.RoomGuardEnabled;
             AutoSyncServerCheck.IsChecked = cfg.AutoSyncServerWithLeader;
+            CarryFocusOneCheck.IsChecked = cfg.CarryFocusOneTargetAtATime;
 
             WipeResetCheck.IsChecked = cfg.CoordinatedWipeResetEnabled;
             WipeThresholdBox.Text = Math.Max(1, cfg.WipeDeathThreshold).ToString();
@@ -549,8 +550,13 @@ public partial class ArmyHubWindow : Window
 
         ArmySharedConfig cfg = _coordinator.LoadConfig();
         cfg.CarrySupportEnabled = true;
+        cfg.CarryFocusOneTargetAtATime = CarryFocusOneCheck?.IsChecked != false;
         cfg.CarryTaskName = string.IsNullOrWhiteSpace(runners[0].LoadedScriptName) ? "Party Carry" : runners[0].LoadedScriptName;
         cfg.CarryTargetUsernames = runners.Select(r => r.Username).ToList();
+        cfg.CarryActiveFocusUsername = cfg.CarryTargetUsernames.FirstOrDefault() ?? string.Empty;
+        cfg.CarryGoalItemName = string.Empty;
+        cfg.CarryGoalSlot = 0;
+        cfg.CarryGoalSlotValue = 0;
         if (cfg.RoomGuardEnabled)
         {
             cfg.RoomGuardEnabled = false;
@@ -559,8 +565,21 @@ public partial class ArmyHubWindow : Window
         }
         _coordinator.SaveConfig(cfg);
 
-        _coordinator.AppendActivityLog($"Carry Support aktif: {helpers.Count} akun membantu {string.Join(", ", cfg.CarryTargetUsernames)}.");
-        SetStatus($"Carry Support aktif: {helpers.Count} akun membantu {string.Join(", ", cfg.CarryTargetUsernames)}.");
+        _coordinator.AppendActivityLog($"Carry Support aktif ({(cfg.CarryFocusOneTargetAtATime ? "Fokus 1 Target" : "Split")}): {helpers.Count} akun membantu {string.Join(", ", cfg.CarryTargetUsernames)}.");
+        SetStatus($"Carry Support aktif: {helpers.Count} akun membantu {cfg.CarryActiveFocusUsername}.");
+    }
+
+    private void CarryFocusOneCheck_Changed(object? sender, RoutedEventArgs e)
+    {
+        if (_suppressUiEvents || _coordinator == null)
+            return;
+
+        ArmySharedConfig cfg = _coordinator.LoadConfig();
+        cfg.CarryFocusOneTargetAtATime = CarryFocusOneCheck.IsChecked == true;
+        _coordinator.SaveConfig(cfg);
+        SetStatus(cfg.CarryFocusOneTargetAtATime
+            ? "Mode Carry: Fokus bantu 1 akun dulu sampai selesai."
+            : "Mode Carry: Bagi tim ke masing-masing akun.");
     }
 
     private void StopCarry_Click(object? sender, RoutedEventArgs e)
@@ -571,7 +590,11 @@ public partial class ArmyHubWindow : Window
         ArmySharedConfig cfg = _coordinator.LoadConfig();
         cfg.CarrySupportEnabled = false;
         cfg.CarryTargetUsernames.Clear();
+        cfg.CarryActiveFocusUsername = string.Empty;
         cfg.CarryTaskName = string.Empty;
+        cfg.CarryGoalItemName = string.Empty;
+        cfg.CarryGoalSlot = 0;
+        cfg.CarryGoalSlotValue = 0;
         _coordinator.SaveConfig(cfg);
         _coordinator.AppendActivityLog("Carry Support dimatikan.");
         SetStatus("Carry Support dimatikan.");
@@ -645,11 +668,176 @@ public partial class ArmyHubWindow : Window
         if (preset == null)
             return;
 
-        CompNotesText.Text = $"{preset.Category} • Map /{preset.MapName} • {preset.Notes}";
+        UltraTacticMeta? tactic = UltraF2pTactician.GetTacticMeta(preset.Id);
+        string mechNote = tactic != null ? $" • Mekanik: {tactic.MechanicsSummary}" : string.Empty;
+        CompNotesText.Text = $"{preset.Category} • Map /{preset.MapName} • {preset.Notes}{mechNote}";
         _compRoleRows.Clear();
         foreach (ArmyRoleAssignment r in preset.Roles)
             _compRoleRows.Add(new CompRoleRow(r));
         EvaluatePreFlightRows();
+    }
+
+    private ArmyMemberTelemetry? ResolveMemberForCompRow(CompRoleRow row, int index, List<ArmyMemberTelemetry> playing)
+    {
+        return !string.IsNullOrWhiteSpace(row.AccountUsername)
+            ? playing.FirstOrDefault(m => string.Equals(m.Username, row.AccountUsername.Trim(), StringComparison.OrdinalIgnoreCase))
+            : (index < playing.Count ? playing[index] : null);
+    }
+
+    private void AutoAssignF2p_Click(object? sender, RoutedEventArgs e)
+    {
+        ArmyCompPreset? preset = GetSelectedPreset();
+        if (preset == null)
+            return;
+
+        List<ArmyMemberTelemetry> playing = _latestMembers.Where(m => m.Playing).ToList();
+        if (playing.Count == 0)
+        {
+            SetStatus("Belum ada akun in-game untuk disusun otomatis.");
+            return;
+        }
+
+        var (assignments, ready, missing) = UltraF2pTactician.AutoAssignF2pSquad(preset, playing);
+        _compRoleRows.Clear();
+        foreach (ArmyRoleAssignment a in assignments)
+            _compRoleRows.Add(new CompRoleRow(a));
+        EvaluatePreFlightRows();
+
+        string msg = missing > 0
+            ? $"Auto Susun F2P: {ready} akun cocok hero, {missing} akun belum punya hero (klik 'Farm Hero Kurang (+Carry)')."
+            : $"Auto Susun F2P: seluruh {ready} akun siap dengan komposisi F2P terbaik!";
+        _coordinator.AppendActivityLog(msg);
+        SetStatus(msg);
+    }
+
+    private void FarmSingleRoleHero_Click(object? sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { Tag: CompRoleRow row } || !row.CanFarmHero)
+            return;
+
+        int idx = _compRoleRows.IndexOf(row);
+        List<ArmyMemberTelemetry> playing = _latestMembers.Where(m => m.Playing).ToList();
+        ArmyMemberTelemetry? targetMember = idx >= 0 ? ResolveMemberForCompRow(row, idx, playing) : null;
+        if (targetMember == null)
+        {
+            SetStatus("Akun target tidak sedang in-game.");
+            return;
+        }
+
+        if (!UltraF2pTactician.TryGetClassFarmScript(row.ClassName, out string relPath))
+        {
+            SetStatus($"Script farm untuk class '{row.ClassName}' tidak ditemukan.");
+            return;
+        }
+
+        string fullPath = Path.Combine(ClientFileSources.SkuaScriptsDIR, relPath);
+        if (!File.Exists(fullPath))
+        {
+            SetStatus($"File script tidak ditemukan: {relPath}");
+            return;
+        }
+
+        List<ArmyMemberTelemetry> helpers = playing.Where(m => m.Pid != targetMember.Pid).ToList();
+        LaunchHeroFarmQueue([(targetMember, row.ClassName, fullPath)], helpers);
+    }
+
+    private void FarmAllMissingHeroes_Click(object? sender, RoutedEventArgs e)
+    {
+        List<ArmyMemberTelemetry> playing = _latestMembers.Where(m => m.Playing).ToList();
+        if (playing.Count == 0)
+        {
+            SetStatus("Tidak ada akun in-game.");
+            return;
+        }
+
+        List<(ArmyMemberTelemetry Member, string ClassName, string FullPath)> jobs = [];
+        HashSet<int> queuedPids = [];
+
+        for (int i = 0; i < _compRoleRows.Count; i++)
+        {
+            CompRoleRow row = _compRoleRows[i];
+            ArmyMemberTelemetry? m = ResolveMemberForCompRow(row, i, playing);
+            if (m == null || queuedPids.Contains(m.Pid) || string.IsNullOrWhiteSpace(row.ClassName))
+                continue;
+
+            if (!UltraF2pTactician.MemberOwnsClass(m, row.ClassName)
+                && UltraF2pTactician.TryGetClassFarmScript(row.ClassName, out string relPath))
+            {
+                string fullPath = Path.Combine(ClientFileSources.SkuaScriptsDIR, relPath);
+                if (File.Exists(fullPath))
+                {
+                    queuedPids.Add(m.Pid);
+                    jobs.Add((m, row.ClassName, fullPath));
+                }
+            }
+        }
+
+        if (jobs.Count == 0)
+        {
+            SetStatus("Semua akun yang dipetakan sudah memiliki hero untuk preset ini!");
+            return;
+        }
+
+        List<ArmyMemberTelemetry> helpers = playing.Where(m => !queuedPids.Contains(m.Pid)).ToList();
+        LaunchHeroFarmQueue(jobs, helpers);
+    }
+
+    private void LaunchHeroFarmQueue(
+        List<(ArmyMemberTelemetry Member, string ClassName, string FullPath)> jobs,
+        List<ArmyMemberTelemetry> helpers)
+    {
+        if (_coordinator == null || jobs.Count == 0)
+            return;
+
+        ArmySharedConfig cfg = _coordinator.LoadConfig();
+        if (cfg.RoomGuardEnabled)
+        {
+            cfg.RoomGuardEnabled = false;
+            SyncRoomGuardCheckboxUi(false);
+            _coordinator.AppendActivityLog("Room Guard dimatikan otomatis untuk farming hero multi-map.");
+        }
+
+        List<string> targetUsers = jobs.Select(j => j.Member.Username).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        List<string> distinctClasses = jobs.Select(j => j.ClassName).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+
+        if (helpers.Count > 0 || targetUsers.Count > 1)
+        {
+            cfg.CarrySupportEnabled = true;
+            cfg.CarryFocusOneTargetAtATime = CarryFocusOneCheck?.IsChecked != false;
+            cfg.CarryTargetUsernames = targetUsers;
+            cfg.CarryActiveFocusUsername = targetUsers[0];
+            cfg.CarryGoalSlot = 0;
+            cfg.CarryGoalSlotValue = 0;
+            if (distinctClasses.Count == 1)
+            {
+                cfg.CarryGoalItemName = distinctClasses[0];
+                cfg.CarryTaskName = $"Farm {distinctClasses[0]}";
+            }
+            else
+            {
+                cfg.CarryGoalItemName = string.Empty;
+                cfg.CarryTaskName = "Farm Hero Ultra";
+            }
+        }
+        else
+        {
+            cfg.CarrySupportEnabled = false;
+            cfg.CarryTargetUsernames.Clear();
+            cfg.CarryActiveFocusUsername = string.Empty;
+            cfg.CarryTaskName = string.Empty;
+            cfg.CarryGoalItemName = string.Empty;
+        }
+        _coordinator.SaveConfig(cfg);
+
+        foreach (var job in jobs)
+            _coordinator.SendTargetedCommand(job.Member.Pid, "RunScript", new Dictionary<string, string> { ["path"] = job.FullPath });
+
+        string queueNote = cfg.CarrySupportEnabled
+            ? $"{helpers.Count} akun helper masuk Carry (fokus ke {cfg.CarryActiveFocusUsername} dulu, antrean {jobs.Count} akun)."
+            : "Tanpa helper idle.";
+        string logMsg = $"Farm Hero dimulai untuk {string.Join(", ", jobs.Select(j => $"{j.Member.Username}={j.ClassName}"))}. {queueNote}";
+        _coordinator.AppendActivityLog(logMsg);
+        SetStatus(logMsg);
     }
 
     private void PreFlightCheck_Click(object? sender, RoutedEventArgs e)
@@ -744,8 +932,76 @@ public partial class ArmyHubWindow : Window
             return;
         }
 
+        List<ArmyMemberTelemetry> playing = _latestMembers.Where(m => m.Playing).ToList();
+        List<ArmyRoleAssignment> assignments = _compRoleRows.Select(r => r.ToAssignment()).ToList();
+
+        UltraTacticMeta? tactic = UltraF2pTactician.GetTacticMeta(preset.Id);
+        if (tactic != null && playing.Count > 0)
+        {
+            UltraF2pTactician.WriteUltraV2Config(preset.Id, assignments, playing.Count);
+
+            ArmySharedConfig cfg = _coordinator.LoadConfig();
+            cfg.CarrySupportEnabled = false;
+            cfg.CarryTargetUsernames.Clear();
+            cfg.CarryActiveFocusUsername = string.Empty;
+            cfg.CarryTaskName = string.Empty;
+            cfg.CarryGoalItemName = string.Empty;
+
+            if (tactic.IsMultiMap)
+            {
+                if (cfg.RoomGuardEnabled)
+                {
+                    cfg.RoomGuardEnabled = false;
+                    SyncRoomGuardCheckboxUi(false);
+                }
+            }
+            else if (!string.IsNullOrWhiteSpace(preset.MapName))
+            {
+                int room = cfg.GuardRoom > 0 && string.Equals(cfg.GuardMap, preset.MapName, StringComparison.OrdinalIgnoreCase)
+                    ? cfg.GuardRoom
+                    : _coordinator.GeneratePrivateRoomNumber();
+                cfg.RoomGuardEnabled = true;
+                cfg.GuardMap = preset.MapName;
+                cfg.GuardRoom = room;
+                cfg.GuardCell = "Enter";
+                cfg.GuardPad = "Spawn";
+                SyncRoomGuardCheckboxUi(true);
+            }
+            _coordinator.SaveConfig(cfg);
+
+            // Send Party Invite from Leader + equip roles + auto boost weapon on each playing tab
+            ArmyMemberTelemetry? leader = ResolveLeader();
+            if (leader != null && playing.Count >= 2)
+            {
+                string inviteTargets = string.Join(",", playing.Where(m => m.Pid != leader.Pid).Select(m => m.Username));
+                if (!string.IsNullOrWhiteSpace(inviteTargets))
+                    _coordinator.SendTargetedCommand(leader.Pid, "PartyInvite", new Dictionary<string, string> { ["targets"] = inviteTargets });
+            }
+
+            for (int i = 0; i < _compRoleRows.Count; i++)
+            {
+                CompRoleRow row = _compRoleRows[i];
+                ArmyMemberTelemetry? m = ResolveMemberForCompRow(row, i, playing);
+                if (m == null)
+                    continue;
+
+                _coordinator.SendTargetedCommand(m.Pid, "ApplyRole", new Dictionary<string, string>
+                {
+                    ["role"] = row.RoleName,
+                    ["className"] = row.ClassName,
+                    ["weapon"] = row.WeaponName,
+                    ["helm"] = row.HelmName,
+                    ["cape"] = row.CapeName,
+                    ["potion"] = row.PotionOrScroll,
+                    ["skillMode"] = row.SkillMode
+                });
+            }
+
+            _coordinator.AppendActivityLog($"Ultra Tactician '{preset.Name}': config {tactic.OptionsStorage}.cfg disimpan, Party & Boost Gear disiapkan → start {Path.GetFileName(fullPath)}.");
+        }
+
         _coordinator.SendBroadcastCommand("RunScript", new Dictionary<string, string> { ["path"] = fullPath });
-        SetStatus($"Menjalankan {preset.ScriptPath} ke semua tab.");
+        SetStatus($"Apply & Start '{preset.Name}' ({playing.Count} akun) — mekanik Ultra F2P aktif.");
     }
 
     // ─── Tab 3: Shared Goal (#6) ───────────────────────────────────────
@@ -918,15 +1174,24 @@ public partial class ArmyHubWindow : Window
         if (MatrixAutoCarryCheck?.IsChecked == true && helperMembers.Count > 0)
         {
             cfg.CarrySupportEnabled = true;
+            cfg.CarryFocusOneTargetAtATime = CarryFocusOneCheck?.IsChecked != false;
             cfg.CarryTaskName = row.Name;
             cfg.CarryTargetUsernames = missingMembers.Select(m => m.Username).ToList();
-            _coordinator.AppendActivityLog($"Auto Carry aktif untuk '{row.Name}': {helperMembers.Count} akun selesai membantu {missingMembers.Count} akun kurang.");
+            cfg.CarryActiveFocusUsername = cfg.CarryTargetUsernames.FirstOrDefault() ?? string.Empty;
+            cfg.CarryGoalItemName = row.Item.CheckItemName;
+            cfg.CarryGoalSlot = row.Item.CheckSlot;
+            cfg.CarryGoalSlotValue = row.Item.CheckValue;
+            _coordinator.AppendActivityLog($"Auto Carry aktif ({(cfg.CarryFocusOneTargetAtATime ? "Fokus 1 Target" : "Split")}) untuk '{row.Name}': {helperMembers.Count} akun bantu {cfg.CarryActiveFocusUsername} dulu.");
         }
         else
         {
             cfg.CarrySupportEnabled = false;
             cfg.CarryTargetUsernames.Clear();
+            cfg.CarryActiveFocusUsername = string.Empty;
             cfg.CarryTaskName = string.Empty;
+            cfg.CarryGoalItemName = string.Empty;
+            cfg.CarryGoalSlot = 0;
+            cfg.CarryGoalSlotValue = 0;
         }
         _coordinator.SaveConfig(cfg);
 
@@ -1081,6 +1346,7 @@ public sealed class CompRoleRow : INotifyPropertyChanged
     private string _minStockText;
     private string _preFlightStatus = "Menunggu akun...";
     private IBrush _preFlightBrush = _neutralBrush;
+    private bool _canFarmHero;
 
     public int SlotIndex { get; }
     public string SlotLabel => $"#{SlotIndex}";
@@ -1131,6 +1397,12 @@ public sealed class CompRoleRow : INotifyPropertyChanged
         private set { _preFlightBrush = value; OnPropertyChanged(); }
     }
 
+    public bool CanFarmHero
+    {
+        get => _canFarmHero;
+        private set { _canFarmHero = value; OnPropertyChanged(); }
+    }
+
     public CompRoleRow(ArmyRoleAssignment r)
     {
         SlotIndex = r.SlotIndex;
@@ -1151,17 +1423,23 @@ public sealed class CompRoleRow : INotifyPropertyChanged
         {
             PreFlightStatus = "Offline / belum dipetakan";
             PreFlightBrush = _neutralBrush;
+            CanFarmHero = false;
             return;
         }
 
         List<string> missing = [];
+        bool missingClass = false;
         if (!string.IsNullOrWhiteSpace(ClassName))
         {
-            bool classMatched = string.Equals(member.ClassName, ClassName, StringComparison.OrdinalIgnoreCase)
-                || member.OwnedKeyItems.Contains(ClassName, StringComparer.OrdinalIgnoreCase);
+            bool classMatched = UltraF2pTactician.MemberOwnsClass(member, ClassName);
             if (!classMatched)
+            {
+                missingClass = true;
                 missing.Add($"Class: {ClassName}");
+            }
         }
+
+        CanFarmHero = missingClass && UltraF2pTactician.TryGetClassFarmScript(ClassName, out _);
 
         int.TryParse(MinStockText, out int minQty);
         if (!string.IsNullOrWhiteSpace(PotionOrScroll) && minQty > 0)

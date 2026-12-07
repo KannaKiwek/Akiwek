@@ -160,7 +160,8 @@
 
                                         <Button Classes="skua-button" Height="28" Padding="10,0" Margin="0,0,6,4" Content="Reset Now" Click="CoordinatedResetNow_Click" />
                                         <Button Classes="skua-button skua-primary" Height="28" Padding="10,0" Margin="0,0,6,4" Content="Bantu Tim (Carry)" Click="StartCarryManual_Click" ToolTip.Tip="Akun yang sedang Idle otomatis mengikuti &amp; membantu akun yang sedang menjalankan script" />
-                                        <Button Classes="skua-button" Height="28" Padding="10,0" Margin="0,0,4,4" Content="Stop Carry" Click="StopCarry_Click" />
+                                        <Button Classes="skua-button" Height="28" Padding="10,0" Margin="0,0,6,4" Content="Stop Carry" Click="StopCarry_Click" />
+                                        <CheckBox x:Name="CarryFocusOneCheck" Content="Fokus 1 Target Sampai Selesai" IsChecked="True" VerticalAlignment="Center" Margin="4,0,4,4" IsCheckedChanged="CarryFocusOneCheck_Changed" ToolTip.Tip="Semua akun helper (1 atau 2+ akun) fokus bantu 1 akun dulu sampai selesai sebelum pindah ke akun berikutnya" />
                                     </WrapPanel>
                                 </StackPanel>
                             </Border>
@@ -251,8 +252,8 @@
                         </Grid>
                     </TabItem>
 
-                    <!-- TAB 2: COMP PRESETS & PRE-FLIGHT (#3, #7) -->
-                    <TabItem Header="Comp &amp; Pre-Flight">
+                    <!-- TAB 2: ULTRA F2P & COMP (#3, #7) -->
+                    <TabItem Header="Ultra F2P &amp; Comp">
                         <Grid Margin="6,10,6,6" RowDefinitions="Auto,*,Auto">
                             <Border Grid.Row="0"
                                     Background="{DynamicResource SkuaSurfaceAltBrush}"
@@ -265,13 +266,15 @@
                                     <WrapPanel Orientation="Horizontal">
                                         <TextBlock Text="Preset:" VerticalAlignment="Center" Margin="0,0,6,4" FontWeight="SemiBold" />
                                         <ComboBox x:Name="CompPresetCombo" Width="280" Height="30" Margin="0,0,8,4" SelectionChanged="CompPresetCombo_SelectionChanged" />
-                                        <Button Classes="skua-button skua-primary" Height="30" Padding="10,0" Margin="0,0,6,4" Content="Apply Comp ke Semua" Click="ApplyCompAll_Click" />
+                                        <Button Classes="skua-button skua-primary" Height="30" Padding="10,0" Margin="0,0,6,4" Content="Auto Susun F2P" Click="AutoAssignF2p_Click" ToolTip.Tip="Deteksi otomatis hero F2P tiap akun dan bagi role + combo skill paling optimal" />
+                                        <Button Classes="skua-button skua-primary" Height="30" Padding="10,0" Margin="0,0,6,4" Content="Apply &amp; Start Ultra" Click="RunCompScript_Click" ToolTip.Tip="Simpan opsi mekanik Ultra v2, equip Class + Gear Boost + Scroll, lalu mulai fight" />
+                                        <Button Classes="skua-button" Height="30" Padding="10,0" Margin="0,0,6,4" Content="Farm Hero Kurang (+Carry)" Click="FarmAllMissingHeroes_Click" ToolTip.Tip="Jalankan farming hero yang belum dimiliki akun dan tim lain otomatis membantu (fokus 1 target dulu)" />
+                                        <Button Classes="skua-button" Height="30" Padding="10,0" Margin="0,0,6,4" Content="Apply Comp" Click="ApplyCompAll_Click" />
                                         <Button Classes="skua-button" Height="30" Padding="10,0" Margin="0,0,6,4" Content="Pre-Flight Check" Click="PreFlightCheck_Click" />
                                         <Button Classes="skua-button" Height="30" Padding="10,0" Margin="0,0,6,4" Content="Restock Enrage" Click="RestockEnrage_Click" />
                                         <Button Classes="skua-button" Height="30" Padding="10,0" Margin="0,0,6,4" Content="Save Preset" Click="SaveCompPreset_Click" />
-                                        <Button Classes="skua-button" Height="30" Padding="10,0" Margin="0,0,6,4" Content="Run Script Preset" Click="RunCompScript_Click" />
                                     </WrapPanel>
-                                    <TextBlock x:Name="CompNotesText" FontSize="11" Foreground="{DynamicResource SkuaMutedTextBrush}" Text="Pilih preset komposisi Ultra / Farm / Event di atas." />
+                                    <TextBlock x:Name="CompNotesText" FontSize="11" Foreground="{DynamicResource SkuaMutedTextBrush}" TextWrapping="Wrap" Text="Pilih preset Ultra F2P di atas, klik 'Auto Susun F2P' untuk menyesuaikan hero tiap tab." />
                                 </StackPanel>
                             </Border>
 
@@ -285,7 +288,7 @@
                                                     CornerRadius="6"
                                                     Padding="10"
                                                     Margin="0,0,0,8">
-                                                <Grid ColumnDefinitions="50,145,140,150,150,70,*" RowDefinitions="Auto,Auto">
+                                                <Grid ColumnDefinitions="45,135,135,145,145,62,*,Auto" RowDefinitions="Auto,Auto">
                                                     <TextBlock Grid.Row="0" Grid.Column="0" Text="SLOT" FontSize="9" Foreground="{DynamicResource SkuaMutedTextBrush}" />
                                                     <TextBlock Grid.Row="0" Grid.Column="1" Text="AKUN (TAB)" FontSize="9" Foreground="{DynamicResource SkuaMutedTextBrush}" />
                                                     <TextBlock Grid.Row="0" Grid.Column="2" Text="ROLE" FontSize="9" Foreground="{DynamicResource SkuaMutedTextBrush}" />
@@ -293,6 +296,7 @@
                                                     <TextBlock Grid.Row="0" Grid.Column="4" Text="POTION / SCROLL" FontSize="9" Foreground="{DynamicResource SkuaMutedTextBrush}" />
                                                     <TextBlock Grid.Row="0" Grid.Column="5" Text="MIN STOK" FontSize="9" Foreground="{DynamicResource SkuaMutedTextBrush}" />
                                                     <TextBlock Grid.Row="0" Grid.Column="6" Text="PRE-FLIGHT STATUS" FontSize="9" Foreground="{DynamicResource SkuaMutedTextBrush}" />
+                                                    <TextBlock Grid.Row="0" Grid.Column="7" Text="AKSI" FontSize="9" Foreground="{DynamicResource SkuaMutedTextBrush}" Margin="6,0,0,0" />
 
                                                     <TextBlock Grid.Row="1" Grid.Column="0" Text="{Binding SlotLabel}" FontWeight="Bold" VerticalAlignment="Center" />
                                                     <TextBox Grid.Row="1" Grid.Column="1" Text="{Binding AccountUsername, Mode=TwoWay}" Margin="0,0,6,0" Height="28" PlaceholderText="Username" />
@@ -303,6 +307,15 @@
                                                     <Border Grid.Row="1" Grid.Column="6" Background="{Binding PreFlightBrush}" CornerRadius="4" Padding="8,4" VerticalAlignment="Center">
                                                         <TextBlock Text="{Binding PreFlightStatus}" FontSize="10" FontWeight="SemiBold" Foreground="White" TextWrapping="Wrap" />
                                                     </Border>
+                                                    <Button Grid.Row="1" Grid.Column="7"
+                                                            Classes="skua-button skua-primary"
+                                                            Height="26" Padding="8,0" Margin="6,0,0,0"
+                                                            FontSize="10"
+                                                            Content="Farm Hero"
+                                                            IsVisible="{Binding CanFarmHero}"
+                                                            Click="FarmSingleRoleHero_Click"
+                                                            Tag="{Binding}"
+                                                            ToolTip.Tip="Farming hero ini di akun yang kurang + tim lain otomatis bantu (Carry)" />
                                                 </Grid>
                                             </Border>
                                         </DataTemplate>
@@ -314,7 +327,7 @@
                                        Margin="0,6,0,0"
                                        FontSize="11"
                                        Foreground="{DynamicResource SkuaMutedTextBrush}"
-                                       Text="Tip: Isi kolom Akun sesuai tab yang login (kosongkan = otomatis urut berdasarkan tab aktif). Pre-Flight mengecek stok Scroll/Elixir dan kepemilikan Class." />
+                                       Text="Tip: Klik 'Auto Susun F2P' untuk memetakan hero F2P tiap akun. Jika ada akun belum punya hero, klik 'Farm Hero' atau 'Farm Hero Kurang (+Carry)' — tim lain otomatis membantu satu per satu sampai selesai!" />
                         </Grid>
                     </TabItem>
 
