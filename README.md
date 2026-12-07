@@ -18,12 +18,20 @@
 - **Empire Vault:** Unified cross-account inventory, bank, gold, AC, class, and quest overview.
 - **Daily & Weekly Reset Matrix:** Track missing dailies/weeklies across all managed accounts with 1-click Task Scheduler queueing and live-tab playlist dispatch.
 - **Event Tracker Plugin:** Automatic monthly AQW seasonal event calendar (`EST` server time + live game release banner + overlap/carry-over detection), real-time story quest progress tracking per chapter with 1-click per-chapter **Start**, batch **Check Semua Live** map verification, **Baru Diupdate** filter, and 1-click **Run All Seasonal** / **Run Main**.
-- **Army Command Hub Plugin & Quick Army Bar:** Real-time multi-tab live telemetry, Anti-Desync Private Room Guard, Ready-Check barrier + auto-start, Role/Comp Presets & Pre-Flight Scroll/Elixir checks, Shared Goal Stay-Support mode, Group Wipe/Stall Watchdog, Tabbed Host Quick Army Bar (`Sync Room`, `Goto Leader`, `Party All`, `Pause/Resume`, `Relog Stuck`), and a 6-Pillar Army Progression Matrix (Monthly Events, Classes, Badges, Forge Enhancements, Boost Gear 51%/75%, Ultra Bosses).
+- **Army Command Hub Plugin & Quick Army Bar:** Real-time multi-tab live telemetry, Auto Server Sync with Leader, Anti-Desync Private Room Guard, Ready-Check barrier + auto-start, F2P Ultra Tactician + Hero-Gate auto-farm, Auto Carry Support queue, Staged Story/Event Party mode, Group Wipe/Stall Watchdog, Tabbed Host Quick Army Bar (`Sync Room`, `Goto Leader`, `Party All`, `Pause/Resume`, `Relog Stuck`), and a 7-Pillar Army Progression Matrix.
 - **OMNISCOPE Observatory:** Live entity, aura, quest, shop, and SWF intelligence workspace bundled with FFDec and a private Temurin Java 21 runtime.
 - **Ultra Boss Sync (`Combat -> Ultra Boss Sync`):** Cross-process memory-mapped IPC coordination for synchronized Ultra boss taunts and rotations.
 - **Goal-Driven Farming Target Overlay:** Real-time inventory/bank target progress bar inside Script Loader & Scheduler.
 - **Manager Task Scheduler:** Interval and daily scheduled automation queues with optional client restarts.
 - **ButlerV5, Cosmetics, Daily Tracker & Safe Patch Guard:** Multi-account follower coordination, cosmetics tools, daily quest checklist, and protected source-sync updater.
+
+### Army Command Hub & F2P Multi-Account Automation
+
+- **7-Pillar Army Progression Matrix:** Track cross-account completion and launch scripts directly across **Monthly Events** (per-chapter parity matching Event Tracker), **Story (Party)**, **Farming Classes**, **Badges**, **Forge Enhancements**, **Boost Gear 51%/75%**, and **Ultra Bosses**.
+- **Staged Story & Event Party Mode (`Run Bertahap (Party)`):** Runs story sagas and seasonal events sequentially chapter-by-chapter with participant tracking so no teammate is left behind, auto-filtering member-only (`[Mem]`/`[Member]`/`[Upholder]`) scripts for F2P squads while finished accounts automatically transition into Carry Support.
+- **Auto Carry Support & Focus-First Queue:** Finished or idle tabs automatically follow unfinished teammates across maps, instances, and houses and attack monsters in the target's exact cell (`manualMapIDs`), concentrating helpers on 1 teammate until done before rotating (`Fokus 1 Target` or `Split`).
+- **Ultra F2P Tactician & Hero-Gate Auto-Farm:** Automatically assigns optimal F2P roles per account, loads Bank items and equips classes, boost weapons, scrolls/potions, and skill presets, generates `Ultrasv2` `.cfg` mechanic options across all 12 Ultra presets with strict 4-player room capping (`ArmySize <= 4`), and farms missing heroes with team Carry Support before chaining into Ultra.
+- **Live Squad Sync, Watchdog & Diagnostics:** Features Auto Server Sync with Leader, Anti-Desync Private Room Guard (auto-yields on `Goto` / multi-map scripts), Ready-Check barrier + auto-start, Shared Goal Stay-Support, Group Wipe Reset & Stall Auto-Relog, idle-capable Party Invite/Summon auto-accept, serialized cross-process command queue (`PartyInvite` → `ApplyRole` → `RunScript`), live progress banner, and 1-click **Copy Log** / **Simpan Log** diagnostic export.
 
 ### Remote Control
 
