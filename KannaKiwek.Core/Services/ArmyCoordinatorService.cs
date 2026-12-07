@@ -267,8 +267,8 @@ public sealed class ArmyCoordinatorService : IArmyCoordinatorService
             Directory.CreateDirectory(LiveDir);
             List<string> list = ReadJson<List<string>>(ActivityLogPath) ?? new List<string>();
             list.Add($"[{DateTime.Now:HH:mm:ss}] {message.Trim()}");
-            if (list.Count > 20)
-                list = list.Skip(list.Count - 20).ToList();
+            if (list.Count > 60)
+                list = list.Skip(list.Count - 60).ToList();
             WriteJsonAtomic(ActivityLogPath, list);
         });
     }
@@ -631,7 +631,7 @@ public sealed class ArmyCoordinatorService : IArmyCoordinatorService
                 SetCommandActivity($"Room Guard: tarik ke /{dest} [{cell}]...");
                 try
                 {
-                    bot.Map.Join(dest, cell, pad);
+                    SafeJoinMap(bot, config.GuardMap, config.GuardRoom, cell, pad);
                 }
                 catch { }
                 finally
@@ -669,7 +669,7 @@ public sealed class ArmyCoordinatorService : IArmyCoordinatorService
                     _lastRoomGuardJoinUtc = DateTime.UtcNow;
                     _ = Task.Run(() =>
                     {
-                        try { bot.Map.Join(dest, targetCell, targetPad); } catch { }
+                        try { SafeJoinMap(bot, config.ReadyMap, config.ReadyRoom, targetCell, targetPad); } catch { }
                     });
                 }
             }
@@ -965,12 +965,7 @@ public sealed class ArmyCoordinatorService : IArmyCoordinatorService
                     SetCommandActivity($"{modeLabel}: pindah ke /{dest} [{tCell}]...");
                     try
                     {
-                        try { if (bot.Auto.IsRunning) bot.Auto.Stop(); } catch { }
-                        bot.Map.Join(dest, tCell, tPad);
-                        if (!string.Equals(bot.Map.Name, target.MapName, StringComparison.OrdinalIgnoreCase))
-                        {
-                            try { bot.Player.Goto(target.Username); } catch { }
-                        }
+                        SafeJoinMap(bot, target.MapName, target.RoomNumber, tCell, tPad, target.Username);
                     }
                     catch { }
                     finally
@@ -1494,6 +1489,10 @@ public sealed class ArmyCoordinatorService : IArmyCoordinatorService
             }
             catch (Exception ex)
             {
+                string u = string.Empty;
+                try { u = bot.Player.Username ?? string.Empty; } catch { }
+                string uLabel = string.IsNullOrWhiteSpace(u) ? $"PID-{Environment.ProcessId}" : u;
+                AppendActivityLog($"[{uLabel}] ERROR {cmd.Action}: {ex.Message}");
                 _lazyLogger.Value.ScriptLog($"[ArmyCmd] {cmd.Action} failed: {ex.Message}");
             }
         }, token);
@@ -1522,12 +1521,15 @@ public sealed class ArmyCoordinatorService : IArmyCoordinatorService
                     int.TryParse(p.GetValueOrDefault("room", "0"), out int room);
                     string cell = p.GetValueOrDefault("cell", "Enter");
                     string pad = p.GetValueOrDefault("pad", "Spawn");
+                    string targetUser = p.GetValueOrDefault("username", string.Empty);
                     if (!string.IsNullOrWhiteSpace(map) && bot.Player.Playing)
                     {
-                        string dest = room > 0 ? $"{map}-{room}" : map;
+                        string dest = string.Equals(map, "house", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(targetUser)
+                            ? $"house ({targetUser})"
+                            : (room > 0 ? $"{map}-{room}" : map);
                         SetCommandActivity($"Menuju /{dest} [{cell}]...");
                         AppendActivityLog($"[{user}] Menuju /{dest} [{cell}]...");
-                        bot.Map.Join(dest, cell, pad);
+                        SafeJoinMap(bot, map, room, cell, pad, targetUser);
                     }
                     break;
                 }
@@ -1654,7 +1656,7 @@ public sealed class ArmyCoordinatorService : IArmyCoordinatorService
                     string resumeCell = p.GetValueOrDefault("resumeCell", "Enter");
                     string resumePad = p.GetValueOrDefault("resumePad", "Spawn");
 
-                    bot.Map.Join(safeMap, "Enter", "Spawn");
+                    SafeJoinMap(bot, safeMap, 0, "Enter", "Spawn");
                     bot.Player.Rest(true);
                     await Task.Delay(3000, token);
 
@@ -1662,7 +1664,7 @@ public sealed class ArmyCoordinatorService : IArmyCoordinatorService
                     {
                         string dest = resumeRoom > 0 ? $"{resumeMap}-{resumeRoom}" : resumeMap;
                         SetCommandActivity($"Coordinated Reset: kembali ke /{dest}...");
-                        bot.Map.Join(dest, resumeCell, resumePad);
+                        SafeJoinMap(bot, resumeMap, resumeRoom, resumeCell, resumePad);
                     }
 
                     if (hadPausedScript && bot.Manager.ScriptRunning)
@@ -1675,7 +1677,7 @@ public sealed class ArmyCoordinatorService : IArmyCoordinatorService
                         break;
                     SetCommandActivity("Menuju /spellcraft untuk restock...");
                     AppendActivityLog($"[{user}] Menuju /spellcraft (restock Scroll/Potion)...");
-                    bot.Map.Join("spellcraft", "Enter", "Spawn");
+                    SafeJoinMap(bot, "spellcraft", 0, "Enter", "Spawn");
                     _lazyLogger.Value.ScriptLog("[Army Pre-Flight] Masuk /spellcraft untuk restock Scroll of Enrage / Potion.");
                     break;
                 }
@@ -1684,6 +1686,95 @@ public sealed class ArmyCoordinatorService : IArmyCoordinatorService
         finally
         {
             ClearCommandActivity();
+        }
+    }
+
+    private static void SafeJoinMap(IScriptInterface bot, string mapName, int roomNumber, string cell, string pad, string? targetUsername = null)
+    {
+        mapName = (mapName ?? string.Empty).Trim();
+        cell = string.IsNullOrWhiteSpace(cell) ? "Enter" : cell.Trim();
+        pad = string.IsNullOrWhiteSpace(pad) ? "Spawn" : pad.Trim();
+
+        if (string.IsNullOrWhiteSpace(mapName) || !bot.Player.Playing)
+            return;
+
+        try { if (bot.Auto.IsRunning) bot.Auto.Stop(); } catch { }
+
+        if (string.Equals(mapName, "house", StringComparison.OrdinalIgnoreCase))
+        {
+            if (!string.IsNullOrWhiteSpace(targetUsername))
+            {
+                string owner = targetUsername.Trim();
+                try { bot.Send.Packet($"%xt%zm%house%1%{owner}%"); } catch { }
+                for (int i = 0; i < 20; i++)
+                {
+                    Thread.Sleep(250);
+                    if (bot.Map.Loaded && string.Equals(bot.Map.Name, "house", StringComparison.OrdinalIgnoreCase))
+                        break;
+                }
+                if (!string.Equals(bot.Map.Name, "house", StringComparison.OrdinalIgnoreCase))
+                {
+                    try { bot.Player.Goto(owner); Thread.Sleep(1200); } catch { }
+                }
+                if (string.Equals(bot.Map.Name, "house", StringComparison.OrdinalIgnoreCase)
+                    && !string.Equals(bot.Player.Cell, cell, StringComparison.OrdinalIgnoreCase))
+                {
+                    try { bot.Map.Jump(cell, pad, false); } catch { }
+                }
+            }
+            return;
+        }
+
+        bool sameMap = string.Equals(bot.Map.Name, mapName, StringComparison.OrdinalIgnoreCase);
+        bool sameRoom = roomNumber <= 0 || bot.Map.RoomNumber == roomNumber;
+        if (sameMap && sameRoom)
+        {
+            if (!string.Equals(bot.Player.Cell, cell, StringComparison.OrdinalIgnoreCase))
+            {
+                try { bot.Map.Jump(cell, pad, false); } catch { }
+            }
+            return;
+        }
+
+        if (bot.Player.InCombat)
+        {
+            try
+            {
+                bot.Map.Jump(bot.Player.Cell, bot.Player.Pad, false);
+                Thread.Sleep(400);
+            }
+            catch { }
+        }
+
+        string dest = roomNumber > 0 ? $"{mapName}-{roomNumber}" : mapName;
+        try { bot.Map.JoinPacket(dest, cell, pad); } catch { }
+
+        for (int i = 0; i < 20; i++)
+        {
+            Thread.Sleep(250);
+            if (bot.Map.Loaded
+                && string.Equals(bot.Map.Name, mapName, StringComparison.OrdinalIgnoreCase)
+                && (roomNumber <= 0 || bot.Map.RoomNumber == roomNumber))
+            {
+                break;
+            }
+        }
+
+        if (!string.Equals(bot.Map.Name, mapName, StringComparison.OrdinalIgnoreCase)
+            && !string.IsNullOrWhiteSpace(targetUsername))
+        {
+            try
+            {
+                bot.Player.Goto(targetUsername.Trim());
+                Thread.Sleep(1500);
+            }
+            catch { }
+        }
+
+        if (string.Equals(bot.Map.Name, mapName, StringComparison.OrdinalIgnoreCase)
+            && !string.Equals(bot.Player.Cell, cell, StringComparison.OrdinalIgnoreCase))
+        {
+            try { bot.Map.Jump(cell, pad, false); } catch { }
         }
     }
 

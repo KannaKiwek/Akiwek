@@ -5,8 +5,10 @@ using System.ComponentModel;
 using System.IO;
 using System.Linq;
 using System.Runtime.CompilerServices;
+using System.Text;
 using System.Threading;
 using Avalonia.Controls;
+using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.Threading;
@@ -509,17 +511,121 @@ public partial class ArmyHubWindow : Window
         if (leader == null || !leader.Playing)
             return;
 
+        if (string.IsNullOrWhiteSpace(leader.MapName))
+        {
+            SetStatus($"Map leader {leader.Username} belum terbaca.");
+            return;
+        }
+
+        int sent = 0;
         foreach (ArmyMemberTelemetry m in _latestMembers.Where(x => x.Playing && x.Pid != leader.Pid))
         {
+            sent++;
             _coordinator.SendTargetedCommand(m.Pid, "JoinRoom", new Dictionary<string, string>
             {
                 ["map"] = leader.MapName,
                 ["room"] = leader.RoomNumber.ToString(),
                 ["cell"] = string.IsNullOrWhiteSpace(leader.Cell) ? "Enter" : leader.Cell,
-                ["pad"] = string.IsNullOrWhiteSpace(leader.Pad) ? "Spawn" : leader.Pad
+                ["pad"] = string.IsNullOrWhiteSpace(leader.Pad) ? "Spawn" : leader.Pad,
+                ["username"] = leader.Username
             });
         }
-        SetStatus($"Semua akun menuju /{leader.FullMapName} [{leader.Cell}].");
+
+        _coordinator.AppendActivityLog($"Goto Leader: {sent} akun menuju {leader.Username} (/{leader.FullMapName} [{leader.Cell}]).");
+        SetStatus(sent > 0
+            ? $"Semua akun ({sent}) menuju {leader.Username} (/{leader.FullMapName} [{leader.Cell}])."
+            : "Tidak ada akun lain yang sedang in-game.");
+    }
+
+    private string BuildDiagnosticLogReport()
+    {
+        ArmySharedConfig cfg = _coordinator.LoadConfig();
+        List<ArmyMemberTelemetry> members = _coordinator.ReadLiveMembers();
+        List<string> logs = _coordinator.ReadActivityLog();
+
+        StringBuilder sb = new();
+        sb.AppendLine($"=== KannaKiwek Army Diagnostic Log ({DateTime.Now:yyyy-MM-dd HH:mm:ss}) ===");
+        sb.AppendLine($"Leader={cfg.LeaderUsername} | Server={cfg.LeaderServerName} | AutoSyncServer={cfg.AutoSyncServerWithLeader}");
+        sb.AppendLine($"RoomGuard={cfg.RoomGuardEnabled} (/{cfg.GuardMap}-{cfg.GuardRoom} [{cfg.GuardCell}/{cfg.GuardPad}])");
+        sb.AppendLine($"Carry={cfg.CarrySupportEnabled} | FocusOne={cfg.CarryFocusOneTargetAtATime} | ActiveFocus={cfg.CarryActiveFocusUsername} | Targets=[{string.Join(", ", cfg.CarryTargetUsernames)}]");
+        sb.AppendLine();
+        sb.AppendLine("--- Live Squad Snapshot ---");
+        if (members.Count == 0)
+        {
+            sb.AppendLine("(Tidak ada akun aktif)");
+        }
+        else
+        {
+            foreach (ArmyMemberTelemetry m in members)
+            {
+                string script = string.IsNullOrWhiteSpace(m.LoadedScriptName) ? "None" : m.LoadedScriptName;
+                sb.AppendLine($"{m.Username} (PID {m.Pid}) | {m.Status} | Server={m.ServerName} | Map=/{m.FullMapName} [{m.Cell}/{m.Pad}] | Class={m.ClassName} | Script={script} | Activity={m.CurrentActivity}");
+            }
+        }
+        sb.AppendLine();
+        sb.AppendLine("--- Activity Log (Latest) ---");
+        if (logs.Count == 0)
+        {
+            sb.AppendLine("(Kosong)");
+        }
+        else
+        {
+            foreach (string line in logs)
+                sb.AppendLine(line);
+        }
+        return sb.ToString();
+    }
+
+    private async void CopyActivityLog_Click(object? sender, RoutedEventArgs e)
+    {
+        if (_coordinator == null)
+            return;
+
+        try
+        {
+            string report = BuildDiagnosticLogReport();
+            IClipboard? clipboard = TopLevel.GetTopLevel(this)?.Clipboard;
+            if (clipboard != null)
+            {
+                await clipboard.SetTextAsync(report);
+                SetStatus("Log aktivitas & status squad berhasil disalin ke clipboard!");
+            }
+            else
+            {
+                SetStatus("Clipboard tidak tersedia; gunakan tombol 'Simpan Log'.");
+            }
+        }
+        catch (Exception ex)
+        {
+            SetStatus($"Gagal menyalin log: {ex.Message}");
+        }
+    }
+
+    private async void SaveActivityLog_Click(object? sender, RoutedEventArgs e)
+    {
+        if (_coordinator == null)
+            return;
+
+        try
+        {
+            string report = BuildDiagnosticLogReport();
+            string logDir = Path.Combine(ClientFileSources.SkuaDIR, "army_live", "logs");
+            Directory.CreateDirectory(logDir);
+            string filePath = Path.Combine(logDir, $"army_log_{DateTime.Now:yyyyMMdd_HHmmss}.txt");
+            File.WriteAllText(filePath, report);
+
+            IClipboard? clipboard = TopLevel.GetTopLevel(this)?.Clipboard;
+            if (clipboard != null)
+            {
+                try { await clipboard.SetTextAsync(filePath); } catch { }
+            }
+
+            SetStatus($"Log tersimpan di: {filePath}");
+        }
+        catch (Exception ex)
+        {
+            SetStatus($"Gagal menyimpan log: {ex.Message}");
+        }
     }
 
     private void PauseResumeAll_Click(object? sender, RoutedEventArgs e)
@@ -638,7 +744,8 @@ public partial class ArmyHubWindow : Window
             ["map"] = target.MapName,
             ["room"] = target.RoomNumber.ToString(),
             ["cell"] = target.Cell,
-            ["pad"] = target.Pad
+            ["pad"] = target.Pad,
+            ["username"] = target.Username
         });
         SetStatus($"Semua akun bergerak ke {target.Username} (/{target.FullMapName}).");
     }

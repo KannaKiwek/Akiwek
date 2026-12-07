@@ -4984,8 +4984,13 @@ public partial class TabbedHostWindow : Window
             if (members.Count == 0)
                 return;
 
+            ArmySharedConfig cfg = coord.LoadConfig();
             int activePid = GetActiveTabPid();
-            ArmyMemberTelemetry leader = members.FirstOrDefault(m => m.Pid == activePid) ?? members[0];
+            ArmyMemberTelemetry leader = members.FirstOrDefault(m =>
+                    !string.IsNullOrWhiteSpace(cfg.LeaderUsername)
+                    && string.Equals(m.Username, cfg.LeaderUsername, StringComparison.OrdinalIgnoreCase))
+                ?? members.FirstOrDefault(m => m.Pid == activePid)
+                ?? members[0];
             if (string.IsNullOrWhiteSpace(leader.MapName))
                 return;
 
@@ -4999,9 +5004,12 @@ public partial class TabbedHostWindow : Window
                     ["map"] = leader.MapName,
                     ["room"] = leader.RoomNumber.ToString(),
                     ["cell"] = string.IsNullOrWhiteSpace(leader.Cell) ? "Enter" : leader.Cell,
-                    ["pad"] = string.IsNullOrWhiteSpace(leader.Pad) ? "Spawn" : leader.Pad
+                    ["pad"] = string.IsNullOrWhiteSpace(leader.Pad) ? "Spawn" : leader.Pad,
+                    ["username"] = leader.Username
                 });
             }
+
+            coord.AppendActivityLog($"Quick Goto Leader: seluruh akun menuju ke {leader.Username} (/{leader.FullMapName}).");
         });
     }
 

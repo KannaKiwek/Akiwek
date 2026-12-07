@@ -239,7 +239,11 @@
                                     BorderBrush="{DynamicResource SkuaBorderBrush}"
                                     BorderThickness="1">
                                 <StackPanel Spacing="3">
-                                    <TextBlock Text="LOG AKTIVITAS LIVE" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource SkuaMutedTextBrush}" />
+                                    <Grid ColumnDefinitions="*,Auto,Auto">
+                                        <TextBlock Grid.Column="0" Text="LOG AKTIVITAS LIVE" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource SkuaMutedTextBrush}" VerticalAlignment="Center" />
+                                        <Button Grid.Column="1" Classes="skua-button" Height="22" Padding="8,0" Margin="0,0,4,0" FontSize="10" Content="Copy Log" Click="CopyActivityLog_Click" ToolTip.Tip="Salin log aktivitas + snapshot status squad ke clipboard untuk dikirim/dicek" />
+                                        <Button Grid.Column="2" Classes="skua-button" Height="22" Padding="8,0" FontSize="10" Content="Simpan Log" Click="SaveActivityLog_Click" ToolTip.Tip="Simpan log lengkap ke file .txt di folder army_live\logs" />
+                                    </Grid>
                                     <TextBlock x:Name="ActivityLogText"
                                                FontFamily="Consolas"
                                                FontSize="10"
