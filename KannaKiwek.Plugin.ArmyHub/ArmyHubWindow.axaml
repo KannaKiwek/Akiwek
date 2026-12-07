@@ -273,6 +273,7 @@
                                         <Button Classes="skua-button skua-primary" Height="30" Padding="10,0" Margin="0,0,6,4" Content="Auto Susun F2P" Click="AutoAssignF2p_Click" ToolTip.Tip="Deteksi otomatis hero F2P tiap akun dan bagi role + combo skill paling optimal" />
                                         <Button Classes="skua-button skua-primary" Height="30" Padding="10,0" Margin="0,0,6,4" Content="Apply &amp; Start Ultra" Click="RunCompScript_Click" ToolTip.Tip="Simpan opsi mekanik Ultra v2, equip Class + Gear Boost + Scroll, lalu mulai fight" />
                                         <Button Classes="skua-button" Height="30" Padding="10,0" Margin="0,0,6,4" Content="Farm Hero Kurang (+Carry)" Click="FarmAllMissingHeroes_Click" ToolTip.Tip="Jalankan farming hero yang belum dimiliki akun dan tim lain otomatis membantu (fokus 1 target dulu)" />
+                                        <CheckBox x:Name="AutoFarmMissingHeroCheck" Content="Auto Farm Hero Kurang (+Carry) sebelum Ultra" IsChecked="True" VerticalAlignment="Center" Margin="6,0,6,4" ToolTip.Tip="Jika ada anggota party yang belum punya hero Ultra, otomatis farmingkan hero tersebut dulu dibantu akun lain (fokus 1 target dulu), lalu lanjut Ultra!" />
                                         <Button Classes="skua-button" Height="30" Padding="10,0" Margin="0,0,6,4" Content="Apply Comp" Click="ApplyCompAll_Click" />
                                         <Button Classes="skua-button" Height="30" Padding="10,0" Margin="0,0,6,4" Content="Pre-Flight Check" Click="PreFlightCheck_Click" />
                                         <Button Classes="skua-button" Height="30" Padding="10,0" Margin="0,0,6,4" Content="Restock Enrage" Click="RestockEnrage_Click" />
@@ -401,11 +402,12 @@
                         </Grid>
                     </TabItem>
 
-                    <!-- TAB 4: 6-PILLAR ARMY PROGRESSION MATRIX -->
-                    <TabItem Header="Progression Matrix (6 Kategori)">
+                    <!-- TAB 4: 7-PILLAR ARMY PROGRESSION MATRIX -->
+                    <TabItem Header="Progression Matrix (7 Kategori)">
                         <Grid Margin="6,10,6,6" RowDefinitions="Auto,Auto,*">
                             <WrapPanel Grid.Row="0" Orientation="Horizontal" Margin="0,0,0,8">
                                 <Button x:Name="CatBtnEvent" Classes="skua-button skua-primary" Height="28" Padding="10,0" Margin="0,0,5,4" Content="Event Bulanan" Click="MatrixCategory_Click" Tag="Event Bulanan" />
+                                <Button x:Name="CatBtnStory" Classes="skua-button" Height="28" Padding="10,0" Margin="0,0,5,4" Content="Story (Party)" Click="MatrixCategory_Click" Tag="Story (Party)" />
                                 <Button x:Name="CatBtnClass" Classes="skua-button" Height="28" Padding="10,0" Margin="0,0,5,4" Content="Farming Class" Click="MatrixCategory_Click" Tag="Farming Class" />
                                 <Button x:Name="CatBtnBadge" Classes="skua-button" Height="28" Padding="10,0" Margin="0,0,5,4" Content="Badges" Click="MatrixCategory_Click" Tag="Badges" />
                                 <Button x:Name="CatBtnForge" Classes="skua-button" Height="28" Padding="10,0" Margin="0,0,5,4" Content="Forge Enh" Click="MatrixCategory_Click" Tag="Forge Enh" />
@@ -430,22 +432,55 @@
                                                     CornerRadius="8"
                                                     Padding="10"
                                                     Margin="0,0,0,8">
-                                                <Grid ColumnDefinitions="*,Auto,Auto,Auto">
-                                                    <StackPanel Grid.Column="0" Spacing="2" Margin="0,0,10,0">
-                                                        <StackPanel Orientation="Horizontal" Spacing="6">
-                                                            <TextBlock Text="{Binding Name}" FontSize="14" FontWeight="Bold" Foreground="{DynamicResource SkuaAccentBrush}" />
-                                                            <Border Background="{Binding StatusBrush}" CornerRadius="4" Padding="6,2" VerticalAlignment="Center">
-                                                                <TextBlock Text="{Binding ArmyStatusText}" FontSize="10" FontWeight="Bold" Foreground="White" />
-                                                            </Border>
+                                                <StackPanel Spacing="8">
+                                                    <Grid ColumnDefinitions="*,Auto,Auto,Auto,Auto,Auto">
+                                                        <StackPanel Grid.Column="0" Spacing="2" Margin="0,0,10,0">
+                                                            <StackPanel Orientation="Horizontal" Spacing="6">
+                                                                <TextBlock Text="{Binding Name}" FontSize="14" FontWeight="Bold" Foreground="{DynamicResource SkuaAccentBrush}" />
+                                                                <Border Background="{Binding StatusBrush}" CornerRadius="4" Padding="6,2" VerticalAlignment="Center">
+                                                                    <TextBlock Text="{Binding ArmyStatusText}" FontSize="10" FontWeight="Bold" Foreground="White" />
+                                                                </Border>
+                                                            </StackPanel>
+                                                            <TextBlock Text="{Binding Subtitle}" FontSize="11" Foreground="{DynamicResource SkuaMutedTextBrush}" TextWrapping="Wrap" />
+                                                            <TextBlock Text="{Binding AccountBreakdownText}" FontSize="11" Foreground="{DynamicResource SkuaTextBrush}" TextWrapping="Wrap" />
                                                         </StackPanel>
-                                                        <TextBlock Text="{Binding Subtitle}" FontSize="11" Foreground="{DynamicResource SkuaMutedTextBrush}" TextWrapping="Wrap" />
-                                                        <TextBlock Text="{Binding AccountBreakdownText}" FontSize="11" Foreground="{DynamicResource SkuaTextBrush}" TextWrapping="Wrap" />
-                                                    </StackPanel>
 
-                                                    <Button Grid.Column="1" Classes="skua-button" Height="28" Padding="9,0" Margin="0,0,6,0" VerticalAlignment="Center" Content="{Binding JoinLabel}" Click="MatrixJoin_Click" Tag="{Binding}" />
-                                                    <Button Grid.Column="2" Classes="skua-button skua-primary" Height="28" Padding="10,0" Margin="0,0,6,0" VerticalAlignment="Center" Content="Run di Akun Kurang" IsVisible="{Binding CanRunMissing}" Click="MatrixRunMissing_Click" Tag="{Binding}" />
-                                                    <Button Grid.Column="3" Classes="skua-button" Height="28" Padding="10,0" VerticalAlignment="Center" Content="Run Semua" Click="MatrixRunAll_Click" Tag="{Binding}" />
-                                                </Grid>
+                                                        <Button Grid.Column="1" Classes="skua-button" Height="28" Padding="9,0" Margin="0,0,6,0" VerticalAlignment="Center" Content="{Binding JoinLabel}" Click="MatrixJoin_Click" Tag="{Binding}" />
+                                                        <Button Grid.Column="2" Classes="skua-button" Height="28" Padding="9,0" Margin="0,0,6,0" VerticalAlignment="Center" Content="{Binding ChaptersButtonLabel}" IsVisible="{Binding HasChapters}" Click="MatrixToggleChapters_Click" Tag="{Binding}" ToolTip.Tip="Lihat daftar per-chapter + progres tiap akun (tidak tertinggal)" />
+                                                        <Button Grid.Column="3" Classes="skua-button skua-primary" Height="28" Padding="10,0" Margin="0,0,6,0" VerticalAlignment="Center" Content="Run Bertahap (Party)" IsVisible="{Binding HasChapters}" Click="MatrixRunStaged_Click" Tag="{Binding}" ToolTip.Tip="Jalankan chapter demi chapter secara party: akun selesai otomatis bantu yang belum, tidak saling meninggalkan" />
+                                                        <Button Grid.Column="4" Classes="skua-button skua-primary" Height="28" Padding="10,0" Margin="0,0,6,0" VerticalAlignment="Center" Content="Run di Akun Kurang" IsVisible="{Binding CanRunMissing}" Click="MatrixRunMissing_Click" Tag="{Binding}" />
+                                                        <Button Grid.Column="5" Classes="skua-button" Height="28" Padding="10,0" VerticalAlignment="Center" Content="Run Semua" Click="MatrixRunAll_Click" Tag="{Binding}" />
+                                                    </Grid>
+
+                                                    <!-- Expandable Per-Chapter List -->
+                                                    <Border IsVisible="{Binding IsChaptersExpanded}"
+                                                            Background="{DynamicResource SkuaSurfaceBrush}"
+                                                            BorderBrush="{DynamicResource SkuaBorderBrush}"
+                                                            BorderThickness="1"
+                                                            CornerRadius="6"
+                                                            Padding="8">
+                                                        <ItemsControl ItemsSource="{Binding Chapters}">
+                                                            <ItemsControl.ItemTemplate>
+                                                                <DataTemplate x:DataType="local:ChapterMatrixRow">
+                                                                    <Border BorderBrush="{DynamicResource SkuaBorderBrush}"
+                                                                            BorderThickness="0,0,0,1"
+                                                                            Padding="4,5">
+                                                                        <Grid ColumnDefinitions="*,Auto,Auto">
+                                                                            <StackPanel Grid.Column="0" Spacing="1" Margin="0,0,8,0">
+                                                                                <TextBlock Text="{Binding Title}" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource SkuaTextBrush}" />
+                                                                                <TextBlock Text="{Binding Breakdown}" FontSize="10" Foreground="{DynamicResource SkuaMutedTextBrush}" TextWrapping="Wrap" />
+                                                                            </StackPanel>
+                                                                            <Border Grid.Column="1" Background="{Binding StateBrush}" CornerRadius="4" Padding="6,2" VerticalAlignment="Center" Margin="0,0,8,0">
+                                                                                <TextBlock Text="{Binding StateLabel}" FontSize="9" FontWeight="Bold" Foreground="White" />
+                                                                            </Border>
+                                                                            <Button Grid.Column="2" Classes="skua-button skua-primary" Height="24" Padding="8,0" FontSize="10" VerticalAlignment="Center" Content="Start (+Carry)" Click="ChapterRunCarry_Click" Tag="{Binding}" />
+                                                                        </Grid>
+                                                                    </Border>
+                                                                </DataTemplate>
+                                                            </ItemsControl.ItemTemplate>
+                                                        </ItemsControl>
+                                                    </Border>
+                                                </StackPanel>
                                             </Border>
                                         </DataTemplate>
                                     </ItemsControl.ItemTemplate>

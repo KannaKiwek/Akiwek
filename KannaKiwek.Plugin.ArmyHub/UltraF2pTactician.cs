@@ -37,7 +37,7 @@ public static class UltraF2pTactician
     private static readonly string[] GenericF2pDps =
     [
         "King's Echo", "Legion Revenant", "Chaos Avenger", "Verus DoomKnight",
-        "Void Highlord", "Dragon of Time", "LightCaster", "StoneCrusher", "ShadowWeaver of Time"
+        "Void Highlord", "Dragon of Time", "LightCaster", "StoneCrusher"
     ];
 
     private static readonly Dictionary<string, UltraTacticMeta> PresetTactics = new(StringComparer.OrdinalIgnoreCase)
@@ -204,6 +204,26 @@ public static class UltraF2pTactician
     public static UltraTacticMeta? GetTacticMeta(string presetId)
     {
         return PresetTactics.TryGetValue(presetId ?? string.Empty, out UltraTacticMeta? meta) ? meta : null;
+    }
+
+    public static string? MapProgressionIdToPresetId(string progressionItemId)
+    {
+        return (progressionItemId ?? string.Empty).ToLowerInvariant() switch
+        {
+            "ult_dailies" => "ultra_dailies_f2p",
+            "ult_ezrajal" => "ultra_ezrajal",
+            "ult_warden" => "ultra_warden",
+            "ult_engineer" => "ultra_engineer",
+            "ult_tyndarius" => "ultra_tyndarius",
+            "ult_drakath" => "champion_drakath",
+            "ult_drago" => "ultra_drago",
+            "ult_dage" => "ultra_dage",
+            "ult_nulgath" => "ultra_nulgath",
+            "ult_darkon" => "ultra_darkon",
+            "ult_speaker" => "ultra_speaker",
+            "ult_gramiel" => "ultra_gramiel",
+            _ => null
+        };
     }
 
     public static bool TryGetClassFarmScript(string className, out string relativeScriptPath)

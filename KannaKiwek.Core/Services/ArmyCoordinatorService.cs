@@ -22,6 +22,11 @@ public sealed class ArmyCoordinatorService : IArmyCoordinatorService
     private static readonly TimeSpan StaleThreshold = TimeSpan.FromSeconds(10);
     private static readonly TimeSpan CommandExpiry = TimeSpan.FromSeconds(30);
 
+    private static readonly HashSet<string> PrepSafeMaps = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "alchemyacademy", "spellcraft", "forge", "museum", "battleon", "yulgar", "house", "classhalla", "classhallb", "classhallc"
+    };
+
     private static readonly string[] TrackedConsumableNames =
     [
         "Scroll of Enrage",
@@ -129,6 +134,8 @@ public sealed class ArmyCoordinatorService : IArmyCoordinatorService
     private int _carryMoveInFlight;
     private DateTime _lastSupportMoveUtc = DateTime.MinValue;
     private int _supportMoveInFlight;
+    private DateTime _stagedStepDispatchedUtc = DateTime.MinValue;
+    private DateTime _stagedStepAllIdleSinceUtc = DateTime.MinValue;
 
     private volatile string _activeCommandActivity = string.Empty;
     private volatile bool _activeCommandBusy;
@@ -598,6 +605,12 @@ public sealed class ArmyCoordinatorService : IArmyCoordinatorService
                 return;
 
             string curMap = (bot.Map.Name ?? string.Empty).Trim();
+            if (bot.Manager.ScriptRunning && PrepSafeMaps.Contains(curMap))
+            {
+                _lastDriftDetectedUtc = DateTime.MinValue;
+                return;
+            }
+
             int curRoom = bot.Map.RoomNumber;
             bool mapMismatch = !string.Equals(curMap, config.GuardMap, StringComparison.OrdinalIgnoreCase);
             bool roomMismatch = config.GuardRoom > 0 && curRoom > 0 && curRoom != config.GuardRoom;
@@ -654,6 +667,12 @@ public sealed class ArmyCoordinatorService : IArmyCoordinatorService
                 return;
 
             string curMap = (bot.Map.Name ?? string.Empty).Trim();
+            if (bot.Manager.ScriptRunning && PrepSafeMaps.Contains(curMap))
+            {
+                _lastDriftDetectedUtc = DateTime.MinValue;
+                return;
+            }
+
             int curRoom = bot.Map.RoomNumber;
             string targetCell = string.IsNullOrWhiteSpace(config.ReadyCell) ? "Enter" : config.ReadyCell;
             string targetPad = string.IsNullOrWhiteSpace(config.ReadyPad) ? "Spawn" : config.ReadyPad;
@@ -1057,8 +1076,11 @@ public sealed class ArmyCoordinatorService : IArmyCoordinatorService
             }
         }
 
+        // Staged sequential Story / Event Party Barrier
+        EvaluateStagedChapterQueue(members, config);
+
         // Auto-advance Sticky Focus-First target & auto-finish Carry Support
-        if (config.CarrySupportEnabled)
+        if (config.CarrySupportEnabled && !config.StagedQueueActive)
         {
             bool hasExplicit = config.CarryTargetUsernames.Count > 0;
             bool inGrace = _carryActivatedUtc != DateTime.MinValue && (DateTime.UtcNow - _carryActivatedUtc).TotalSeconds < 20;
@@ -1095,6 +1117,7 @@ public sealed class ArmyCoordinatorService : IArmyCoordinatorService
                 else if ((DateTime.UtcNow - _carryAllIdleSinceUtc).TotalSeconds >= 25)
                 {
                     string taskLabel = config.CarryTaskName;
+                    string nextScript = config.CarryNextScriptPath;
                     config.CarrySupportEnabled = false;
                     config.CarryTargetUsernames.Clear();
                     config.CarryActiveFocusUsername = string.Empty;
@@ -1102,13 +1125,20 @@ public sealed class ArmyCoordinatorService : IArmyCoordinatorService
                     config.CarryGoalItemName = string.Empty;
                     config.CarryGoalSlot = 0;
                     config.CarryGoalSlotValue = 0;
+                    config.CarryNextScriptPath = string.Empty;
                     SaveConfig(config);
                     AppendActivityLog($"Carry Support '{(string.IsNullOrWhiteSpace(taskLabel) ? "tim" : taskLabel)}' selesai otomatis.");
                     _carryAllIdleSinceUtc = DateTime.MinValue;
+
+                    if (!string.IsNullOrWhiteSpace(nextScript) && File.Exists(nextScript))
+                    {
+                        SendBroadcastCommand("RunScript", new Dictionary<string, string> { ["path"] = nextScript });
+                        AppendActivityLog($"Semua hero selesai difarming! Otomatis melanjutkan ke {Path.GetFileName(nextScript)}...");
+                    }
                 }
             }
         }
-        else
+        else if (!config.StagedQueueActive)
         {
             _carryAllIdleSinceUtc = DateTime.MinValue;
         }
@@ -1163,6 +1193,139 @@ public sealed class ArmyCoordinatorService : IArmyCoordinatorService
                 {
                     ["reason"] = $"Army Group Watchdog: stuck {m.StallSeconds}s"
                 });
+            }
+        }
+    }
+
+    private static bool IsStagedStepCompleteForMember(ArmyMemberTelemetry m, ArmyStagedChapterStep step)
+    {
+        return step.CheckSlot > 0
+            && step.CheckValue > 0
+            && m.TrackedSlotValues.TryGetValue(step.CheckSlot, out int v)
+            && v >= step.CheckValue;
+    }
+
+    private void EvaluateStagedChapterQueue(List<ArmyMemberTelemetry> members, ArmySharedConfig config)
+    {
+        if (!config.StagedQueueActive || config.StagedChapters.Count == 0)
+        {
+            _stagedStepAllIdleSinceUtc = DateTime.MinValue;
+            return;
+        }
+
+        if (config.StagedQueueDispatchedIndex != config.StagedQueueIndex)
+        {
+            int idx = Math.Max(0, config.StagedQueueIndex);
+            while (idx < config.StagedChapters.Count)
+            {
+                ArmyStagedChapterStep candidate = config.StagedChapters[idx];
+                bool fileExists = !string.IsNullOrWhiteSpace(candidate.ScriptPath) && File.Exists(candidate.ScriptPath);
+                bool allDone = candidate.CheckSlot > 0 && candidate.CheckValue > 0
+                    && members.All(m => IsStagedStepCompleteForMember(m, candidate));
+                if (fileExists && !allDone)
+                    break;
+                idx++;
+            }
+
+            if (idx >= config.StagedChapters.Count)
+            {
+                string qName = config.StagedQueueName;
+                config.StagedQueueActive = false;
+                config.StagedQueueDispatchedIndex = -1;
+                config.StagedQueueIndex = 0;
+                config.StagedChapters.Clear();
+                config.CarrySupportEnabled = false;
+                config.CarryTargetUsernames.Clear();
+                config.CarryActiveFocusUsername = string.Empty;
+                config.CarryTaskName = string.Empty;
+                config.CarryGoalItemName = string.Empty;
+                config.CarryGoalSlot = 0;
+                config.CarryGoalSlotValue = 0;
+                SaveConfig(config);
+                AppendActivityLog($"[Party Bertahap] Seluruh chapter '{qName}' SELESAI untuk semua akun!");
+                _stagedStepAllIdleSinceUtc = DateTime.MinValue;
+                return;
+            }
+
+            ArmyStagedChapterStep step = config.StagedChapters[idx];
+            List<ArmyMemberTelemetry> unfinished = step.CheckSlot > 0 && step.CheckValue > 0
+                ? members.Where(m => !IsStagedStepCompleteForMember(m, step)).ToList()
+                : members.ToList();
+
+            config.StagedQueueIndex = idx;
+            config.StagedQueueDispatchedIndex = idx;
+            config.RoomGuardEnabled = false;
+            config.CarrySupportEnabled = true;
+            config.CarryTaskName = $"{config.StagedQueueName} ({idx + 1}/{config.StagedChapters.Count}: {step.Name})";
+            config.CarryTargetUsernames = unfinished.Select(m => m.Username).ToList();
+            config.CarryActiveFocusUsername = config.CarryTargetUsernames.FirstOrDefault() ?? string.Empty;
+            config.CarryGoalItemName = string.Empty;
+            config.CarryGoalSlot = step.CheckSlot;
+            config.CarryGoalSlotValue = step.CheckValue;
+            config.CarryNextScriptPath = string.Empty;
+            if (step.CheckSlot > 0 && !config.ExtraTrackedSlots.Contains(step.CheckSlot))
+                config.ExtraTrackedSlots.Add(step.CheckSlot);
+            SaveConfig(config);
+
+            foreach (ArmyMemberTelemetry runner in unfinished)
+            {
+                SendTargetedCommand(runner.Pid, "RunScript", new Dictionary<string, string>
+                {
+                    ["path"] = step.ScriptPath
+                });
+            }
+
+            _stagedStepDispatchedUtc = DateTime.UtcNow;
+            _stagedStepAllIdleSinceUtc = DateTime.MinValue;
+            int helpersCount = members.Count - unfinished.Count;
+            AppendActivityLog($"[Party Bertahap {idx + 1}/{config.StagedChapters.Count}] '{step.Name}': {unfinished.Count} akun jalan, {helpersCount} akun bantu Carry (fokus {config.CarryActiveFocusUsername}).");
+            return;
+        }
+
+        int curIdx = config.StagedQueueIndex;
+        if (curIdx < 0 || curIdx >= config.StagedChapters.Count)
+        {
+            config.StagedQueueActive = false;
+            config.StagedQueueDispatchedIndex = -1;
+            SaveConfig(config);
+            return;
+        }
+
+        ArmyStagedChapterStep curStep = config.StagedChapters[curIdx];
+        bool allSlotsComplete = curStep.CheckSlot > 0 && curStep.CheckValue > 0
+            && members.All(m => IsStagedStepCompleteForMember(m, curStep));
+
+        if (allSlotsComplete)
+        {
+            AppendActivityLog($"[Party Bertahap {curIdx + 1}/{config.StagedChapters.Count}] '{curStep.Name}' tuntas! Lanjut chapter berikutnya...");
+            config.StagedQueueIndex = curIdx + 1;
+            SaveConfig(config);
+            _stagedStepAllIdleSinceUtc = DateTime.MinValue;
+            return;
+        }
+
+        if ((DateTime.UtcNow - _stagedStepDispatchedUtc).TotalSeconds >= 20)
+        {
+            bool anyRunnerActive = members.Any(m =>
+                config.CarryTargetUsernames.Contains(m.Username, StringComparer.OrdinalIgnoreCase) && m.ScriptRunning);
+
+            if (anyRunnerActive)
+            {
+                _stagedStepAllIdleSinceUtc = DateTime.MinValue;
+            }
+            else
+            {
+                if (_stagedStepAllIdleSinceUtc == DateTime.MinValue)
+                {
+                    _stagedStepAllIdleSinceUtc = DateTime.UtcNow;
+                }
+                else if ((DateTime.UtcNow - _stagedStepAllIdleSinceUtc).TotalSeconds >= 12)
+                {
+                    AppendActivityLog($"[Party Bertahap {curIdx + 1}/{config.StagedChapters.Count}] '{curStep.Name}' selesai di semua runner → lanjut chapter berikutnya...");
+                    config.StagedQueueIndex = curIdx + 1;
+                    SaveConfig(config);
+                    _stagedStepAllIdleSinceUtc = DateTime.MinValue;
+                }
             }
         }
     }

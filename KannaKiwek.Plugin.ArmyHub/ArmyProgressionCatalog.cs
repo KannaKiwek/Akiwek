@@ -17,7 +17,8 @@ public sealed record ArmyProgressionItem(
     int CheckSlot = 0,
     int CheckValue = 0,
     string CheckItemName = "",
-    bool RequireMembership = false);
+    bool RequireMembership = false,
+    string FolderPath = "");
 
 public static class ArmyProgressionCatalog
 {
@@ -53,6 +54,7 @@ public static class ArmyProgressionCatalog
     {
         List<ArmyProgressionItem> items = [];
         items.AddRange(BuildMonthlyEvents());
+        items.AddRange(GetStorySagas());
         items.AddRange(GetClasses());
         items.AddRange(GetBadges());
         items.AddRange(GetForgeEnhancements());
@@ -69,6 +71,7 @@ public static class ArmyProgressionCatalog
         int prevM = m == 1 ? 12 : m - 1;
         int prevY = m == 1 ? y - 1 : y;
 
+        List<(bool Active, ArmyProgressionItem Item)> list = [];
         foreach (SeasonalEventSeed ev in _seasonalEvents)
         {
             bool active = ev.ActiveMonths.Contains(m)
@@ -76,7 +79,7 @@ public static class ArmyProgressionCatalog
                     || new DateTime(prevY, prevM, 13).DayOfWeek == DayOfWeek.Friday));
 
             string badge = active ? "AKTIF BULAN INI" : "Off-Season";
-            yield return new ArmyProgressionItem(
+            list.Add((active, new ArmyProgressionItem(
                 $"ev_{ev.MapName}",
                 "Event Bulanan",
                 ev.Name,
@@ -85,9 +88,40 @@ public static class ArmyProgressionCatalog
                 ev.MapName,
                 0,
                 0,
-                string.Empty);
+                string.Empty,
+                false,
+                ev.Folder)));
         }
+
+        return list.OrderByDescending(x => x.Active).Select(x => x.Item);
     }
+
+    private static IEnumerable<ArmyProgressionItem> GetStorySagas() =>
+    [
+        Story("st_loc", "13 Lords of Chaos (Saga)", "Main AQW Chaos Saga (Escherion s/d Chaos Finale)", @"Story\LordsofChaos\00Complete13LOC.cs", "mobius", @"Story\LordsofChaos"),
+        Story("st_qom", "Queen of Monsters (Saga)", "Celestial Realm s/d Queen's Secrets (Per-Chapter)", @"Story\QueenofMonsters\0CompleteQOM.cs", "celestialrealm", @"Story\QueenofMonsters"),
+        Story("st_tod", "Throne of Darkness", "Vaden, Xeven, Ziri, Paxton, Twig & Victor", @"Story\ThroneofDarkness\00CompleteThroneofDarkness.cs", "deathpit", @"Story\ThroneofDarkness"),
+        Story("st_7dd", "7 Deadly Dragons", "Gluttony, Pride, Greed, Sloth, Lust, Envy, Wrath", @"Story\7DeadlyDragons\00SevenDeadlyDragons.cs", "sloth", @"Story\7DeadlyDragons"),
+        Story("st_sep", "Sepulchure's Saga", "Sepulchure Origin Stories (Doomwood / Shadowfall)", @"Story\SepulchureSaga\00CompleteSepulchureSaga.cs", "shadowfall", @"Story\SepulchureSaga"),
+        Story("st_dw", "Doomwood Saga (Part 1-3)", "Doomwood Forest s/d Thornsgarde", @"Story\Doomwood\0CompleteDoomwood.cs", "doomwood", @"Story\Doomwood"),
+        Story("st_sow", "Shadows of War (SoW)", "Darkon / Malgor Endgame Story Chain", @"Story\ShadowsOfWar\00DoAll.cs", "ruinedcrown", @"Story\ShadowsOfWar"),
+        Story("st_soc", "Shadows of Chaos (SoC)", "Prequel Saga to Shadows of War", @"Story\ShadowsOfChaos\00DoAllSoC.cs", "brightoak", @"Story\ShadowsOfChaos"),
+        Story("st_aor", "Age of Ruin (AoR)", "Post-Shadows of War Stories (Voice in the Sea, Cold Thunder)", @"Story\AgeOfRuin\00DoAll.cs", "sunlightzone", @"Story\AgeOfRuin"),
+        Story("st_darkon", "Elegy of Madness (Darkon)", "Eridani s/d The World (Prereq Ultra Darkon / Arcana)", @"Story\ElegyofMadness(Darkon)\0CompleteAll.cs", "eridani", @"Story\ElegyofMadness(Darkon)"),
+        Story("st_yokai", "Dragons of Yokai", "Yokai New Saga Chapters", @"Story\DragonsOfYokai\00DoAll.cs", "yokairealm", @"Story\DragonsOfYokai"),
+        Story("st_hb", "Hollowborn Story", "Shadowrealm & Hollowborn Chapters", @"Story\Hollowborn\00DoAll.cs", "shadowrealm", @"Story\Hollowborn"),
+        Story("st_fotia", "Isle of Fotia", "Fotia, Underworld, Seraphic Chapters", @"Story\IsleOfFotia\00DoAllIsleOfFotia.cs", "fotia", @"Story\IsleOfFotia"),
+        Story("st_fire", "Fireisland Saga", "Feverfew, Ashfall, Brimstone, Phoenix", @"Story\Fireisland\00DoAllFireisland.cs", "fireisland", @"Story\Fireisland"),
+        Story("st_dageisl", "Dage The Evil Island", "Dage Island & Underworld Story", @"Story\Legion\DageTheEvilIsland\00DoAllDageTheEvilIsland.cs", "underworld", @"Story\Legion\DageTheEvilIsland"),
+        Story("st_lyn", "Lynaria Saga", "Lynaria Story Chapters", @"Story\Lynaria\00DoAll.cs", "alteonbattle", @"Story\Lynaria"),
+        Story("st_memet", "Memet's Realm", "Memet Horror / Mogloween Related Story", @"Story\MemetsRealm\0DoAll.cs", "memetnightmare", @"Story\MemetsRealm"),
+        Story("st_oasis", "Oasis Saga", "Sandsea / Oasis Chapters", @"Story\Oasis\0Doall.cs", "sandsea", @"Story\Oasis"),
+        Story("st_sunset", "SunSet Saga", "SunSet Chapters", @"Story\SunSetSaga\00DoAll.cs", "sunsetdunes", @"Story\SunSetSaga"),
+        Story("st_all", "All Stories Master (0AllStories)", "Jalankan script master seluruh Story AQW", @"Story\0AllStories.cs", "battleon", "")
+    ];
+
+    private static ArmyProgressionItem Story(string id, string name, string sub, string script, string map, string folder)
+        => new(id, "Story (Party)", name, sub, script, map, 0, 0, string.Empty, false, folder);
 
     private static IEnumerable<ArmyProgressionItem> GetClasses() =>
     [
@@ -95,6 +129,11 @@ public static class ArmyProgressionCatalog
         Class("cls_lr", "Legion Revenant", "Top Tier AOE, Support & Ultra Taunter", @"Legion\Revenant\0LegionRevenant.cs", "underworld"),
         Class("cls_loo", "Lord Of Order", "Essential 4-Man Ultra Support (Daily Chain)", @"Dailies\LordOfOrder.cs", "battleon"),
         Class("cls_ap", "ArchPaladin", "Essential Ultra Healer / Damage Reduction", @"Good\ArchPaladin.cs", "darkthronehub"),
+        Class("cls_sc", "StoneCrusher", "Essential Ultra Buff / Haste / Taunt Support", @"Other\Classes\REP-based\StoneCrusher.cs", "arcangrove"),
+        Class("cls_cav", "Chaos Avenger", "Top Ultra Taunter & Champion Drakath Tank", @"Chaos\ChaosAvengerPreReqs.cs", "championdrakath"),
+        Class("cls_vdk", "Verus DoomKnight", "Top Ultra Debuff & DPS Class", @"Other\Classes\VerusDoomKnight.cs", "terminatemple"),
+        Class("cls_ke", "King's Echo", "High F2P Single-Target Burst DPS for Ultras", @"Other\Classes\KingsEcho.cs", "battleon"),
+        Class("cls_lc", "LightCaster", "Strong F2P Ultra Support / Healer / Darkon DPS", @"Other\Classes\LightCaster.cs", "celestialrealm"),
         Class("cls_dot", "Dragon of Time", "HP Scaling DPS & Forge Quest Prerequisite", @"Other\Classes\DragonOfTime.cs", "classhall"),
         Class("cls_ai", "Arcana Invoker", "Top Endgame DPS / AOE (Non-Insignia)", @"Other\Classes\ArcanaInvoker[Non-Insignia].cs", "arcana"),
         Class("cls_bb", "Blaze Binder", "Fast Early-Mid AOE Farmer", @"Other\Classes\BlazeBinder.cs", "fireforge"),
@@ -164,17 +203,18 @@ public static class ArmyProgressionCatalog
 
     private static IEnumerable<ArmyProgressionItem> GetUltraBosses() =>
     [
-        Ultra("ult_ezrajal", "Ultra Ezrajal (Daily)", "TimeInn Insignia", @"Ultras\UltraEzrajal.cs", "ultraezrajal"),
-        Ultra("ult_warden", "Ultra Warden (Daily)", "TimeInn Insignia", @"Ultras\UltraWarden.cs", "ultrawarden"),
-        Ultra("ult_engineer", "Ultra Engineer (Daily)", "TimeInn Insignia", @"Ultras\UltraEngineer.cs", "ultraengineer"),
-        Ultra("ult_tyndarius", "Ultra Tyndarius (Daily)", "Avatar Tyndarius Insignia", @"Ultras\UltraAvatarTyndarius.cs", "ultratyndarius"),
-        Ultra("ult_drakath", "Champion Drakath (Weekly)", "Drakath Insignia", @"Ultras\ChampionDrakath.cs", "championdrakath"),
-        Ultra("ult_drago", "Ultra Drago (Weekly)", "King Drago Insignia", @"Ultras\UltraDrago.cs", "ultradrago"),
-        Ultra("ult_dage", "Ultra Dage (Weekly)", "Dage Insignia", @"Ultras\UltraDage.cs", "ultradage"),
-        Ultra("ult_nulgath", "Ultra Nulgath (Weekly)", "Nulgath Insignia", @"Ultras\UltraNulgath.cs", "ultranulgath"),
-        Ultra("ult_darkon", "Ultra Darkon (Weekly)", "Darkon Insignia", @"Ultras\UltraDarkon.cs", "ultradarkon"),
-        Ultra("ult_speaker", "Ultra Speaker (Weekly)", "Malgor Insignia", @"Ultras\UltraSpeaker.cs", "ultraspeaker"),
-        Ultra("ult_gramiel", "Ultra Gramiel (Weekly)", "Gramiel Insignia", @"Ultras\UltraGramiel.cs", "ultragramiel")
+        Ultra("ult_dailies", "Ultra Dailies Trio + Tyndarius (F2P)", "Ezrajal + Warden + Engineer + Tyndarius (Auto Prep & Mekanik)", @"Ultrasv2\UltraDailies.cs", "timeinn"),
+        Ultra("ult_ezrajal", "Ultra Ezrajal (Daily F2P)", "TimeInn Insignia • Auto Pause CounterAttack", @"Ultrasv2\UltraEzrajalv2.cs", "ultraezrajal"),
+        Ultra("ult_warden", "Ultra Warden (Daily F2P)", "TimeInn Insignia • 2-Taunt Loop", @"Ultrasv2\UltraWardenv2.cs", "ultrawarden"),
+        Ultra("ult_engineer", "Ultra Engineer (Daily F2P)", "TimeInn Insignia • Drone Focus", @"Ultrasv2\UltraEngineerv2.cs", "ultraengineer"),
+        Ultra("ult_tyndarius", "Ultra Tyndarius (Daily F2P)", "Avatar Tyndarius Insignia • Orbs + 2-Taunt", @"Ultrasv2\UltraAvatarTyndariusv2.cs", "ultratyndarius"),
+        Ultra("ult_drakath", "Champion Drakath (Weekly F2P)", "Drakath Insignia • 2M Threshold Taunts", @"Ultrasv2\ChampionDrakathv2.cs", "championdrakath"),
+        Ultra("ult_drago", "Ultra Drago (Weekly F2P)", "King Drago Insignia • Minion Order + 2-Taunt", @"Ultrasv2\UltraDragov2.cs", "ultradrago"),
+        Ultra("ult_dage", "Ultra Dage (Weekly F2P)", "Dage Insignia • Health Vamp + Safe Platform", @"Ultrasv2\UltraDagev2.cs", "ultradage"),
+        Ultra("ult_nulgath", "Ultra Nulgath (Weekly F2P)", "Nulgath Insignia • Blade Focus + Enrage", @"Ultrasv2\UltraNulgathv2.cs", "ultranulgath"),
+        Ultra("ult_darkon", "Ultra Darkon (Weekly F2P)", "Darkon Insignia • 2-Taunt + Heal Sync", @"Ultrasv2\UltraDarkonv2.cs", "ultradarkon"),
+        Ultra("ult_speaker", "Ultra Speaker (Weekly F2P)", "Malgor Insignia • Zoning + 3-Taunt", @"Ultrasv2\UltraSpeakerv2.cs", "ultraspeaker"),
+        Ultra("ult_gramiel", "Ultra Gramiel (Weekly F2P)", "Gramiel Insignia • Crystal Shatter Sync", @"Ultrasv2\UltraGramielv2.cs", "ultragramiel")
     ];
 
     private static ArmyProgressionItem Ultra(string id, string name, string sub, string script, string map)

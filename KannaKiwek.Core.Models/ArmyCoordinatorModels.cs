@@ -257,6 +257,39 @@ public sealed class ArmySharedConfig
 
     [JsonPropertyName("CarryGoalSlotValue")]
     public int CarryGoalSlotValue { get; set; }
+
+    [JsonPropertyName("CarryNextScriptPath")]
+    public string CarryNextScriptPath { get; set; } = string.Empty;
+
+    [JsonPropertyName("StagedQueueActive")]
+    public bool StagedQueueActive { get; set; }
+
+    [JsonPropertyName("StagedQueueName")]
+    public string StagedQueueName { get; set; } = string.Empty;
+
+    [JsonPropertyName("StagedQueueIndex")]
+    public int StagedQueueIndex { get; set; }
+
+    [JsonPropertyName("StagedQueueDispatchedIndex")]
+    public int StagedQueueDispatchedIndex { get; set; } = -1;
+
+    [JsonPropertyName("StagedChapters")]
+    public List<ArmyStagedChapterStep> StagedChapters { get; set; } = new();
+}
+
+public sealed class ArmyStagedChapterStep
+{
+    [JsonPropertyName("Name")]
+    public string Name { get; set; } = string.Empty;
+
+    [JsonPropertyName("ScriptPath")]
+    public string ScriptPath { get; set; } = string.Empty;
+
+    [JsonPropertyName("CheckSlot")]
+    public int CheckSlot { get; set; }
+
+    [JsonPropertyName("CheckValue")]
+    public int CheckValue { get; set; }
 }
 
 public sealed class ArmyCommandEnvelope
