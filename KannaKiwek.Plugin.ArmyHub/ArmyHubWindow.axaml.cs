@@ -28,6 +28,7 @@ public partial class ArmyHubWindow : Window
     private List<ArmyProgressionItem> _progressionItems = [];
     private List<ArmyMemberTelemetry> _latestMembers = [];
     private readonly Dictionary<string, List<ArmyChapterEntry>> _chapterCache = new(StringComparer.OrdinalIgnoreCase);
+    private bool _chapterCacheIncludeMember;
     private readonly HashSet<string> _expandedMatrixIds = new(StringComparer.OrdinalIgnoreCase);
     private string _selectedCategory = "Event Bulanan";
     private Timer? _pollTimer;
@@ -1284,11 +1285,18 @@ public partial class ArmyHubWindow : Window
         if (string.IsNullOrWhiteSpace(item.FolderPath))
             return [];
 
+        List<ArmyMemberTelemetry> playing = _latestMembers.Where(m => m.Playing).ToList();
+        bool includeMember = playing.Count > 0 && playing.All(m => m.IsMember);
+        if (includeMember != _chapterCacheIncludeMember)
+        {
+            _chapterCache.Clear();
+            _chapterCacheIncludeMember = includeMember;
+        }
+
         if (!_chapterCache.TryGetValue(item.Id, out List<ArmyChapterEntry>? chapters))
         {
-            chapters = ArmyChapterService.DiscoverChapters(item.FolderPath);
+            chapters = ArmyChapterService.DiscoverChapters(item.FolderPath, includeMember);
             _chapterCache[item.Id] = chapters;
-            RegisterChapterSlotsToConfig(chapters);
         }
         return chapters;
     }
@@ -1299,17 +1307,41 @@ public partial class ArmyHubWindow : Window
             return;
 
         ArmySharedConfig cfg = _coordinator.LoadConfig();
-        bool added = false;
-        foreach (ArmyChapterEntry ch in chapters)
+        HashSet<int> itemBaseSlots = _progressionItems
+            .Where(i => i.CheckSlot > 0)
+            .Select(i => i.CheckSlot)
+            .ToHashSet();
+
+        List<int> chapterSlots = chapters
+            .Select(c => c.CheckSlot)
+            .Where(s => s > 0)
+            .Distinct()
+            .Take(24)
+            .ToList();
+
+        List<int> updated = itemBaseSlots.ToList();
+        foreach (int s in chapterSlots)
         {
-            if (ch.CheckSlot > 0 && !cfg.ExtraTrackedSlots.Contains(ch.CheckSlot))
+            if (!updated.Contains(s))
+                updated.Add(s);
+        }
+
+        if (updated.Count < 45)
+        {
+            foreach (int existing in cfg.ExtraTrackedSlots)
             {
-                cfg.ExtraTrackedSlots.Add(ch.CheckSlot);
-                added = true;
+                if (updated.Count >= 45)
+                    break;
+                if (existing > 0 && !updated.Contains(existing))
+                    updated.Add(existing);
             }
         }
-        if (added)
+
+        if (!updated.SequenceEqual(cfg.ExtraTrackedSlots))
+        {
+            cfg.ExtraTrackedSlots = updated;
             _coordinator.SaveConfig(cfg);
+        }
     }
 
     private void RefreshProgressionMatrix()
@@ -1394,6 +1426,11 @@ public partial class ArmyHubWindow : Window
         cfg.StagedQueueName = row.Name;
         cfg.StagedQueueIndex = 0;
         cfg.StagedQueueDispatchedIndex = -1;
+        cfg.StagedParticipantUsernames = playing
+            .Select(m => m.Username)
+            .Where(u => !string.IsNullOrWhiteSpace(u))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
         cfg.StagedChapters = chapters.Select(c => new ArmyStagedChapterStep
         {
             Name = c.Name,
@@ -1402,11 +1439,6 @@ public partial class ArmyHubWindow : Window
             CheckValue = c.CheckValue
         }).ToList();
 
-        foreach (ArmyChapterEntry c in chapters)
-        {
-            if (c.CheckSlot > 0 && !cfg.ExtraTrackedSlots.Contains(c.CheckSlot))
-                cfg.ExtraTrackedSlots.Add(c.CheckSlot);
-        }
         _coordinator.SaveConfig(cfg);
 
         _coordinator.AppendActivityLog($"Memulai Party Bertahap '{row.Name}' ({chapters.Count} chapter) — tidak saling meninggalkan!");
@@ -1596,6 +1628,12 @@ public partial class ArmyHubWindow : Window
             return;
         }
 
+        if (row.HasChapters)
+        {
+            MatrixRunStaged_Click(sender, e);
+            return;
+        }
+
         string fullPath = Path.Combine(ClientFileSources.SkuaScriptsDIR, row.Item.ScriptPath);
         if (!File.Exists(fullPath))
         {
@@ -1603,11 +1641,40 @@ public partial class ArmyHubWindow : Window
             return;
         }
 
+        List<ArmyMemberTelemetry> playing = _latestMembers.Where(m => m.Playing).ToList();
+        bool canAutoCarry = MatrixAutoCarryCheck?.IsChecked == true && !row.CanAlwaysRun;
+        if (canAutoCarry && row.MissingPids.Count > 0 && row.MissingPids.Count < playing.Count)
+        {
+            MatrixRunMissing_Click(sender, e);
+            return;
+        }
+
         bool isSingleRoomCategory = string.Equals(row.Item.Category, "Ultra Bosses", StringComparison.OrdinalIgnoreCase);
         ArmySharedConfig cfg = _coordinator.LoadConfig();
-        cfg.CarrySupportEnabled = false;
-        cfg.CarryTargetUsernames.Clear();
-        cfg.CarryTaskName = string.Empty;
+        if (canAutoCarry && playing.Count > 0)
+        {
+            cfg.CarrySupportEnabled = true;
+            cfg.CarryFocusOneTargetAtATime = CarryFocusOneCheck?.IsChecked != false;
+            cfg.CarryTaskName = row.Name;
+            cfg.CarryTargetUsernames = playing
+                .Where(m => row.MissingPids.Count == 0 || row.MissingPids.Contains(m.Pid))
+                .Select(m => m.Username)
+                .ToList();
+            cfg.CarryActiveFocusUsername = cfg.CarryTargetUsernames.FirstOrDefault() ?? string.Empty;
+            cfg.CarryGoalItemName = row.Item.CheckItemName;
+            cfg.CarryGoalSlot = row.Item.CheckSlot;
+            cfg.CarryGoalSlotValue = row.Item.CheckValue;
+        }
+        else
+        {
+            cfg.CarrySupportEnabled = false;
+            cfg.CarryTargetUsernames.Clear();
+            cfg.CarryActiveFocusUsername = string.Empty;
+            cfg.CarryTaskName = string.Empty;
+            cfg.CarryGoalItemName = string.Empty;
+            cfg.CarryGoalSlot = 0;
+            cfg.CarryGoalSlotValue = 0;
+        }
 
         if (isSingleRoomCategory && MatrixAutoSyncRoomCheck.IsChecked == true && !string.IsNullOrWhiteSpace(row.Item.MapName))
         {

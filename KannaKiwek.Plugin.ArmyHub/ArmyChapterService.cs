@@ -92,7 +92,7 @@ public static partial class ArmyChapterService
         }
     }
 
-    public static List<ArmyChapterEntry> DiscoverChapters(string relativeFolder)
+    public static List<ArmyChapterEntry> DiscoverChapters(string relativeFolder, bool includeMember = false)
     {
         if (string.IsNullOrWhiteSpace(relativeFolder))
             return [];
@@ -123,6 +123,9 @@ public static partial class ArmyChapterService
             }
 
             if (IsWrapperExcluded(name))
+                continue;
+
+            if (!includeMember && IsMemberOnlyPath(rel))
                 continue;
 
             chapterFiles.Add((f, name, rel, content));
@@ -185,6 +188,14 @@ public static partial class ArmyChapterService
             .OrderBy(e => NaturalSortKey(Path.GetDirectoryName(e.RelativeScriptPath) ?? string.Empty))
             .ThenBy(e => NaturalSortKey(e.Name))
             .ToList();
+    }
+
+    private static bool IsMemberOnlyPath(string relativePath)
+    {
+        return relativePath.Contains("[mem]", StringComparison.OrdinalIgnoreCase)
+            || relativePath.Contains("[member]", StringComparison.OrdinalIgnoreCase)
+            || relativePath.Contains("[upholder]", StringComparison.OrdinalIgnoreCase)
+            || relativePath.Contains("(mem)", StringComparison.OrdinalIgnoreCase);
     }
 
     private static bool IsWrapperExcluded(string fileName)

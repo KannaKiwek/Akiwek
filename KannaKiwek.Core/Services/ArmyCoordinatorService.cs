@@ -9,6 +9,7 @@ using System.Threading.Tasks;
 using Skua.Core.Interfaces;
 using Skua.Core.Interfaces.Services;
 using Skua.Core.Models;
+using Skua.Core.Models.Monsters;
 
 namespace Skua.Core.Services;
 
@@ -19,7 +20,7 @@ namespace Skua.Core.Services;
 public sealed class ArmyCoordinatorService : IArmyCoordinatorService
 {
     private static readonly JsonSerializerOptions _jsonOptions = new() { WriteIndented = false };
-    private static readonly TimeSpan StaleThreshold = TimeSpan.FromSeconds(10);
+    private static readonly TimeSpan StaleThreshold = TimeSpan.FromSeconds(30);
     private static readonly TimeSpan CommandExpiry = TimeSpan.FromSeconds(30);
 
     private static readonly HashSet<string> PrepSafeMaps = new(StringComparer.OrdinalIgnoreCase)
@@ -136,6 +137,10 @@ public sealed class ArmyCoordinatorService : IArmyCoordinatorService
     private int _supportMoveInFlight;
     private DateTime _stagedStepDispatchedUtc = DateTime.MinValue;
     private DateTime _stagedStepAllIdleSinceUtc = DateTime.MinValue;
+    private DateTime _stagedParticipantsWaitSinceUtc = DateTime.MinValue;
+    private bool _bankLoadedOnce;
+    private string _lastCarryAssistLoggedKey = string.Empty;
+    private bool _prunedBloatedSlotsThisSession;
 
     private volatile string _activeCommandActivity = string.Empty;
     private volatile bool _activeCommandBusy;
@@ -383,8 +388,14 @@ public sealed class ArmyCoordinatorService : IArmyCoordinatorService
         {
             UpdateDeathAndStallTracking(bot);
 
-            if (_tickCount == 1 || _tickCount % 4 == 0)
+            if (_tickCount == 1 || _tickCount % 12 == 0)
+            {
                 RefreshSlowInventoryAndSlots(bot, config);
+            }
+            else if (_tickCount % 2 == 0)
+            {
+                RefreshActiveGoalSlot(bot, config);
+            }
 
             EvaluateAutoServerSync(bot, config);
             EvaluateRoomGuard(bot, config);
@@ -398,6 +409,8 @@ public sealed class ArmyCoordinatorService : IArmyCoordinatorService
             _carryModeActive = false;
             _carryTargetUsername = string.Empty;
             _lastServerMismatchUtc = DateTime.MinValue;
+            _bankLoadedOnce = false;
+            _lastCarryAssistLoggedKey = string.Empty;
         }
 
         ArmyMemberTelemetry telemetry = BuildTelemetrySnapshot(bot, config, playing, relogging);
@@ -439,11 +452,86 @@ public sealed class ArmyCoordinatorService : IArmyCoordinatorService
         }
     }
 
+    private void RefreshActiveGoalSlot(IScriptInterface bot, ArmySharedConfig config)
+    {
+        int activeSlot = config.CarryGoalSlot;
+        if (activeSlot <= 0 && config.StagedQueueActive
+            && config.StagedQueueIndex >= 0
+            && config.StagedQueueIndex < config.StagedChapters.Count)
+        {
+            activeSlot = config.StagedChapters[config.StagedQueueIndex].CheckSlot;
+        }
+
+        if (activeSlot <= 0)
+            return;
+
+        try
+        {
+            int val = bot.Flash.CallGameFunction<int>("world.getQuestValue", activeSlot);
+            _cachedSlotValues[activeSlot] = val;
+        }
+        catch { }
+    }
+
     private void RefreshSlowInventoryAndSlots(IScriptInterface bot, ArmySharedConfig config)
     {
+        if (!_prunedBloatedSlotsThisSession && config.ExtraTrackedSlots.Count > 45)
+        {
+            _prunedBloatedSlotsThisSession = true;
+            HashSet<int> keep = new();
+            if (config.CarryGoalSlot > 0)
+                keep.Add(config.CarryGoalSlot);
+            if (config.StagedQueueActive)
+            {
+                foreach (ArmyStagedChapterStep st in config.StagedChapters)
+                {
+                    if (st.CheckSlot > 0)
+                        keep.Add(st.CheckSlot);
+                }
+            }
+
+            List<int> trimmed = config.ExtraTrackedSlots
+                .Where(s => s > 0 && keep.Contains(s))
+                .Distinct()
+                .ToList();
+
+            if (trimmed.Count < 45)
+            {
+                foreach (int s in config.ExtraTrackedSlots.Where(s => s > 0).Reverse())
+                {
+                    if (trimmed.Count >= 45)
+                        break;
+                    if (!trimmed.Contains(s))
+                        trimmed.Add(s);
+                }
+            }
+
+            if (IsLeaderTab(bot, config) && trimmed.Count < config.ExtraTrackedSlots.Count)
+            {
+                int oldCount = config.ExtraTrackedSlots.Count;
+                config.ExtraTrackedSlots = trimmed;
+                SaveConfig(config);
+                AppendActivityLog($"[ArmyHub] Merapikan ExtraTrackedSlots ({oldCount} → {trimmed.Count}) agar Flash tidak lag.");
+            }
+            else
+            {
+                config.ExtraTrackedSlots = trimmed;
+            }
+        }
+
         Dictionary<string, int> consumables = new(StringComparer.OrdinalIgnoreCase);
         bool bankLoaded = false;
-        try { bankLoaded = bot.Bank.Loaded; } catch { }
+        try
+        {
+            bankLoaded = bot.Bank.Loaded;
+            if (!bankLoaded && !_bankLoadedOnce)
+            {
+                _bankLoadedOnce = true;
+                try { bot.Bank.Load(true); } catch { }
+                bankLoaded = bot.Bank.Loaded;
+            }
+        }
+        catch { }
 
         foreach (string item in TrackedConsumableNames)
         {
@@ -1017,10 +1105,31 @@ public sealed class ArmyCoordinatorService : IArmyCoordinatorService
             }
             else
             {
-                bool hasMonsters = target.InCombat || ((bot.Monsters.CurrentAvailableMonsters?.Count ?? 0) > 0);
+                IReadOnlyList<Monster>? availMonsters = null;
+                try { availMonsters = bot.Monsters.CurrentAvailableMonsters; } catch { }
+                bool hasMonsters = target.InCombat || ((availMonsters?.Count ?? 0) > 0);
                 if (hasMonsters && !bot.Auto.IsRunning)
                 {
-                    try { bot.Auto.StartAutoAttack(); } catch { }
+                    try
+                    {
+                        int[]? cellMapIds = availMonsters?
+                            .Where(m => m.Alive && m.HP > 0)
+                            .Select(m => m.MapID)
+                            .Where(id => id > 0)
+                            .ToArray();
+                        bot.Auto.StartAutoAttack(manualMapIDs: cellMapIds is { Length: > 0 } ? cellMapIds : null);
+                        if (isCarry)
+                        {
+                            string selfLabel = string.IsNullOrWhiteSpace(bot.Player.Username) ? $"PID {Environment.ProcessId}" : bot.Player.Username;
+                            string logKey = $"{bot.Map.FullName}|{bot.Player.Cell}|{target.Username}";
+                            if (!string.Equals(_lastCarryAssistLoggedKey, logKey, StringComparison.OrdinalIgnoreCase))
+                            {
+                                _lastCarryAssistLoggedKey = logKey;
+                                AppendActivityLog($"[{selfLabel}] Carry menyerang monster di /{bot.Map.FullName} [{bot.Player.Cell}] bersama {target.Username}.");
+                            }
+                        }
+                    }
+                    catch { }
                 }
                 else if (!hasMonsters && bot.Auto.IsRunning)
                 {
@@ -1210,7 +1319,64 @@ public sealed class ArmyCoordinatorService : IArmyCoordinatorService
         if (!config.StagedQueueActive || config.StagedChapters.Count == 0)
         {
             _stagedStepAllIdleSinceUtc = DateTime.MinValue;
+            _stagedParticipantsWaitSinceUtc = DateTime.MinValue;
             return;
+        }
+
+        List<string> expectedParticipants = config.StagedParticipantUsernames
+            .Where(u => !string.IsNullOrWhiteSpace(u))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        List<ArmyMemberTelemetry> participants = expectedParticipants.Count > 0
+            ? members.Where(m => expectedParticipants.Contains(m.Username, StringComparer.OrdinalIgnoreCase)).ToList()
+            : members;
+
+        if (expectedParticipants.Count > 0)
+        {
+            List<string> missingPlaying = expectedParticipants
+                .Where(u => !members.Any(m => string.Equals(m.Username, u, StringComparison.OrdinalIgnoreCase)))
+                .ToList();
+
+            if (missingPlaying.Count > 0)
+            {
+                _stagedStepAllIdleSinceUtc = DateTime.MinValue;
+                List<ArmyMemberTelemetry> allLive = ReadLiveMembers();
+                bool anyStillPresentNotPlaying = missingPlaying.Any(u =>
+                    allLive.Any(m => string.Equals(m.Username, u, StringComparison.OrdinalIgnoreCase)));
+
+                if (anyStillPresentNotPlaying)
+                {
+                    _stagedParticipantsWaitSinceUtc = DateTime.MinValue;
+                    return;
+                }
+
+                if (_stagedParticipantsWaitSinceUtc == DateTime.MinValue)
+                {
+                    _stagedParticipantsWaitSinceUtc = DateTime.UtcNow;
+                    return;
+                }
+
+                if ((DateTime.UtcNow - _stagedParticipantsWaitSinceUtc).TotalSeconds < 45)
+                    return;
+
+                config.StagedParticipantUsernames = expectedParticipants
+                    .Where(u => !missingPlaying.Contains(u, StringComparer.OrdinalIgnoreCase))
+                    .ToList();
+                SaveConfig(config);
+                _stagedParticipantsWaitSinceUtc = DateTime.MinValue;
+                AppendActivityLog($"[Party Bertahap] Melepas {string.Join(", ", missingPlaying)} dari antrian karena offline >45 detik.");
+
+                participants = config.StagedParticipantUsernames.Count > 0
+                    ? members.Where(m => config.StagedParticipantUsernames.Contains(m.Username, StringComparer.OrdinalIgnoreCase)).ToList()
+                    : members;
+                if (participants.Count == 0)
+                    return;
+            }
+            else
+            {
+                _stagedParticipantsWaitSinceUtc = DateTime.MinValue;
+            }
         }
 
         if (config.StagedQueueDispatchedIndex != config.StagedQueueIndex)
@@ -1221,7 +1387,8 @@ public sealed class ArmyCoordinatorService : IArmyCoordinatorService
                 ArmyStagedChapterStep candidate = config.StagedChapters[idx];
                 bool fileExists = !string.IsNullOrWhiteSpace(candidate.ScriptPath) && File.Exists(candidate.ScriptPath);
                 bool allDone = candidate.CheckSlot > 0 && candidate.CheckValue > 0
-                    && members.All(m => IsStagedStepCompleteForMember(m, candidate));
+                    && participants.Count > 0
+                    && participants.All(m => IsStagedStepCompleteForMember(m, candidate));
                 if (fileExists && !allDone)
                     break;
                 idx++;
@@ -1234,6 +1401,7 @@ public sealed class ArmyCoordinatorService : IArmyCoordinatorService
                 config.StagedQueueDispatchedIndex = -1;
                 config.StagedQueueIndex = 0;
                 config.StagedChapters.Clear();
+                config.StagedParticipantUsernames.Clear();
                 config.CarrySupportEnabled = false;
                 config.CarryTargetUsernames.Clear();
                 config.CarryActiveFocusUsername = string.Empty;
@@ -1249,8 +1417,8 @@ public sealed class ArmyCoordinatorService : IArmyCoordinatorService
 
             ArmyStagedChapterStep step = config.StagedChapters[idx];
             List<ArmyMemberTelemetry> unfinished = step.CheckSlot > 0 && step.CheckValue > 0
-                ? members.Where(m => !IsStagedStepCompleteForMember(m, step)).ToList()
-                : members.ToList();
+                ? participants.Where(m => !IsStagedStepCompleteForMember(m, step)).ToList()
+                : participants.ToList();
 
             config.StagedQueueIndex = idx;
             config.StagedQueueDispatchedIndex = idx;
@@ -1277,7 +1445,7 @@ public sealed class ArmyCoordinatorService : IArmyCoordinatorService
 
             _stagedStepDispatchedUtc = DateTime.UtcNow;
             _stagedStepAllIdleSinceUtc = DateTime.MinValue;
-            int helpersCount = members.Count - unfinished.Count;
+            int helpersCount = participants.Count - unfinished.Count;
             AppendActivityLog($"[Party Bertahap {idx + 1}/{config.StagedChapters.Count}] '{step.Name}': {unfinished.Count} akun jalan, {helpersCount} akun bantu Carry (fokus {config.CarryActiveFocusUsername}).");
             return;
         }
@@ -1287,13 +1455,15 @@ public sealed class ArmyCoordinatorService : IArmyCoordinatorService
         {
             config.StagedQueueActive = false;
             config.StagedQueueDispatchedIndex = -1;
+            config.StagedParticipantUsernames.Clear();
             SaveConfig(config);
             return;
         }
 
         ArmyStagedChapterStep curStep = config.StagedChapters[curIdx];
         bool allSlotsComplete = curStep.CheckSlot > 0 && curStep.CheckValue > 0
-            && members.All(m => IsStagedStepCompleteForMember(m, curStep));
+            && participants.Count > 0
+            && participants.All(m => IsStagedStepCompleteForMember(m, curStep));
 
         if (allSlotsComplete)
         {
@@ -1306,7 +1476,7 @@ public sealed class ArmyCoordinatorService : IArmyCoordinatorService
 
         if ((DateTime.UtcNow - _stagedStepDispatchedUtc).TotalSeconds >= 20)
         {
-            bool anyRunnerActive = members.Any(m =>
+            bool anyRunnerActive = participants.Any(m =>
                 config.CarryTargetUsernames.Contains(m.Username, StringComparer.OrdinalIgnoreCase) && m.ScriptRunning);
 
             if (anyRunnerActive)
@@ -1910,7 +2080,7 @@ public sealed class ArmyCoordinatorService : IArmyCoordinatorService
         }
 
         string dest = roomNumber > 0 ? $"{mapName}-{roomNumber}" : mapName;
-        try { bot.Map.JoinPacket(dest, cell, pad); } catch { }
+        try { bot.Map.JoinPacket(dest, "Enter", "Spawn"); } catch { }
 
         for (int i = 0; i < 20; i++)
         {

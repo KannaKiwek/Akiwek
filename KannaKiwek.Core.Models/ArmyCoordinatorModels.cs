@@ -275,6 +275,9 @@ public sealed class ArmySharedConfig
 
     [JsonPropertyName("StagedChapters")]
     public List<ArmyStagedChapterStep> StagedChapters { get; set; } = new();
+
+    [JsonPropertyName("StagedParticipantUsernames")]
+    public List<string> StagedParticipantUsernames { get; set; } = new();
 }
 
 public sealed class ArmyStagedChapterStep
