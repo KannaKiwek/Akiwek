@@ -1,0 +1,149 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:materialIcons="clr-namespace:Material.Icons.Avalonia;assembly=Material.Icons.Avalonia"
+             mc:Ignorable="d" d:DesignWidth="940" d:DesignHeight="580"
+             x:Class="Skua.Manager.Avalonia.UserControls.ProgressionRecapUserControl">
+    <TabControl Margin="8">
+        <!-- SUB-TAB 1: F2P Account Roadmap & Prerequisite Planner -->
+        <TabItem Header="F2P Roadmap Planner">
+            <Grid Margin="6,8,6,4" RowDefinitions="Auto,*" RowSpacing="10">
+                <Border Grid.Row="0" Classes="card" Padding="12,10">
+                    <StackPanel Spacing="8">
+                        <Grid ColumnDefinitions="Auto,*,Auto,Auto,Auto" ColumnSpacing="8">
+                            <TextBlock Grid.Column="0" Classes="section-label" Text="TARGET TIM F2P:" VerticalAlignment="Center" />
+                            <ComboBox Grid.Column="1" ItemsSource="{Binding Goals}" SelectedItem="{Binding SelectedGoal}" HorizontalAlignment="Stretch" />
+                            <Button Grid.Column="2" Classes="skua-button" Command="{Binding RefreshAllCommand}">
+                                <StackPanel Orientation="Horizontal" Spacing="5">
+                                    <materialIcons:MaterialIcon Kind="Refresh" Width="15" Height="15" />
+                                    <TextBlock Text="Refresh" />
+                                </StackPanel>
+                            </Button>
+                            <Button Grid.Column="3" Classes="skua-button skua-primary" Command="{Binding FarmMissingWithCarryCommand}" ToolTip.Tip="Jalankan farming di akun yang kurang, akun yang sudah siap otomatis Carry">
+                                <StackPanel Orientation="Horizontal" Spacing="5">
+                                    <materialIcons:MaterialIcon Kind="SwordCross" Width="15" Height="15" />
+                                    <TextBlock Text="Farm Missing (+Carry)" FontWeight="SemiBold" />
+                                </StackPanel>
+                            </Button>
+                            <Button Grid.Column="4" Classes="skua-button" Command="{Binding QueueMissingInArmyQueueCommand}" ToolTip.Tip="Tambahkan akun yang kurang sebagai step baru di Army Queue">
+                                <StackPanel Orientation="Horizontal" Spacing="5">
+                                    <materialIcons:MaterialIcon Kind="PlaylistPlus" Width="15" Height="15" />
+                                    <TextBlock Text="Send to Queue" />
+                                </StackPanel>
+                            </Button>
+                        </Grid>
+                        <Grid ColumnDefinitions="*,Auto">
+                            <TextBlock Grid.Column="0" Text="{Binding RoadmapSummaryText}" FontSize="11.5" FontWeight="SemiBold" Foreground="#7CF2C5" />
+                            <TextBlock Grid.Column="1" Text="{Binding RoadmapActionStatus}" FontSize="11" Foreground="#FFD54F" />
+                        </Grid>
+                    </StackPanel>
+                </Border>
+
+                <Border Grid.Row="1" Classes="option-list">
+                    <Grid RowDefinitions="Auto,*">
+                        <Border Grid.Row="0" Height="30" Background="{DynamicResource SkuaSurfaceAltBrush}"
+                                BorderBrush="{DynamicResource SkuaBorderBrush}" BorderThickness="0,0,0,1">
+                            <Grid ColumnDefinitions="145,55,120,105,*,140">
+                                <TextBlock Grid.Column="0" Classes="section-label" Text="ACCOUNT" Margin="12,0" />
+                                <TextBlock Grid.Column="1" Classes="section-label" Text="LV" HorizontalAlignment="Center" />
+                                <TextBlock Grid.Column="2" Classes="section-label" Text="PROGRESS" Margin="6,0" />
+                                <TextBlock Grid.Column="3" Classes="section-label" Text="STATUS" HorizontalAlignment="Center" />
+                                <TextBlock Grid.Column="4" Classes="section-label" Text="KEKURANGAN / REAGENT PREREQ" Margin="6,0" />
+                                <TextBlock Grid.Column="5" Classes="section-label" Text="NEXT SCRIPT" Margin="6,0" />
+                            </Grid>
+                        </Border>
+                        <ListBox Grid.Row="1" ItemsSource="{Binding RoadmapRows}" Background="Transparent" BorderThickness="0">
+                            <ListBox.ItemTemplate>
+                                <DataTemplate>
+                                    <Grid ColumnDefinitions="145,55,120,105,*,140" MinHeight="40">
+                                        <TextBlock Grid.Column="0" Text="{Binding Username}" Margin="12,0" FontWeight="SemiBold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                                        <TextBlock Grid.Column="1" Text="{Binding Level}" FontSize="11" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                        <StackPanel Grid.Column="2" Margin="6,0" VerticalAlignment="Center" Spacing="2">
+                                            <ProgressBar Minimum="0" Maximum="100" Value="{Binding ProgressPercent}" Height="6" />
+                                            <TextBlock Text="{Binding ProgressPercent, StringFormat='{}{0}%'}" FontSize="10" Foreground="{DynamicResource SkuaMutedTextBrush}" />
+                                        </StackPanel>
+                                        <Border Grid.Column="3" Classes="chip" HorizontalAlignment="Center" VerticalAlignment="Center" Classes.success="{Binding IsReady}">
+                                            <TextBlock Text="{Binding StatusBadge}" FontSize="9.5" />
+                                        </Border>
+                                        <TextBlock Grid.Column="4" Text="{Binding MissingSummary}" Margin="6,4" FontSize="11" VerticalAlignment="Center" TextWrapping="Wrap" />
+                                        <TextBlock Grid.Column="5" Text="{Binding RecommendedScriptLabel}" Margin="6,0" FontSize="10.5" VerticalAlignment="Center" Foreground="#81D4FA" TextTrimming="CharacterEllipsis" />
+                                    </Grid>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+                    </Grid>
+                </Border>
+            </Grid>
+        </TabItem>
+
+        <!-- SUB-TAB 2: AFK Session Recap & Farming Rate Tracker -->
+        <TabItem Header="AFK Session Recap">
+            <Grid Margin="6,8,6,4" RowDefinitions="Auto,*,Auto" RowSpacing="10">
+                <Border Grid.Row="0" Classes="card" Padding="12,10">
+                    <Grid ColumnDefinitions="Auto,Auto,Auto,Auto,*,Auto,Auto" ColumnSpacing="16">
+                        <StackPanel Grid.Column="0">
+                            <TextBlock Classes="section-label" Text="DURASI AFK" />
+                            <TextBlock Text="{Binding SessionDurationText}" FontSize="16" FontWeight="Bold" Foreground="#81D4FA" />
+                        </StackPanel>
+                        <StackPanel Grid.Column="1">
+                            <TextBlock Classes="section-label" Text="GOLD DIDAPAT" />
+                            <TextBlock Text="{Binding TotalGoldGainText}" FontSize="16" FontWeight="Bold" Foreground="#FFD54F" />
+                        </StackPanel>
+                        <StackPanel Grid.Column="2">
+                            <TextBlock Classes="section-label" Text="REAGENT / INSIGNIA" />
+                            <TextBlock Text="{Binding TotalItemGainText}" FontSize="16" FontWeight="Bold" Foreground="#7CF2C5" />
+                        </StackPanel>
+                        <StackPanel Grid.Column="3">
+                            <TextBlock Classes="section-label" Text="UNLOCK BARU" />
+                            <TextBlock Text="{Binding TotalUnlocksText}" FontSize="16" FontWeight="Bold" Foreground="#C4B5FD" />
+                        </StackPanel>
+                        <Border Grid.Column="4" />
+                        <Button Grid.Column="5" Classes="skua-button" Click="CopyRecapReport_Click">
+                            <StackPanel Orientation="Horizontal" Spacing="5">
+                                <materialIcons:MaterialIcon Kind="ContentCopy" Width="14" Height="14" />
+                                <TextBlock Text="Copy Recap" />
+                            </StackPanel>
+                        </Button>
+                        <Button Grid.Column="6" Classes="skua-button skua-primary" Command="{Binding ResetBaselineCommand}">
+                            <StackPanel Orientation="Horizontal" Spacing="5">
+                                <materialIcons:MaterialIcon Kind="Restart" Width="15" Height="15" />
+                                <TextBlock Text="Mulai Sesi Baru" FontWeight="SemiBold" />
+                            </StackPanel>
+                        </Button>
+                    </Grid>
+                </Border>
+
+                <Border Grid.Row="1" Classes="option-list">
+                    <Grid RowDefinitions="Auto,*">
+                        <Border Grid.Row="0" Height="30" Background="{DynamicResource SkuaSurfaceAltBrush}"
+                                BorderBrush="{DynamicResource SkuaBorderBrush}" BorderThickness="0,0,0,1">
+                            <Grid ColumnDefinitions="140,145,115,155,*">
+                                <TextBlock Grid.Column="0" Classes="section-label" Text="ACCOUNT" Margin="12,0" />
+                                <TextBlock Grid.Column="1" Classes="section-label" Text="LIVE STATUS" Margin="6,0" />
+                                <TextBlock Grid.Column="2" Classes="section-label" Text="LEVEL" Margin="6,0" />
+                                <TextBlock Grid.Column="3" Classes="section-label" Text="GOLD / RATE" Margin="6,0" />
+                                <TextBlock Grid.Column="4" Classes="section-label" Text="HASIL FARMING &amp; ETA" Margin="6,0" />
+                            </Grid>
+                        </Border>
+                        <ListBox Grid.Row="1" ItemsSource="{Binding RecapRows}" Background="Transparent" BorderThickness="0">
+                            <ListBox.ItemTemplate>
+                                <DataTemplate>
+                                    <Grid ColumnDefinitions="140,145,115,155,*" MinHeight="42">
+                                        <TextBlock Grid.Column="0" Text="{Binding Username}" Margin="12,0" FontWeight="SemiBold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                                        <TextBlock Grid.Column="1" Text="{Binding LiveStatus}" Margin="6,0" FontSize="11" VerticalAlignment="Center" Foreground="{DynamicResource SkuaMutedTextBrush}" TextTrimming="CharacterEllipsis" />
+                                        <TextBlock Grid.Column="2" Text="{Binding LevelDeltaText}" Margin="6,0" FontSize="11" VerticalAlignment="Center" />
+                                        <TextBlock Grid.Column="3" Text="{Binding GoldDeltaText}" Margin="6,0" FontSize="11" FontWeight="SemiBold" Foreground="#FFD54F" VerticalAlignment="Center" />
+                                        <TextBlock Grid.Column="4" Text="{Binding GainsSummary}" Margin="6,4" FontSize="11" VerticalAlignment="Center" TextWrapping="Wrap" />
+                                    </Grid>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+                    </Grid>
+                </Border>
+
+                <TextBlock Grid.Row="2" Text="{Binding RecapFootnoteText}" FontSize="10.5" Foreground="{DynamicResource SkuaMutedTextBrush}" />
+            </Grid>
+        </TabItem>
+    </TabControl>
+</UserControl>

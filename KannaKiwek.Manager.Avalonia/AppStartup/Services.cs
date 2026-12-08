@@ -22,6 +22,8 @@ public static class Services
         services.AddSingleton<EmpireVaultViewModel>();
         services.AddSingleton<DailyMatrixViewModel>();
         services.AddSingleton<ArmyQueueViewModel>();
+        services.AddSingleton<ArmyOperationsViewModel>();
+        services.AddSingleton<ProgressionRecapViewModel>();
         services.AddSingleton<ISchedulerService, SchedulerService>();
         services.AddSingleton<SchedulerViewModel>();
         services.AddSingleton<IRemoteControlService, RemoteControlService>();

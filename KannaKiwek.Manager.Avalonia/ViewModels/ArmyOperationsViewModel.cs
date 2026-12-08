@@ -1,0 +1,1196 @@
+using Avalonia.Threading;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using CommunityToolkit.Mvvm.Messaging;
+using Skua.Core.Interfaces;
+using Skua.Core.Interfaces.ViewModels;
+using Skua.Core.Messaging;
+using Skua.Core.Models;
+using Skua.Manager.Avalonia.Services;
+using Skua.Shared.Avalonia.ViewModels;
+using System;
+using System.Collections.Generic;
+using System.Collections.ObjectModel;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using System.Threading;
+using System.Threading.Tasks;
+
+namespace Skua.Manager.Avalonia.ViewModels;
+
+public sealed class ArmyMissionProfile
+{
+    [JsonPropertyName("Id")]
+    public string Id { get; set; } = Guid.NewGuid().ToString("N");
+
+    [JsonPropertyName("Name")]
+    public string Name { get; set; } = string.Empty;
+
+    /// <summary>Ultra | StagedStory | ScriptCarry</summary>
+    [JsonPropertyName("MissionKind")]
+    public string MissionKind { get; set; } = "Ultra";
+
+    [JsonPropertyName("UltraPresetId")]
+    public string UltraPresetId { get; set; } = "ultra_dailies_f2p";
+
+    [JsonPropertyName("FolderPath")]
+    public string FolderPath { get; set; } = @"Story\LordsofChaos";
+
+    [JsonPropertyName("ScriptPath")]
+    public string ScriptPath { get; set; } = @"Good\ArchPaladin.cs";
+
+    [JsonPropertyName("CarryGoalItem")]
+    public string CarryGoalItem { get; set; } = string.Empty;
+
+    [JsonPropertyName("TargetServer")]
+    public string TargetServer { get; set; } = "Artix";
+
+    [JsonPropertyName("UseTabbedHost")]
+    public bool UseTabbedHost { get; set; } = true;
+
+    [JsonPropertyName("AutoFarmMissingHero")]
+    public bool AutoFarmMissingHero { get; set; } = true;
+
+    [JsonPropertyName("StaggerSeconds")]
+    public int StaggerSeconds { get; set; } = 2;
+
+    public override string ToString() => Name;
+}
+
+public sealed partial class SupervisedTabRow : ObservableObject
+{
+    [ObservableProperty]
+    private string _username = string.Empty;
+
+    [ObservableProperty]
+    private int _pid;
+
+    [ObservableProperty]
+    private string _status = "Starting";
+
+    [ObservableProperty]
+    private string _server = "-";
+
+    [ObservableProperty]
+    private long _ramMb;
+
+    [ObservableProperty]
+    private string _lastScript = "-";
+
+    [ObservableProperty]
+    private int _relaunchCount;
+
+    [ObservableProperty]
+    private string _note = "Supervised";
+
+    public Process? OsProcess { get; set; }
+    public string HostInstanceId { get; set; } = string.Empty;
+    public string TargetServer { get; set; } = "Artix";
+    public string LastKnownScriptPath { get; set; } = string.Empty;
+    public bool IntentionallyStopped { get; set; }
+    public bool IsRelaunching { get; set; }
+    public int HighRamStrikes { get; set; }
+    public DateTime LastRelaunchUtc { get; set; } = DateTime.MinValue;
+    public Queue<DateTime> RelaunchTimestamps { get; } = new();
+}
+
+/// <summary>
+/// Manager Tab: "Army Ops"
+/// Combines Feature #1 (1-Click Army Mission Launcher) and Feature #2 (Process Watchdog & Auto-Relaunch Supervisor).
+/// </summary>
+public sealed partial class ArmyOperationsViewModel : BotControlViewModelBase, IDisposable
+{
+    private static readonly JsonSerializerOptions _prettyJson = new() { WriteIndented = true };
+    private static string MissionsPath => Path.Combine(ClientFileSources.SkuaDIR, "manager_army_missions.json");
+
+    private readonly AccountManagerViewModel _accountManager;
+    private readonly ISettingsService _settingsService;
+    private readonly IDialogService _dialogService;
+    private readonly IFileDialogService _fileDialogService;
+    private readonly Timer _watchdogTimer;
+    private readonly object _superviseLock = new();
+    private CancellationTokenSource? _missionCts;
+    private string _activeHostInstanceId = string.Empty;
+    private bool _disposed;
+
+    public ArmyOperationsViewModel(
+        AccountManagerViewModel accountManager,
+        ISettingsService settingsService,
+        IDialogService dialogService,
+        IFileDialogService fileDialogService) : base("Army Ops")
+    {
+        _accountManager = accountManager;
+        _settingsService = settingsService;
+        _dialogService = dialogService;
+        _fileDialogService = fileDialogService;
+
+        _watchdogEnabled = _settingsService.Get("ManagerWatchdogEnabled", true);
+        _maxRamMb = _settingsService.Get("ManagerWatchdogMaxRamMb", 750);
+        _maxRelaunchesPerHour = _settingsService.Get("ManagerWatchdogMaxRelaunchesPerHour", 5);
+
+        LoadMissions();
+        RefreshTargetSources();
+
+        StrongReferenceMessenger.Default.Register<AddProcessMessage>(this, (_, msg) => OnExternalProcessAdded(msg));
+
+        _watchdogTimer = new Timer(_ => WatchdogTick(), null, 3000, 3000);
+    }
+
+    public string[] AvailableServers { get; } =
+    [
+        "Artix", "Yorumi", "Gravelyn", "Galanoth", "Safiria", "Twilly", "Swordhaven", "Espada", "Sir Ver"
+    ];
+
+    public string[] MissionKinds { get; } = ["Ultra", "StagedStory", "ScriptCarry"];
+
+    public string[] UltraPresetIds { get; } = ArmyLiveIpcHelper.UltraPresets.Select(p => p.Id).ToArray();
+
+    public string[] StoryFolders { get; } =
+    [
+        @"Story\LordsofChaos",
+        @"Story\QueenofMonsters",
+        @"Story\ThroneofDarkness",
+        @"Story\7DeadlyDragons",
+        @"Story\SepulchureSaga",
+        @"Story\Doomwood",
+        @"Story\ShadowsOfWar",
+        @"Story\ShadowsOfChaos",
+        @"Story\AgeOfRuin",
+        @"Story\ElegyofMadness(Darkon)",
+        @"Story\DragonsOfYokai",
+        @"Seasonal\Frostvale",
+        @"Seasonal\NewYear",
+        @"Seasonal\HarvestDay",
+        @"Seasonal\Mogloween"
+    ];
+
+    public ObservableCollection<ArmyMissionProfile> Missions { get; } = [];
+    public ObservableCollection<string> AccountSources { get; } = [];
+    public ObservableCollection<SupervisedTabRow> SupervisedTabs { get; } = [];
+    public ObservableCollection<string> WatchdogLogs { get; } = [];
+
+    [ObservableProperty]
+    private ArmyMissionProfile? _selectedMission;
+
+    [ObservableProperty]
+    private string _selectedAccountSource = "Checked Accounts (Accounts Tab)";
+
+    [ObservableProperty]
+    private string _missionName = string.Empty;
+
+    [ObservableProperty]
+    private string _missionKind = "Ultra";
+
+    [ObservableProperty]
+    private string _missionUltraPresetId = "ultra_dailies_f2p";
+
+    [ObservableProperty]
+    private string _missionFolderPath = @"Story\LordsofChaos";
+
+    [ObservableProperty]
+    private string _missionScriptPath = @"Good\ArchPaladin.cs";
+
+    [ObservableProperty]
+    private string _missionCarryGoal = string.Empty;
+
+    [ObservableProperty]
+    private string _missionServer = "Artix";
+
+    [ObservableProperty]
+    private bool _missionUseTabbedHost = true;
+
+    [ObservableProperty]
+    private bool _missionAutoFarmHero = true;
+
+    [ObservableProperty]
+    private int _missionStaggerSeconds = 2;
+
+    [ObservableProperty]
+    private bool _isMissionLaunching;
+
+    [ObservableProperty]
+    private string _missionStatusText = "Siap menjalankan misi Army sekali klik.";
+
+    [ObservableProperty]
+    private bool _watchdogEnabled = true;
+
+    [ObservableProperty]
+    private int _maxRamMb = 750;
+
+    [ObservableProperty]
+    private int _maxRelaunchesPerHour = 5;
+
+    [ObservableProperty]
+    private string _watchdogSummaryText = "Supervisor aktif • 0 tab terpantau";
+
+    public bool IsUltraKind => string.Equals(MissionKind, "Ultra", StringComparison.OrdinalIgnoreCase);
+    public bool IsStoryKind => string.Equals(MissionKind, "StagedStory", StringComparison.OrdinalIgnoreCase);
+    public bool IsScriptKind => string.Equals(MissionKind, "ScriptCarry", StringComparison.OrdinalIgnoreCase);
+
+    partial void OnMissionKindChanged(string value)
+    {
+        OnPropertyChanged(nameof(IsUltraKind));
+        OnPropertyChanged(nameof(IsStoryKind));
+        OnPropertyChanged(nameof(IsScriptKind));
+    }
+
+    partial void OnSelectedMissionChanged(ArmyMissionProfile? value)
+    {
+        if (value == null)
+            return;
+        MissionName = value.Name;
+        MissionKind = value.MissionKind;
+        MissionUltraPresetId = value.UltraPresetId;
+        MissionFolderPath = value.FolderPath;
+        MissionScriptPath = value.ScriptPath;
+        MissionCarryGoal = value.CarryGoalItem;
+        MissionServer = string.IsNullOrWhiteSpace(value.TargetServer) ? "Artix" : value.TargetServer;
+        MissionUseTabbedHost = value.UseTabbedHost;
+        MissionAutoFarmHero = value.AutoFarmMissingHero;
+        MissionStaggerSeconds = Math.Clamp(value.StaggerSeconds, 1, 15);
+    }
+
+    partial void OnWatchdogEnabledChanged(bool value)
+    {
+        _settingsService.Set("ManagerWatchdogEnabled", value);
+        LogWatchdog(value ? "Process Watchdog DIAKTIFKAN (penjaga AFK & crash)." : "Process Watchdog DIMATIKAN.");
+        UpdateWatchdogSummary();
+    }
+
+    partial void OnMaxRamMbChanged(int value)
+    {
+        _settingsService.Set("ManagerWatchdogMaxRamMb", Math.Clamp(value, 0, 4096));
+    }
+
+    partial void OnMaxRelaunchesPerHourChanged(int value)
+    {
+        _settingsService.Set("ManagerWatchdogMaxRelaunchesPerHour", Math.Clamp(value, 1, 20));
+    }
+
+    private void LoadMissions()
+    {
+        Missions.Clear();
+        List<ArmyMissionProfile>? loaded = null;
+        try
+        {
+            if (File.Exists(MissionsPath))
+                loaded = JsonSerializer.Deserialize<List<ArmyMissionProfile>>(File.ReadAllText(MissionsPath));
+        }
+        catch { }
+
+        if (loaded == null || loaded.Count == 0)
+        {
+            loaded =
+            [
+                new ArmyMissionProfile
+                {
+                    Name = "Ultra Dailies F2P (4-Man Auto)",
+                    MissionKind = "Ultra",
+                    UltraPresetId = "ultra_dailies_f2p",
+                    TargetServer = "Artix",
+                    UseTabbedHost = true,
+                    AutoFarmMissingHero = true,
+                    StaggerSeconds = 2
+                },
+                new ArmyMissionProfile
+                {
+                    Name = "Ultra Speaker Weekly (4-Man F2P)",
+                    MissionKind = "Ultra",
+                    UltraPresetId = "ultra_speaker",
+                    TargetServer = "Artix",
+                    UseTabbedHost = true,
+                    AutoFarmMissingHero = true,
+                    StaggerSeconds = 2
+                },
+                new ArmyMissionProfile
+                {
+                    Name = "Champion Drakath Weekly (4-Man F2P)",
+                    MissionKind = "Ultra",
+                    UltraPresetId = "champion_drakath",
+                    TargetServer = "Artix",
+                    UseTabbedHost = true,
+                    AutoFarmMissingHero = true,
+                    StaggerSeconds = 2
+                },
+                new ArmyMissionProfile
+                {
+                    Name = "Story Party Bertahap — 13 Lords of Chaos",
+                    MissionKind = "StagedStory",
+                    FolderPath = @"Story\LordsofChaos",
+                    TargetServer = "Artix",
+                    UseTabbedHost = true,
+                    StaggerSeconds = 2
+                },
+                new ArmyMissionProfile
+                {
+                    Name = "Farm ArchPaladin + Auto Carry",
+                    MissionKind = "ScriptCarry",
+                    ScriptPath = @"Good\ArchPaladin.cs",
+                    CarryGoalItem = "ArchPaladin",
+                    TargetServer = "Artix",
+                    UseTabbedHost = true,
+                    StaggerSeconds = 2
+                }
+            ];
+            SaveMissionsToDisk(loaded);
+        }
+
+        foreach (ArmyMissionProfile m in loaded)
+            Missions.Add(m);
+
+        SelectedMission = Missions.FirstOrDefault();
+    }
+
+    private void SaveMissionsToDisk(IEnumerable<ArmyMissionProfile>? overrideList = null)
+    {
+        try
+        {
+            Directory.CreateDirectory(ClientFileSources.SkuaDIR);
+            File.WriteAllText(MissionsPath, JsonSerializer.Serialize(overrideList ?? Missions, _prettyJson));
+        }
+        catch { }
+    }
+
+    [RelayCommand]
+    public void RefreshTargetSources()
+    {
+        string prev = SelectedAccountSource;
+        AccountSources.Clear();
+        AccountSources.Add("Checked Accounts (Accounts Tab)");
+        AccountSources.Add("All Managed Accounts");
+        foreach (IGroupItemViewModel g in _accountManager.Groups)
+        {
+            if (!string.IsNullOrWhiteSpace(g.Name))
+                AccountSources.Add($"Group: {g.Name}");
+        }
+        SelectedAccountSource = AccountSources.Contains(prev) ? prev : AccountSources[0];
+    }
+
+    [RelayCommand]
+    private void SaveMissionProfile()
+    {
+        string name = string.IsNullOrWhiteSpace(MissionName) ? $"Mission {Missions.Count + 1}" : MissionName.Trim();
+        ArmyMissionProfile profile = SelectedMission ?? new ArmyMissionProfile();
+        profile.Name = name;
+        profile.MissionKind = MissionKind;
+        profile.UltraPresetId = MissionUltraPresetId;
+        profile.FolderPath = MissionFolderPath;
+        profile.ScriptPath = MissionScriptPath;
+        profile.CarryGoalItem = MissionCarryGoal;
+        profile.TargetServer = MissionServer;
+        profile.UseTabbedHost = MissionUseTabbedHost;
+        profile.AutoFarmMissingHero = MissionAutoFarmHero;
+        profile.StaggerSeconds = Math.Clamp(MissionStaggerSeconds, 1, 15);
+
+        if (!Missions.Contains(profile))
+            Missions.Add(profile);
+
+        SaveMissionsToDisk();
+        MissionStatusText = $"Profil misi '{profile.Name}' disimpan.";
+    }
+
+    [RelayCommand]
+    private void NewMissionProfile()
+    {
+        ArmyMissionProfile created = new()
+        {
+            Name = $"Custom Mission {Missions.Count + 1}",
+            MissionKind = "ScriptCarry",
+            TargetServer = "Artix"
+        };
+        Missions.Add(created);
+        SelectedMission = created;
+        SaveMissionsToDisk();
+    }
+
+    [RelayCommand]
+    private void DeleteMissionProfile()
+    {
+        if (SelectedMission == null || Missions.Count <= 1)
+            return;
+        string removed = SelectedMission.Name;
+        Missions.Remove(SelectedMission);
+        SelectedMission = Missions.FirstOrDefault();
+        SaveMissionsToDisk();
+        MissionStatusText = $"Profil '{removed}' dihapus.";
+    }
+
+    [RelayCommand]
+    private void BrowseMissionScript()
+    {
+        string? file = _fileDialogService.OpenFile(ClientFileSources.SkuaScriptsDIR, "Script Files (*.cs)|*.cs|All Files (*.*)|*.*");
+        if (string.IsNullOrWhiteSpace(file))
+            return;
+        string root = Path.GetFullPath(ClientFileSources.SkuaScriptsDIR);
+        string full = Path.GetFullPath(file);
+        MissionScriptPath = full.StartsWith(root, StringComparison.OrdinalIgnoreCase)
+            ? Path.GetRelativePath(root, full)
+            : full;
+    }
+
+    private List<IAccountItemViewModel> ResolveSelectedAccounts()
+    {
+        if (SelectedAccountSource.StartsWith("Group: ", StringComparison.Ordinal))
+        {
+            string gName = SelectedAccountSource["Group: ".Length..];
+            IGroupItemViewModel? grp = _accountManager.Groups.FirstOrDefault(g => string.Equals(g.Name, gName, StringComparison.OrdinalIgnoreCase));
+            if (grp != null && grp.Accounts.Count > 0)
+                return grp.Accounts.ToList();
+        }
+
+        if (string.Equals(SelectedAccountSource, "Checked Accounts (Accounts Tab)", StringComparison.Ordinal))
+        {
+            List<IAccountItemViewModel> checkedAccs = _accountManager.Accounts.Where(a => a.UseCheck).ToList();
+            if (checkedAccs.Count > 0)
+                return checkedAccs;
+        }
+
+        return _accountManager.Accounts.ToList();
+    }
+
+    [RelayCommand]
+    private async Task LaunchMissionAsync()
+    {
+        if (IsMissionLaunching)
+            return;
+
+        List<IAccountItemViewModel> selected = ResolveSelectedAccounts();
+        if (selected.Count == 0)
+        {
+            _dialogService.ShowMessageBox("Belum ada akun di tab Accounts untuk dijalankan.", "Army Mission Launcher");
+            return;
+        }
+
+        if (IsUltraKind && selected.Count > 4)
+        {
+            LogWatchdog($"Misi Ultra dibatasi maksimal 4 akun/room: memakai 4 akun pertama dari {selected.Count}.");
+            selected = selected.Take(4).ToList();
+        }
+
+        _missionCts?.Cancel();
+        _missionCts = new CancellationTokenSource();
+        CancellationToken ct = _missionCts.Token;
+
+        IsMissionLaunching = true;
+        try
+        {
+            string server = string.IsNullOrWhiteSpace(MissionServer) ? "Artix" : MissionServer.Trim();
+            string hostId = MissionUseTabbedHost ? Guid.NewGuid().ToString("N") : string.Empty;
+            _activeHostInstanceId = hostId;
+
+            ArmySharedConfig cfg = ArmyLiveIpcHelper.LoadConfig();
+            cfg.LeaderUsername = selected[0].Username;
+            cfg.LeaderServerName = server;
+            cfg.AutoSyncServerWithLeader = true;
+            cfg.RoomGuardEnabled = false;
+            ArmyLiveIpcHelper.SaveConfig(cfg);
+
+            List<ArmyMemberTelemetry> alreadyLive = ArmyLiveIpcHelper.ReadLiveMembers();
+            int staggerMs = Math.Clamp(MissionStaggerSeconds, 1, 15) * 1000;
+
+            for (int i = 0; i < selected.Count; i++)
+            {
+                ct.ThrowIfCancellationRequested();
+                IAccountItemViewModel acc = selected[i];
+
+                ArmyMemberTelemetry? existing = alreadyLive.FirstOrDefault(m =>
+                    string.Equals(m.Username, acc.Username, StringComparison.OrdinalIgnoreCase));
+
+                if (existing != null)
+                {
+                    EnrollSupervisedAccount(acc.Username, existing.Pid, null, hostId, server);
+                    MissionStatusText = $"Akun {acc.Username} sudah aktif (PID {existing.Pid})...";
+                    continue;
+                }
+
+                MissionStatusText = $"Membuka akun {i + 1}/{selected.Count}: {acc.Username} ({server})...";
+                Process? proc = SpawnClientProcess(acc, server, hostId, scriptPath: null);
+                if (proc != null)
+                {
+                    EnrollSupervisedAccount(acc.Username, proc.Id, proc, hostId, server);
+                    LogWatchdog($"[Mission] Launch {acc.Username} (PID {proc.Id}) → {server}.");
+                }
+
+                if (i < selected.Count - 1)
+                    await Task.Delay(staggerMs, ct);
+            }
+
+            // Wait for all squad accounts to report Playing == true in army_live\pid_*.json
+            HashSet<string> expectedUsers = selected.Select(a => a.Username).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            DateTime waitStart = DateTime.UtcNow;
+            List<ArmyMemberTelemetry> onlineSquad = [];
+
+            while ((DateTime.UtcNow - waitStart).TotalSeconds < 120)
+            {
+                ct.ThrowIfCancellationRequested();
+                List<ArmyMemberTelemetry> live = ArmyLiveIpcHelper.ReadLiveMembers();
+                onlineSquad = live
+                    .Where(m => m.Playing && expectedUsers.Contains(m.Username))
+                    .ToList();
+
+                MissionStatusText = $"Menunggu login in-game ({onlineSquad.Count}/{expectedUsers.Count} akun siap)...";
+                if (onlineSquad.Count >= expectedUsers.Count)
+                    break;
+
+                await Task.Delay(1500, ct);
+            }
+
+            if (onlineSquad.Count == 0)
+            {
+                MissionStatusText = "Timeout menunggu akun login in-game (120d).";
+                LogWatchdog("[Mission] Timeout — belum ada akun yang masuk in-game.");
+                return;
+            }
+
+            await DispatchCurrentMissionToMembersAsync(onlineSquad, ct);
+        }
+        catch (OperationCanceledException)
+        {
+            MissionStatusText = "Peluncuran misi dibatalkan.";
+        }
+        catch (Exception ex)
+        {
+            MissionStatusText = $"Error misi: {ex.Message}";
+            LogWatchdog($"[Mission Error] {ex.Message}");
+        }
+        finally
+        {
+            IsMissionLaunching = false;
+        }
+    }
+
+    [RelayCommand]
+    private async Task DispatchMissionToLiveTabsAsync()
+    {
+        List<ArmyMemberTelemetry> livePlaying = ArmyLiveIpcHelper.ReadLiveMembers().Where(m => m.Playing).ToList();
+        if (livePlaying.Count == 0)
+        {
+            MissionStatusText = "Belum ada tab akun yang sedang in-game.";
+            return;
+        }
+
+        EnrollLiveTabs();
+        await DispatchCurrentMissionToMembersAsync(livePlaying, CancellationToken.None);
+    }
+
+    private async Task DispatchCurrentMissionToMembersAsync(List<ArmyMemberTelemetry> squad, CancellationToken ct)
+    {
+        if (squad.Count == 0)
+            return;
+
+        // Send PartyInvite from Leader to all other squad members
+        ArmyMemberTelemetry leader = squad[0];
+        if (squad.Count >= 2)
+        {
+            string targets = string.Join(",", squad.Skip(1).Select(m => m.Username));
+            ArmyLiveIpcHelper.SendTargetedCommand(leader.Pid, "PartyInvite", new Dictionary<string, string>
+            {
+                ["targets"] = targets
+            });
+            await Task.Delay(400, ct);
+        }
+
+        if (IsUltraKind)
+        {
+            List<ArmyMemberTelemetry> ultraSquad = squad.Take(4).ToList();
+            List<AccountVaultSnapshot> vaults = ArmyLiveIpcHelper.ReadVaultSnapshots();
+            var (roles, scriptFull, missingJobs) = ArmyLiveIpcHelper.PrepareUltraPresetForSquad(MissionUltraPresetId, ultraSquad, vaults);
+
+            if (MissionAutoFarmHero && missingJobs.Count > 0)
+            {
+                ArmySharedConfig cfg = ArmyLiveIpcHelper.LoadConfig();
+                cfg.RoomGuardEnabled = false;
+                cfg.StagedQueueActive = false;
+                cfg.CarrySupportEnabled = true;
+                cfg.CarryFocusOneTargetAtATime = true;
+                cfg.CarryTaskName = "Farm Hero Ultra";
+                cfg.CarryTargetUsernames = missingJobs.Select(j => j.Member.Username).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+                cfg.CarryActiveFocusUsername = cfg.CarryTargetUsernames[0];
+                cfg.CarryGoalItemName = missingJobs.Select(j => j.ClassName).Distinct(StringComparer.OrdinalIgnoreCase).Count() == 1
+                    ? missingJobs[0].ClassName
+                    : string.Empty;
+                cfg.CarryNextScriptPath = File.Exists(scriptFull) ? scriptFull : string.Empty;
+                cfg.CarryNextTargetUsernames = ultraSquad.Select(m => m.Username).ToList();
+                ArmyLiveIpcHelper.SaveConfig(cfg);
+
+                foreach (var job in missingJobs)
+                    ArmyLiveIpcHelper.SendTargetedCommand(job.Member.Pid, "RunScript", new Dictionary<string, string> { ["path"] = job.FarmFullPath });
+
+                string msg = $"[Mission Ultra] {missingJobs.Count} akun belum punya hero → Auto Farm (+Carry) dulu sebelum lanjut Ultra.";
+                MissionStatusText = msg;
+                LogWatchdog(msg);
+                ArmyLiveIpcHelper.AppendActivityLog(msg);
+                return;
+            }
+
+            ArmySharedConfig cleanCfg = ArmyLiveIpcHelper.LoadConfig();
+            cleanCfg.RoomGuardEnabled = false;
+            cleanCfg.StagedQueueActive = false;
+            cleanCfg.CarrySupportEnabled = false;
+            cleanCfg.CarryTargetUsernames.Clear();
+            ArmyLiveIpcHelper.SaveConfig(cleanCfg);
+
+            foreach (ArmyRoleAssignment r in roles)
+            {
+                ArmyMemberTelemetry? m = ultraSquad.FirstOrDefault(x => string.Equals(x.Username, r.AccountUsername, StringComparison.OrdinalIgnoreCase));
+                if (m == null)
+                    continue;
+
+                ArmyLiveIpcHelper.SendTargetedCommand(m.Pid, "ApplyRole", new Dictionary<string, string>
+                {
+                    ["role"] = r.RoleName,
+                    ["className"] = r.ClassName,
+                    ["potion"] = r.PotionOrScroll,
+                    ["skillMode"] = r.SkillMode
+                });
+                if (File.Exists(scriptFull))
+                    ArmyLiveIpcHelper.SendTargetedCommand(m.Pid, "RunScript", new Dictionary<string, string> { ["path"] = scriptFull });
+            }
+
+            string okMsg = $"[Mission Ultra] '{MissionUltraPresetId}' dimulai pada {ultraSquad.Count} akun (Party + Role + Ultra .cfg siap)!";
+            MissionStatusText = okMsg;
+            LogWatchdog(okMsg);
+            ArmyLiveIpcHelper.AppendActivityLog(okMsg);
+        }
+        else if (IsStoryKind)
+        {
+            bool includeMember = squad.All(m => m.IsMember);
+            List<ManagerChapterInfo> chapters = ArmyLiveIpcHelper.DiscoverChaptersForMission(MissionFolderPath, includeMember);
+            if (chapters.Count == 0)
+            {
+                MissionStatusText = $"Tidak ada chapter ditemukan di folder '{MissionFolderPath}'.";
+                return;
+            }
+
+            ArmySharedConfig cfg = ArmyLiveIpcHelper.LoadConfig();
+            cfg.LeaderUsername = leader.Username;
+            cfg.RoomGuardEnabled = false;
+            cfg.CarrySupportEnabled = true;
+            cfg.CarryFocusOneTargetAtATime = true;
+            cfg.StagedQueueActive = true;
+            cfg.StagedQueueName = MissionName;
+            cfg.StagedQueueIndex = 0;
+            cfg.StagedQueueDispatchedIndex = -1;
+            cfg.StagedParticipantUsernames = squad.Select(m => m.Username).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            cfg.StagedChapters = chapters.Select(c => new ArmyStagedChapterStep
+            {
+                Name = c.Name,
+                ScriptPath = c.FullScriptPath,
+                CheckSlot = c.CheckSlot,
+                CheckValue = c.CheckValue
+            }).ToList();
+
+            foreach (int slot in chapters.Select(c => c.CheckSlot).Where(s => s > 0).Distinct().Take(24))
+            {
+                if (cfg.ExtraTrackedSlots.Count < 45 && !cfg.ExtraTrackedSlots.Contains(slot))
+                    cfg.ExtraTrackedSlots.Add(slot);
+            }
+            ArmyLiveIpcHelper.SaveConfig(cfg);
+
+            string msg = $"[Mission Story] Party Bertahap '{MissionName}' ({chapters.Count} chapter) aktif untuk {squad.Count} akun!";
+            MissionStatusText = msg;
+            LogWatchdog(msg);
+            ArmyLiveIpcHelper.AppendActivityLog(msg);
+        }
+        else
+        {
+            string fullPath = Path.IsPathRooted(MissionScriptPath)
+                ? MissionScriptPath
+                : Path.Combine(ClientFileSources.SkuaScriptsDIR, MissionScriptPath);
+            if (!File.Exists(fullPath))
+            {
+                MissionStatusText = $"Script tidak ditemukan: {MissionScriptPath}";
+                return;
+            }
+
+            ArmySharedConfig cfg = ArmyLiveIpcHelper.LoadConfig();
+            cfg.RoomGuardEnabled = false;
+            cfg.StagedQueueActive = false;
+            cfg.CarrySupportEnabled = true;
+            cfg.CarryFocusOneTargetAtATime = true;
+            cfg.CarryTaskName = string.IsNullOrWhiteSpace(MissionName) ? Path.GetFileNameWithoutExtension(fullPath) : MissionName;
+            cfg.CarryGoalItemName = (MissionCarryGoal ?? string.Empty).Trim();
+            cfg.CarryTargetUsernames = squad.Select(m => m.Username).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            cfg.CarryActiveFocusUsername = cfg.CarryTargetUsernames[0];
+            ArmyLiveIpcHelper.SaveConfig(cfg);
+
+            foreach (ArmyMemberTelemetry m in squad)
+                ArmyLiveIpcHelper.SendTargetedCommand(m.Pid, "RunScript", new Dictionary<string, string> { ["path"] = fullPath });
+
+            string msg = $"[Mission Script] Menjalankan {Path.GetFileName(fullPath)} + Auto Carry pada {squad.Count} akun.";
+            MissionStatusText = msg;
+            LogWatchdog(msg);
+            ArmyLiveIpcHelper.AppendActivityLog(msg);
+        }
+    }
+
+    /// <summary>
+    /// Called from ProgressionRecapViewModel (Feature #3) to farm missing accounts with Auto Carry.
+    /// </summary>
+    public async Task LaunchRoadmapFarmWithCarryAsync(
+        string goalName,
+        string goalItemName,
+        List<(string Username, string ScriptFullPath)> missingJobs,
+        List<string> readyUsernames)
+    {
+        if (missingJobs.Count == 0)
+            return;
+
+        List<ArmyMemberTelemetry> live = ArmyLiveIpcHelper.ReadLiveMembers().Where(m => m.Playing).ToList();
+        List<string> allInvolved = missingJobs.Select(j => j.Username)
+            .Concat(readyUsernames)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        string server = string.IsNullOrWhiteSpace(MissionServer) ? "Artix" : MissionServer.Trim();
+        string hostId = string.IsNullOrWhiteSpace(_activeHostInstanceId) ? Guid.NewGuid().ToString("N") : _activeHostInstanceId;
+
+        // Launch any involved accounts that are not yet open
+        foreach (string user in allInvolved)
+        {
+            if (live.Any(m => string.Equals(m.Username, user, StringComparison.OrdinalIgnoreCase)))
+                continue;
+
+            IAccountItemViewModel? acc = _accountManager.Accounts.FirstOrDefault(a =>
+                string.Equals(a.Username, user, StringComparison.OrdinalIgnoreCase));
+            if (acc == null)
+                continue;
+
+            Process? proc = SpawnClientProcess(acc, server, hostId, scriptPath: null);
+            if (proc != null)
+            {
+                EnrollSupervisedAccount(acc.Username, proc.Id, proc, hostId, server);
+                await Task.Delay(1800);
+            }
+        }
+
+        // Wait up to 90s for at least all missing runners to appear Playing
+        HashSet<string> neededRunners = missingJobs.Select(j => j.Username).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        DateTime start = DateTime.UtcNow;
+        while ((DateTime.UtcNow - start).TotalSeconds < 90)
+        {
+            live = ArmyLiveIpcHelper.ReadLiveMembers().Where(m => m.Playing).ToList();
+            if (neededRunners.All(u => live.Any(m => string.Equals(m.Username, u, StringComparison.OrdinalIgnoreCase))))
+                break;
+            await Task.Delay(1500);
+        }
+
+        ArmySharedConfig cfg = ArmyLiveIpcHelper.LoadConfig();
+        cfg.RoomGuardEnabled = false;
+        cfg.StagedQueueActive = false;
+        cfg.CarrySupportEnabled = true;
+        cfg.CarryFocusOneTargetAtATime = true;
+        cfg.CarryTaskName = $"Roadmap: {goalName}";
+        cfg.CarryGoalItemName = goalItemName;
+        cfg.CarryTargetUsernames = missingJobs.Select(j => j.Username).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        cfg.CarryActiveFocusUsername = cfg.CarryTargetUsernames[0];
+        ArmyLiveIpcHelper.SaveConfig(cfg);
+
+        int dispatched = 0;
+        foreach (var (username, scriptPath) in missingJobs)
+        {
+            ArmyMemberTelemetry? m = live.FirstOrDefault(x => string.Equals(x.Username, username, StringComparison.OrdinalIgnoreCase));
+            if (m != null && File.Exists(scriptPath))
+            {
+                ArmyLiveIpcHelper.SendTargetedCommand(m.Pid, "RunScript", new Dictionary<string, string> { ["path"] = scriptPath });
+                dispatched++;
+            }
+        }
+
+        string msg = $"[Roadmap Farm] {dispatched} akun mulai farm '{goalName}' + {readyUsernames.Count} akun siap Carry (fokus {cfg.CarryActiveFocusUsername}).";
+        MissionStatusText = msg;
+        LogWatchdog(msg);
+        ArmyLiveIpcHelper.AppendActivityLog(msg);
+    }
+
+    [RelayCommand]
+    private void StopMissionAndDisarm()
+    {
+        _missionCts?.Cancel();
+        WatchdogEnabled = false;
+
+        lock (_superviseLock)
+        {
+            foreach (SupervisedTabRow row in SupervisedTabs)
+                row.IntentionallyStopped = true;
+        }
+
+        ArmySharedConfig cfg = ArmyLiveIpcHelper.LoadConfig();
+        cfg.StagedQueueActive = false;
+        cfg.StagedChapters.Clear();
+        cfg.StagedParticipantUsernames.Clear();
+        cfg.CarrySupportEnabled = false;
+        cfg.CarryTargetUsernames.Clear();
+        cfg.CarryNextScriptPath = string.Empty;
+        cfg.CarryNextTargetUsernames.Clear();
+        ArmyLiveIpcHelper.SaveConfig(cfg);
+
+        ArmyLiveIpcHelper.SendBroadcastCommand("StopScript");
+        MissionStatusText = "Misi dihentikan & Process Watchdog di-disarm.";
+        LogWatchdog("Stop Mission & Disarm Watchdog dijalankan.");
+    }
+
+    [RelayCommand]
+    public void EnrollLiveTabs()
+    {
+        List<ArmyMemberTelemetry> live = ArmyLiveIpcHelper.ReadLiveMembers();
+        int added = 0;
+        foreach (ArmyMemberTelemetry m in live)
+        {
+            Process? proc = null;
+            try { proc = Process.GetProcessById(m.Pid); } catch { }
+            if (EnrollSupervisedAccount(m.Username, m.Pid, proc, _activeHostInstanceId, string.IsNullOrWhiteSpace(m.ServerName) ? MissionServer : m.ServerName))
+                added++;
+        }
+        LogWatchdog($"Sinkronisasi supervisor: {live.Count} tab live terpantau (+{added} baru).");
+        UpdateWatchdogSummary();
+    }
+
+    [RelayCommand]
+    private async Task DisarmAndCloseAllAsync()
+    {
+        WatchdogEnabled = false;
+        List<SupervisedTabRow> snapshot;
+        lock (_superviseLock)
+        {
+            snapshot = SupervisedTabs.ToList();
+            foreach (SupervisedTabRow r in snapshot)
+                r.IntentionallyStopped = true;
+        }
+
+        await Task.Run(async () =>
+        {
+            foreach (SupervisedTabRow r in snapshot)
+            {
+                try
+                {
+                    Process? p = r.OsProcess;
+                    if (p == null && r.Pid > 0)
+                        try { p = Process.GetProcessById(r.Pid); } catch { }
+                    if (p != null && !p.HasExited)
+                        await ProcessCloser.CloseAsync(p, ProcessCloser.DefaultTimeout);
+                }
+                catch { }
+            }
+        });
+
+        Dispatcher.UIThread.Post(() =>
+        {
+            lock (_superviseLock)
+                SupervisedTabs.Clear();
+            UpdateWatchdogSummary();
+        });
+        LogWatchdog("Seluruh tab yang diawasi ditutup dengan aman (Watchdog dimatikan).");
+    }
+
+    private void OnExternalProcessAdded(AddProcessMessage msg)
+    {
+        if (msg.Process == null || string.IsNullOrWhiteSpace(msg.AccountName))
+            return;
+
+        IAccountItemViewModel? matchedAcc = _accountManager.Accounts.FirstOrDefault(a =>
+            string.Equals(a.Username, msg.AccountName, StringComparison.OrdinalIgnoreCase)
+            || string.Equals(a.DisplayName, msg.AccountName, StringComparison.OrdinalIgnoreCase));
+
+        if (matchedAcc != null)
+            EnrollSupervisedAccount(matchedAcc.Username, msg.Process.Id, msg.Process, _activeHostInstanceId, MissionServer);
+    }
+
+    private bool EnrollSupervisedAccount(string username, int pid, Process? proc, string hostId, string server)
+    {
+        if (string.IsNullOrWhiteSpace(username))
+            return false;
+
+        bool isNew = false;
+        Dispatcher.UIThread.Post(() =>
+        {
+            lock (_superviseLock)
+            {
+                SupervisedTabRow? row = SupervisedTabs.FirstOrDefault(r =>
+                    string.Equals(r.Username, username, StringComparison.OrdinalIgnoreCase));
+
+                if (row == null)
+                {
+                    row = new SupervisedTabRow
+                    {
+                        Username = username,
+                        Pid = pid,
+                        OsProcess = proc,
+                        HostInstanceId = hostId,
+                        TargetServer = server,
+                        Status = "Running",
+                        Server = server
+                    };
+                    SupervisedTabs.Add(row);
+                    isNew = true;
+                }
+                else
+                {
+                    row.Pid = pid;
+                    if (proc != null)
+                        row.OsProcess = proc;
+                    if (!string.IsNullOrWhiteSpace(hostId))
+                        row.HostInstanceId = hostId;
+                    row.TargetServer = server;
+                    row.IntentionallyStopped = false;
+                    row.HighRamStrikes = 0;
+                }
+            }
+            UpdateWatchdogSummary();
+        });
+        return isNew;
+    }
+
+    private void WatchdogTick()
+    {
+        if (_disposed)
+            return;
+
+        List<ArmyMemberTelemetry> live = ArmyLiveIpcHelper.ReadLiveMembers();
+        Dictionary<string, ArmyMemberTelemetry> liveByUser = live
+            .GroupBy(m => m.Username, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.OrderByDescending(x => x.LastHeartbeatUtc).First(), StringComparer.OrdinalIgnoreCase);
+
+        ArmySharedConfig cfg = ArmyLiveIpcHelper.LoadConfig();
+        string leaderServer = !string.IsNullOrWhiteSpace(cfg.LeaderServerName) ? cfg.LeaderServerName : MissionServer;
+
+        List<SupervisedTabRow> rows;
+        lock (_superviseLock)
+            rows = SupervisedTabs.ToList();
+
+        foreach (SupervisedTabRow row in rows)
+        {
+            liveByUser.TryGetValue(row.Username, out ArmyMemberTelemetry? tel);
+
+            bool exited = false;
+            long ramMb = tel?.WorkingSetMb ?? 0;
+
+            try
+            {
+                if (row.OsProcess == null && row.Pid > 0)
+                {
+                    try { row.OsProcess = Process.GetProcessById(row.Pid); } catch { }
+                }
+
+                if (row.OsProcess != null)
+                {
+                    row.OsProcess.Refresh();
+                    exited = row.OsProcess.HasExited;
+                    if (!exited)
+                        ramMb = row.OsProcess.WorkingSet64 / (1024 * 1024);
+                }
+                else if (tel == null)
+                {
+                    exited = true;
+                }
+            }
+            catch
+            {
+                exited = tel == null;
+            }
+
+            if (tel != null && !string.IsNullOrWhiteSpace(tel.LoadedScriptPath))
+                row.LastKnownScriptPath = tel.LoadedScriptPath;
+
+            string statusText = exited ? "Exited" : (tel?.Status ?? "Starting");
+            string serverText = !string.IsNullOrWhiteSpace(tel?.ServerName) ? tel!.ServerName : row.TargetServer;
+            string scriptLabel = !string.IsNullOrWhiteSpace(tel?.LoadedScriptName)
+                ? tel!.LoadedScriptName
+                : (!string.IsNullOrWhiteSpace(row.LastKnownScriptPath) ? Path.GetFileName(row.LastKnownScriptPath) : "-");
+
+            Dispatcher.UIThread.Post(() =>
+            {
+                row.Status = statusText;
+                row.Server = serverText;
+                row.RamMb = ramMb;
+                row.LastScript = scriptLabel;
+            });
+
+            if (!WatchdogEnabled || row.IntentionallyStopped || row.IsRelaunching)
+                continue;
+
+            // 1. RAM Budget Guard (3 consecutive strikes = 9s above MaxRamMb)
+            if (!exited && MaxRamMb >= 350 && ramMb > MaxRamMb && !string.Equals(tel?.Status, "Relogging", StringComparison.OrdinalIgnoreCase))
+            {
+                row.HighRamStrikes++;
+                if (row.HighRamStrikes >= 3)
+                {
+                    row.HighRamStrikes = 0;
+                    _ = RestartSupervisedRowAsync(row, leaderServer, cfg, $"RAM {ramMb} MB > batas {MaxRamMb} MB", closeFirst: true);
+                }
+            }
+            else
+            {
+                row.HighRamStrikes = 0;
+            }
+
+            // 2. Crash / Unexpected Process Exit Auto-Relaunch
+            if (exited)
+            {
+                _ = RestartSupervisedRowAsync(row, leaderServer, cfg, "Proses tertutup tak terduga (crash/exit)", closeFirst: false);
+            }
+        }
+
+        Dispatcher.UIThread.Post(UpdateWatchdogSummary);
+    }
+
+    private async Task RestartSupervisedRowAsync(
+        SupervisedTabRow row,
+        string preferredServer,
+        ArmySharedConfig cfg,
+        string reason,
+        bool closeFirst)
+    {
+        if (row.IsRelaunching || row.IntentionallyStopped)
+            return;
+
+        DateTime now = DateTime.UtcNow;
+        if ((now - row.LastRelaunchUtc).TotalSeconds < 12)
+            return;
+
+        while (row.RelaunchTimestamps.Count > 0 && (now - row.RelaunchTimestamps.Peek()).TotalMinutes > 60)
+            row.RelaunchTimestamps.Dequeue();
+
+        if (row.RelaunchTimestamps.Count >= Math.Max(1, MaxRelaunchesPerHour))
+        {
+            Dispatcher.UIThread.Post(() => row.Note = $"Batas relaunch ({MaxRelaunchesPerHour}/jam) tercapai");
+            return;
+        }
+
+        IAccountItemViewModel? acc = _accountManager.Accounts.FirstOrDefault(a =>
+            string.Equals(a.Username, row.Username, StringComparison.OrdinalIgnoreCase));
+        if (acc == null)
+            return;
+
+        row.IsRelaunching = true;
+        row.LastRelaunchUtc = now;
+        row.RelaunchTimestamps.Enqueue(now);
+
+        try
+        {
+            LogWatchdog($"[Watchdog] {row.Username}: {reason} → auto-relaunch...");
+            if (closeFirst && row.OsProcess != null && !row.OsProcess.HasExited)
+            {
+                try { await ProcessCloser.CloseAsync(row.OsProcess, ProcessCloser.DefaultTimeout); } catch { }
+            }
+
+            await Task.Delay(3000);
+            if (!WatchdogEnabled || row.IntentionallyStopped)
+                return;
+
+            string targetServer = !string.IsNullOrWhiteSpace(preferredServer) ? preferredServer : row.TargetServer;
+            bool letCoordinatorDispatch = cfg.StagedQueueActive || cfg.CarrySupportEnabled;
+            string? resumeScript = (!letCoordinatorDispatch && !string.IsNullOrWhiteSpace(row.LastKnownScriptPath) && File.Exists(row.LastKnownScriptPath))
+                ? row.LastKnownScriptPath
+                : null;
+
+            Process? newProc = SpawnClientProcess(acc, targetServer, row.HostInstanceId, resumeScript);
+            if (newProc != null)
+            {
+                row.OsProcess = newProc;
+                Dispatcher.UIThread.Post(() =>
+                {
+                    row.Pid = newProc.Id;
+                    row.RelaunchCount++;
+                    row.Status = "Relaunched";
+                    row.Note = $"Restarted {DateTime.Now:HH:mm:ss}";
+                });
+                LogWatchdog($"[Watchdog] {row.Username} berhasil dibuka ulang (PID {newProc.Id}) ke {targetServer}.");
+            }
+        }
+        catch (Exception ex)
+        {
+            LogWatchdog($"[Watchdog Error] Gagal relaunch {row.Username}: {ex.Message}");
+        }
+        finally
+        {
+            row.IsRelaunching = false;
+        }
+    }
+
+    private Process? SpawnClientProcess(IAccountItemViewModel acc, string server, string hostInstanceId, string? scriptPath)
+    {
+        try
+        {
+            string exePath = SkuaExecutableLocator.ExecutablePath;
+            ProcessStartInfo psi = new(exePath)
+            {
+                WorkingDirectory = SkuaExecutableLocator.WorkingDirectory,
+                ArgumentList =
+                {
+                    "-u", acc.Username,
+                    "-p", acc.Password,
+                    "-s", string.IsNullOrWhiteSpace(server) ? "Artix" : server
+                }
+            };
+
+            if (!string.IsNullOrWhiteSpace(hostInstanceId))
+            {
+                psi.ArgumentList.Add("--host-instance");
+                psi.ArgumentList.Add(hostInstanceId);
+            }
+
+            if (_settingsService.Get("syncTheme", false))
+            {
+                psi.ArgumentList.Add("--use-theme");
+                psi.ArgumentList.Add(_settingsService.Get("CurrentTheme", "no-theme"));
+            }
+
+            if (!string.IsNullOrWhiteSpace(scriptPath) && File.Exists(scriptPath))
+            {
+                psi.ArgumentList.Add("--run-script");
+                psi.ArgumentList.Add(scriptPath);
+            }
+
+            Process? p = Process.Start(psi);
+            if (p != null)
+                StrongReferenceMessenger.Default.Send(new AddProcessMessage(p, acc.DisplayOrUsername));
+            return p;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private void UpdateWatchdogSummary()
+    {
+        int total;
+        int alive;
+        long totalRam;
+        lock (_superviseLock)
+        {
+            total = SupervisedTabs.Count;
+            alive = SupervisedTabs.Count(r => !string.Equals(r.Status, "Exited", StringComparison.OrdinalIgnoreCase));
+            totalRam = SupervisedTabs.Sum(r => r.RamMb);
+        }
+
+        string state = WatchdogEnabled ? "AKTIF" : "NONAKTIF";
+        WatchdogSummaryText = $"Supervisor {state} • {alive}/{total} tab aktif • Total RAM {totalRam:N0} MB";
+    }
+
+    private void LogWatchdog(string message)
+    {
+        string line = $"[{DateTime.Now:HH:mm:ss}] {message}";
+        Dispatcher.UIThread.Post(() =>
+        {
+            WatchdogLogs.Insert(0, line);
+            while (WatchdogLogs.Count > 50)
+                WatchdogLogs.RemoveAt(WatchdogLogs.Count - 1);
+        });
+    }
+
+    public void Dispose()
+    {
+        if (_disposed)
+            return;
+        _disposed = true;
+        _missionCts?.Cancel();
+        _missionCts?.Dispose();
+        _watchdogTimer.Dispose();
+        StrongReferenceMessenger.Default.UnregisterAll(this);
+    }
+}

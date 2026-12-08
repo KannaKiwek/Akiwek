@@ -1,3 +1,13 @@
+# KannaKiwek v2.3.0
+
+## What's New in 2.3.0
+
+### KannaKiwek Manager — Army Ops, Watchdog, F2P Roadmap & AFK Recap
+- **1-Click Army Mission Launcher (`Army Ops`)**: Launch saved F2P missions (`Ultra Dailies 4-Man`, `Ultra Speaker`, `Champion Drakath`, `Story Party Bertahap`, `Custom Script + Auto Carry`) from Checked Accounts, All Accounts, or Groups with staggered Tabbed Host launches, automatic in-game login barrier, auto-party, `Ultrasv2/*.cfg` generation, and Hero-Gate Carry fallback.
+- **Process Watchdog & Auto-Relaunch Supervisor (`Army Ops`)**: Monitors supervised tabs every 3 seconds; automatically relaunches unexpectedly exited/crashed client tabs (with hourly rate limit) and recycles tabs that exceed a configurable RAM budget (`MaxRamMb`), rejoining the same server and Tabbed Host.
+- **F2P Account Roadmap & Prerequisite Planner (`Roadmap & Recap`)**: Evaluates all indexed accounts across 10 F2P goals (Ultra Core Readiness, AP, LoO, SC, VHL, LR, CAV, VDK, NSoD, Exalted Apotheosis), showing exact missing levels/reagents and offering 1-click **Farm Missing (+Carry)** and **Send to Queue**.
+- **AFK Session Recap & Farming Rate Tracker (`Roadmap & Recap`)**: Tracks baseline-to-current Gold/hr, Level ups, new Class/Boost unlocks, and key reagent/Insignia hourly rates + ETAs across all accounts with 1-click **Copy Recap** and **Mulai Sesi Baru**.
+
 # KannaKiwek v2.2.0
 
 ## What's New in 2.2.0

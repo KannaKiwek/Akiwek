@@ -1,0 +1,162 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:materialIcons="clr-namespace:Material.Icons.Avalonia;assembly=Material.Icons.Avalonia"
+             mc:Ignorable="d" d:DesignWidth="940" d:DesignHeight="580"
+             x:Class="Skua.Manager.Avalonia.UserControls.ArmyOperationsUserControl">
+    <Grid Margin="12" RowDefinitions="Auto,*,Auto" RowSpacing="10">
+        <!-- SECTION 1: 1-Click Army Mission Launcher -->
+        <Border Grid.Row="0" Classes="card" Padding="12,10">
+            <StackPanel Spacing="8">
+                <Grid ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="8">
+                    <StackPanel Grid.Column="0">
+                        <TextBlock Classes="section-label" Text="1-CLICK ARMY MISSION LAUNCHER (LAUNCH + AUTO-PARTY + RUN)" />
+                        <TextBlock Text="{Binding MissionStatusText}" FontSize="11" Foreground="#7CF2C5" TextTrimming="CharacterEllipsis" />
+                    </StackPanel>
+                    <Button Grid.Column="1" Classes="skua-button skua-primary" Command="{Binding LaunchMissionCommand}" IsEnabled="{Binding !IsMissionLaunching}">
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <materialIcons:MaterialIcon Kind="RocketLaunch" Width="15" Height="15" />
+                            <TextBlock Text="Launch Mission" FontWeight="SemiBold" />
+                        </StackPanel>
+                    </Button>
+                    <Button Grid.Column="2" Classes="skua-button" Command="{Binding DispatchMissionToLiveTabsCommand}" ToolTip.Tip="Jalankan misi pada tab akun yang sudah terbuka">
+                        <StackPanel Orientation="Horizontal" Spacing="5">
+                            <materialIcons:MaterialIcon Kind="PlayCircleOutline" Width="15" Height="15" />
+                            <TextBlock Text="Run on Live Tabs" />
+                        </StackPanel>
+                    </Button>
+                    <Button Grid.Column="3" Classes="skua-button" Command="{Binding StopMissionAndDisarmCommand}">
+                        <StackPanel Orientation="Horizontal" Spacing="5">
+                            <materialIcons:MaterialIcon Kind="StopCircleOutline" Width="15" Height="15" Foreground="#EF4444" />
+                            <TextBlock Text="Stop &amp; Disarm" />
+                        </StackPanel>
+                    </Button>
+                </Grid>
+
+                <!-- Preset Row -->
+                <WrapPanel Orientation="Horizontal" ItemHeight="32">
+                    <TextBlock Text="Preset:" VerticalAlignment="Center" Margin="0,0,6,0" FontSize="11" FontWeight="SemiBold" />
+                    <ComboBox ItemsSource="{Binding Missions}" SelectedItem="{Binding SelectedMission}" Width="245" Margin="0,0,8,0" />
+                    <Button Classes="skua-button small" Content="+ New" Command="{Binding NewMissionProfileCommand}" Margin="0,0,4,0" />
+                    <Button Classes="skua-button small" Content="Save" Command="{Binding SaveMissionProfileCommand}" Margin="0,0,4,0" />
+                    <Button Classes="skua-button small" Content="Del" Command="{Binding DeleteMissionProfileCommand}" Margin="0,0,12,0" />
+
+                    <TextBlock Text="Akun:" VerticalAlignment="Center" Margin="0,0,6,0" FontSize="11" FontWeight="SemiBold" />
+                    <ComboBox ItemsSource="{Binding AccountSources}" SelectedItem="{Binding SelectedAccountSource}" Width="210" Margin="0,0,4,0" />
+                    <Button Classes="skua-button small" Command="{Binding RefreshTargetSourcesCommand}" ToolTip.Tip="Refresh daftar grup akun">
+                        <materialIcons:MaterialIcon Kind="Refresh" Width="14" Height="14" />
+                    </Button>
+                </WrapPanel>
+
+                <!-- Mission Editor Fields -->
+                <WrapPanel Orientation="Horizontal">
+                    <StackPanel Orientation="Horizontal" Spacing="5" Margin="0,0,10,4">
+                        <TextBlock Text="Nama:" VerticalAlignment="Center" FontSize="11" />
+                        <TextBox Text="{Binding MissionName}" Width="195" Height="28" />
+                    </StackPanel>
+                    <StackPanel Orientation="Horizontal" Spacing="5" Margin="0,0,10,4">
+                        <TextBlock Text="Tipe:" VerticalAlignment="Center" FontSize="11" />
+                        <ComboBox ItemsSource="{Binding MissionKinds}" SelectedItem="{Binding MissionKind}" Width="115" Height="28" />
+                    </StackPanel>
+                    <StackPanel Orientation="Horizontal" Spacing="5" Margin="0,0,10,4" IsVisible="{Binding IsUltraKind}">
+                        <TextBlock Text="Ultra:" VerticalAlignment="Center" FontSize="11" />
+                        <ComboBox ItemsSource="{Binding UltraPresetIds}" SelectedItem="{Binding MissionUltraPresetId}" Width="165" Height="28" />
+                    </StackPanel>
+                    <StackPanel Orientation="Horizontal" Spacing="5" Margin="0,0,10,4" IsVisible="{Binding IsStoryKind}">
+                        <TextBlock Text="Folder:" VerticalAlignment="Center" FontSize="11" />
+                        <ComboBox ItemsSource="{Binding StoryFolders}" SelectedItem="{Binding MissionFolderPath}" Width="210" Height="28" />
+                    </StackPanel>
+                    <StackPanel Orientation="Horizontal" Spacing="5" Margin="0,0,10,4" IsVisible="{Binding IsScriptKind}">
+                        <TextBlock Text="Script:" VerticalAlignment="Center" FontSize="11" />
+                        <TextBox Text="{Binding MissionScriptPath}" Width="170" Height="28" />
+                        <Button Classes="skua-button small" Content="..." Command="{Binding BrowseMissionScriptCommand}" Height="28" />
+                        <TextBlock Text="Goal Item:" VerticalAlignment="Center" FontSize="11" Margin="4,0,0,0" />
+                        <TextBox Text="{Binding MissionCarryGoal}" Width="115" Height="28" PlaceholderText="Opsional" />
+                    </StackPanel>
+                    <StackPanel Orientation="Horizontal" Spacing="5" Margin="0,0,10,4">
+                        <TextBlock Text="Server:" VerticalAlignment="Center" FontSize="11" />
+                        <ComboBox ItemsSource="{Binding AvailableServers}" SelectedItem="{Binding MissionServer}" Width="105" Height="28" />
+                    </StackPanel>
+                    <CheckBox IsChecked="{Binding MissionUseTabbedHost}" Content="Tabbed Host" FontSize="11" VerticalAlignment="Center" Margin="0,0,10,4" />
+                    <CheckBox IsChecked="{Binding MissionAutoFarmHero}" Content="Auto Farm Hero Kurang" IsVisible="{Binding IsUltraKind}" FontSize="11" VerticalAlignment="Center" Margin="0,0,10,4" />
+                </WrapPanel>
+            </StackPanel>
+        </Border>
+
+        <!-- SECTION 2: Process Watchdog & Auto-Relaunch Supervisor -->
+        <Border Grid.Row="1" Classes="option-list">
+            <Grid RowDefinitions="Auto,Auto,*">
+                <Border Grid.Row="0" Padding="10,8" Background="{DynamicResource SkuaSurfaceAltBrush}"
+                        BorderBrush="{DynamicResource SkuaBorderBrush}" BorderThickness="0,0,0,1">
+                    <Grid ColumnDefinitions="Auto,Auto,Auto,*,Auto,Auto" ColumnSpacing="10">
+                        <CheckBox Grid.Column="0" IsChecked="{Binding WatchdogEnabled}" Content="AFK Process Watchdog (Auto-Relaunch)" FontWeight="SemiBold" FontSize="11.5" VerticalAlignment="Center" />
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                            <TextBlock Text="Max RAM (MB):" FontSize="11" VerticalAlignment="Center" Foreground="{DynamicResource SkuaMutedTextBrush}" />
+                            <NumericUpDown Value="{Binding MaxRamMb}" Minimum="0" Maximum="4096" Increment="50" Width="96" Height="28" FormatString="0" />
+                        </StackPanel>
+                        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                            <TextBlock Text="Max/jam:" FontSize="11" VerticalAlignment="Center" Foreground="{DynamicResource SkuaMutedTextBrush}" />
+                            <NumericUpDown Value="{Binding MaxRelaunchesPerHour}" Minimum="1" Maximum="20" Increment="1" Width="76" Height="28" FormatString="0" />
+                        </StackPanel>
+                        <TextBlock Grid.Column="3" Text="{Binding WatchdogSummaryText}" VerticalAlignment="Center" HorizontalAlignment="Right" FontSize="11" Foreground="{DynamicResource SkuaMutedTextBrush}" />
+                        <Button Grid.Column="4" Classes="skua-button small" Content="Supervise Live Tabs" Command="{Binding EnrollLiveTabsCommand}" />
+                        <Button Grid.Column="5" Classes="skua-button small" Content="Disarm &amp; Close All" Command="{Binding DisarmAndCloseAllCommand}" />
+                    </Grid>
+                </Border>
+
+                <Border Grid.Row="1" Height="28" Background="{DynamicResource SkuaSurfaceAltBrush}"
+                        BorderBrush="{DynamicResource SkuaBorderBrush}" BorderThickness="0,0,0,1">
+                    <Grid ColumnDefinitions="150,70,100,95,85,*,90,140">
+                        <TextBlock Grid.Column="0" Classes="section-label" Text="ACCOUNT" Margin="12,0" />
+                        <TextBlock Grid.Column="1" Classes="section-label" Text="PID" />
+                        <TextBlock Grid.Column="2" Classes="section-label" Text="STATUS" />
+                        <TextBlock Grid.Column="3" Classes="section-label" Text="SERVER" />
+                        <TextBlock Grid.Column="4" Classes="section-label" Text="RAM" />
+                        <TextBlock Grid.Column="5" Classes="section-label" Text="LAST SCRIPT" />
+                        <TextBlock Grid.Column="6" Classes="section-label" Text="RESTARTS" HorizontalAlignment="Center" />
+                        <TextBlock Grid.Column="7" Classes="section-label" Text="NOTE" />
+                    </Grid>
+                </Border>
+
+                <ListBox Grid.Row="2" ItemsSource="{Binding SupervisedTabs}" Background="Transparent" BorderThickness="0">
+                    <ListBox.ItemTemplate>
+                        <DataTemplate>
+                            <Grid ColumnDefinitions="150,70,100,95,85,*,90,140" MinHeight="34">
+                                <TextBlock Grid.Column="0" Text="{Binding Username}" Margin="12,0" FontWeight="SemiBold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                                <TextBlock Grid.Column="1" Text="{Binding Pid}" FontSize="11" VerticalAlignment="Center" Foreground="{DynamicResource SkuaMutedTextBrush}" />
+                                <Border Grid.Column="2" Classes="chip" HorizontalAlignment="Left" VerticalAlignment="Center">
+                                    <TextBlock Text="{Binding Status}" FontSize="10" />
+                                </Border>
+                                <TextBlock Grid.Column="3" Text="{Binding Server}" FontSize="11" VerticalAlignment="Center" />
+                                <TextBlock Grid.Column="4" Text="{Binding RamMb, StringFormat='{}{0} MB'}" FontSize="11" VerticalAlignment="Center" />
+                                <TextBlock Grid.Column="5" Text="{Binding LastScript}" FontSize="11" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                                <TextBlock Grid.Column="6" Text="{Binding RelaunchCount}" FontSize="11" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                <TextBlock Grid.Column="7" Text="{Binding Note}" FontSize="10" VerticalAlignment="Center" Foreground="{DynamicResource SkuaMutedTextBrush}" TextTrimming="CharacterEllipsis" />
+                            </Grid>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+                <TextBlock Grid.Row="2"
+                           Text="Belum ada tab diawasi. Klik 'Launch Mission' atau 'Supervise Live Tabs' untuk mulai pengawasan crash &amp; RAM otomatis."
+                           HorizontalAlignment="Center" VerticalAlignment="Center" FontSize="11"
+                           Foreground="{DynamicResource SkuaMutedTextBrush}"
+                           IsVisible="{Binding !SupervisedTabs.Count}" />
+            </Grid>
+        </Border>
+
+        <!-- SECTION 3: Supervisor Event Log -->
+        <Border Grid.Row="2" Classes="card" Padding="10,6" MaxHeight="104">
+            <Grid RowDefinitions="Auto,*">
+                <TextBlock Grid.Row="0" Classes="section-label" Text="SUPERVISOR &amp; MISSION LOG" Margin="0,0,0,4" />
+                <ListBox Grid.Row="1" ItemsSource="{Binding WatchdogLogs}" Background="Transparent" BorderThickness="0">
+                    <ListBox.ItemTemplate>
+                        <DataTemplate>
+                            <TextBlock Text="{Binding}" FontFamily="Consolas" FontSize="10.5" Foreground="{DynamicResource SkuaMutedTextBrush}" />
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+            </Grid>
+        </Border>
+    </Grid>
+</UserControl>

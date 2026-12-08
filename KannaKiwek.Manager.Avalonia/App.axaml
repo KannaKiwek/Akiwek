@@ -59,6 +59,12 @@
         <DataTemplate DataType="managerVms:DailyMatrixViewModel">
             <uc:DailyMatrixUserControl />
         </DataTemplate>
+        <DataTemplate DataType="managerVms:ArmyOperationsViewModel">
+            <uc:ArmyOperationsUserControl />
+        </DataTemplate>
+        <DataTemplate DataType="managerVms:ProgressionRecapViewModel">
+            <uc:ProgressionRecapUserControl />
+        </DataTemplate>
         <DataTemplate DataType="managerVms:ArmyQueueViewModel">
             <uc:ArmyQueueUserControl />
         </DataTemplate>

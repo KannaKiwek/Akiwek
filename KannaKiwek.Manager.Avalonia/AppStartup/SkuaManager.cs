@@ -24,6 +24,8 @@ internal class SkuaManager
             new((string)"Accounts", s.GetRequiredService<AccountManagerViewModel>()),
             new((string)"Vault", s.GetRequiredService<EmpireVaultViewModel>()),
             new((string)"Dailies", s.GetRequiredService<DailyMatrixViewModel>()),
+            new((string)"Army Ops", s.GetRequiredService<ArmyOperationsViewModel>()),
+            new((string)"Roadmap & Recap", s.GetRequiredService<ProgressionRecapViewModel>()),
             new((string)"Army Queue", s.GetRequiredService<ArmyQueueViewModel>()),
             new((string)"Task Scheduler", s.GetRequiredService<SchedulerViewModel>()),
             new((string)"Launcher", s.GetRequiredService<LauncherViewModel>()),

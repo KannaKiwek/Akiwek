@@ -1,0 +1,682 @@
+using Skua.Core.Models;
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using System.Threading;
+
+namespace Skua.Manager.Avalonia.Services;
+
+public sealed record ManagerChapterInfo(
+    string Name,
+    string RelativeScriptPath,
+    string FullScriptPath,
+    int CheckSlot,
+    int CheckValue);
+
+public sealed record ManagerUltraPresetSpec(
+    string Id,
+    string DisplayName,
+    string OptionsStorage,
+    string ScriptPath,
+    string[][] RoleFallbacks,
+    (string RoleName, string DefaultClass, string Potion)[] Roles);
+
+/// <summary>
+/// Cross-process IPC helper enabling KannaKiwek Manager to read live telemetry,
+/// write army_config.json, dispatch serialized ArmyCommandQueue envelopes,
+/// discover F2P story/event chapters, and generate Ultrasv2/*.cfg files.
+/// </summary>
+public static partial class ArmyLiveIpcHelper
+{
+    private static readonly JsonSerializerOptions _jsonOptions = new() { WriteIndented = false };
+    private static readonly TimeSpan StaleThreshold = TimeSpan.FromSeconds(30);
+    private static readonly Mutex _configMutex = new(false, @"Local\KannaKiwek.ArmyCoordinator.ConfigLock");
+
+    private static readonly object _questLookupLock = new();
+    private static Dictionary<int, (int Slot, int Value)>? _questLookup;
+
+    private static readonly Dictionary<string, string> _classFarmScripts = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["Lord Of Order"] = @"Dailies\LordOfOrder.cs",
+        ["Lord of Order"] = @"Dailies\LordOfOrder.cs",
+        ["ArchPaladin"] = @"Good\ArchPaladin.cs",
+        ["StoneCrusher"] = @"Other\Classes\REP-based\StoneCrusher.cs",
+        ["Legion Revenant"] = @"Legion\Revenant\0LegionRevenant.cs",
+        ["Chaos Avenger"] = @"Chaos\ChaosAvengerPreReqs.cs",
+        ["Verus DoomKnight"] = @"Other\Classes\VerusDoomKnight.cs",
+        ["Void Highlord"] = @"Nation\VHL\0VoidHighlord.cs",
+        ["Dragon of Time"] = @"Other\Classes\DragonOfTime.cs",
+        ["LightCaster"] = @"Other\Classes\LightCaster.cs",
+        ["King's Echo"] = @"Other\Classes\KingsEcho.cs",
+        ["Blaze Binder"] = @"Other\Classes\Daily-Classes\BlazeBinder.cs",
+        ["Shaman"] = @"Other\Classes\REP-based\Shaman.cs"
+    };
+
+    private static readonly string[] _genericF2pDps =
+    [
+        "King's Echo", "Legion Revenant", "Chaos Avenger", "Verus DoomKnight",
+        "Void Highlord", "Dragon of Time", "LightCaster", "StoneCrusher"
+    ];
+
+    public static readonly ManagerUltraPresetSpec[] UltraPresets =
+    [
+        new(
+            "ultra_dailies_f2p",
+            "Ultra Dailies Trio + Tyndarius (4-Man F2P)",
+            "UltraDailies",
+            @"Ultrasv2\UltraDailies.cs",
+            [
+                ["ArchPaladin", "Lord Of Order", "StoneCrusher"],
+                ["Lord Of Order", "StoneCrusher", "ArchPaladin"],
+                ["StoneCrusher", "Legion Revenant", "LightCaster", "Dragon of Time"],
+                _genericF2pDps
+            ],
+            [
+                ("Warden T1 / Tyn T1", "ArchPaladin", "Scroll of Enrage"),
+                ("Tyn T2 / Support", "Lord Of Order", "Fate Tonic"),
+                ("Warden T2 / Ball1 T", "StoneCrusher", "Scroll of Enrage"),
+                ("Ball2 / Burst DPS", "King's Echo", "Potent Battle Elixir")
+            ]),
+        new(
+            "ultra_speaker",
+            "Ultra Speaker Weekly (4-Man F2P)",
+            "UltraSpeaker-v2",
+            @"Ultrasv2\UltraSpeakerv2.cs",
+            [
+                ["Lord Of Order", "ArchPaladin"],
+                ["StoneCrusher", "Legion Revenant", "ArchPaladin"],
+                ["ArchPaladin", "Legion Revenant", "Verus DoomKnight"],
+                ["Verus DoomKnight", "Legion Revenant", "Chaos Avenger", "King's Echo", "Void Highlord"]
+            ],
+            [
+                ("Taunt 1 (0s)", "Lord Of Order", "Scroll of Enrage"),
+                ("Taunt 2 (4s)", "StoneCrusher", "Scroll of Enrage"),
+                ("Taunt 3 (8s)", "ArchPaladin", "Scroll of Enrage"),
+                ("Main DPS / Debuff", "Verus DoomKnight", "Potent Battle Elixir")
+            ]),
+        new(
+            "champion_drakath",
+            "Champion Drakath Weekly (4-Man F2P)",
+            "ChampionDrakath-v2",
+            @"Ultrasv2\ChampionDrakathv2.cs",
+            [
+                ["ArchPaladin", "Chaos Avenger"],
+                ["Lord Of Order", "StoneCrusher"],
+                ["StoneCrusher", "Legion Revenant", "Verus DoomKnight"],
+                ["King's Echo", "Legion Revenant", "Void Highlord", "Dragon of Time"]
+            ],
+            [
+                ("Taunter 1 (Primary)", "ArchPaladin", "Scroll of Enrage"),
+                ("Taunter 2 (Support)", "Lord Of Order", "Scroll of Enrage"),
+                ("Taunter 3", "StoneCrusher", "Scroll of Enrage"),
+                ("Burst DPS", "Legion Revenant", "Potent Malevolence Elixir")
+            ]),
+        new(
+            "ultra_dage",
+            "Ultra Dage Weekly (4-Man F2P)",
+            "UltraDage-v2",
+            @"Ultrasv2\UltraDagev2.cs",
+            [
+                ["ArchPaladin", "Chaos Avenger", "Legion Revenant"],
+                ["StoneCrusher", "Verus DoomKnight", "Legion Revenant"],
+                ["Verus DoomKnight", "Legion Revenant", "Void Highlord"],
+                ["King's Echo", "Void Highlord", "Chaos Avenger", "Legion Revenant", "Dragon of Time"]
+            ],
+            [
+                ("Taunt 1 (0s)", "ArchPaladin", "Scroll of Enrage"),
+                ("Taunt 2 (5s)", "StoneCrusher", "Scroll of Enrage"),
+                ("Primary Decayer", "Verus DoomKnight", "Scroll of Life Steal"),
+                ("Main DPS / Lifesteal", "Void Highlord", "Scroll of Life Steal")
+            ]),
+        new(
+            "ultra_nulgath",
+            "Ultra Nulgath Weekly (4-Man F2P)",
+            "UltraNulgath-v2",
+            @"Ultrasv2\UltraNulgathv2.cs",
+            [
+                ["Legion Revenant", "Chaos Avenger", "ArchPaladin"],
+                ["ArchPaladin", "Verus DoomKnight", "StoneCrusher"],
+                ["Lord Of Order", "StoneCrusher"],
+                _genericF2pDps
+            ],
+            [
+                ("Loop Taunt 1", "Legion Revenant", "Scroll of Enrage"),
+                ("Loop Taunt 2", "ArchPaladin", "Scroll of Enrage"),
+                ("Support", "Lord Of Order", "Fate Tonic"),
+                ("Main DPS", "Chaos Avenger", "Potent Battle Elixir")
+            ]),
+        new(
+            "ultra_darkon",
+            "Ultra Darkon Weekly (4-Man F2P)",
+            "UltraDarkon-v2",
+            @"Ultrasv2\UltraDarkonv2.cs",
+            [
+                ["Legion Revenant", "Chaos Avenger"],
+                ["StoneCrusher", "Verus DoomKnight", "LightCaster"],
+                ["ArchPaladin", "Lord Of Order"],
+                ["Lord Of Order", "LightCaster", "Dragon of Time", "King's Echo", "Void Highlord"]
+            ],
+            [
+                ("Taunt 1", "Legion Revenant", "Scroll of Enrage"),
+                ("Taunt 2 / Support", "StoneCrusher", "Scroll of Enrage"),
+                ("Heal / Seal", "ArchPaladin", "Potent Battle Elixir"),
+                ("Quixotic Support", "Lord Of Order", "Fate Tonic")
+            ]),
+        new(
+            "ultra_drago",
+            "Ultra Drago Weekly (4-Man F2P)",
+            "UltraDrago-v2",
+            @"Ultrasv2\UltraDragov2.cs",
+            [
+                ["Legion Revenant", "Chaos Avenger", "ArchPaladin"],
+                ["ArchPaladin", "StoneCrusher", "Verus DoomKnight"],
+                ["Lord Of Order", "StoneCrusher"],
+                _genericF2pDps
+            ],
+            [
+                ("Taunt 1 / Debuff", "Legion Revenant", "Scroll of Enrage"),
+                ("Taunt 2 / Seal", "ArchPaladin", "Scroll of Enrage"),
+                ("Support", "Lord Of Order", "Fate Tonic"),
+                ("Main DPS", "Chaos Avenger", "Potent Battle Elixir")
+            ])
+    ];
+
+    public static string LiveDir => Path.Combine(ClientFileSources.SkuaDIR, "army_live");
+    public static string ConfigPath => Path.Combine(LiveDir, "army_config.json");
+    public static string ActivityLogPath => Path.Combine(LiveDir, "activity_log.json");
+    public static string BroadcastCmdPath => Path.Combine(LiveDir, "cmd_all.json");
+    public static string TargetCmdPath(int pid) => Path.Combine(LiveDir, $"cmd_pid_{pid}.json");
+
+    [GeneratedRegex(@"Story\.(?:KillQuest|MapItemQuest|BuyQuest|ChainQuest|QuestProgression)\s*\(\s*(\d+)", RegexOptions.Compiled)]
+    private static partial Regex PrimaryQuestRegex();
+
+    [GeneratedRegex(@"(?:Core\.isCompletedBefore|Core\.EnsureAccept|Bot\.Quests\.UpdateQuest)\s*\(\s*(\d+)", RegexOptions.Compiled)]
+    private static partial Regex SecondaryQuestRegex();
+
+    [GeneratedRegex(@"(\d+)", RegexOptions.Compiled)]
+    private static partial Regex SortNumberRegex();
+
+    public static bool TryGetClassFarmScript(string className, out string relativePath)
+    {
+        if (!string.IsNullOrWhiteSpace(className) && _classFarmScripts.TryGetValue(className.Trim(), out string? p))
+        {
+            relativePath = p;
+            return true;
+        }
+        relativePath = string.Empty;
+        return false;
+    }
+
+    public static ArmySharedConfig LoadConfig()
+    {
+        return WithLock(() => ReadJson<ArmySharedConfig>(ConfigPath) ?? new ArmySharedConfig());
+    }
+
+    public static void SaveConfig(ArmySharedConfig config)
+    {
+        WithLock(() =>
+        {
+            Directory.CreateDirectory(LiveDir);
+            WriteJsonAtomic(ConfigPath, config);
+        });
+    }
+
+    public static List<ArmyMemberTelemetry> ReadLiveMembers()
+    {
+        List<ArmyMemberTelemetry> list = [];
+        try
+        {
+            if (!Directory.Exists(LiveDir))
+                return list;
+
+            DateTime cutoff = DateTime.UtcNow - StaleThreshold;
+            foreach (string file in Directory.EnumerateFiles(LiveDir, "pid_*.json"))
+            {
+                ArmyMemberTelemetry? m = ReadJson<ArmyMemberTelemetry>(file);
+                if (m == null || m.LastHeartbeatUtc < cutoff)
+                    continue;
+                list.Add(m);
+            }
+        }
+        catch { }
+
+        return list.OrderBy(m => m.Username, StringComparer.OrdinalIgnoreCase).ThenBy(m => m.Pid).ToList();
+    }
+
+    public static List<AccountVaultSnapshot> ReadVaultSnapshots()
+    {
+        List<AccountVaultSnapshot> result = [];
+        string dir = Path.Combine(ClientFileSources.SkuaDIR, "vault_snapshots");
+        if (!Directory.Exists(dir))
+            return result;
+
+        foreach (string file in Directory.EnumerateFiles(dir, "*.json"))
+        {
+            AccountVaultSnapshot? snap = ReadJson<AccountVaultSnapshot>(file);
+            if (snap != null && !string.IsNullOrWhiteSpace(snap.Username))
+                result.Add(snap);
+        }
+        return result;
+    }
+
+    public static void SendBroadcastCommand(string action, Dictionary<string, string>? parameters = null)
+    {
+        SendEnvelope(BroadcastCmdPath, action, parameters);
+    }
+
+    public static void SendTargetedCommand(int pid, string action, Dictionary<string, string>? parameters = null)
+    {
+        SendEnvelope(TargetCmdPath(pid), action, parameters);
+    }
+
+    public static void AppendActivityLog(string message)
+    {
+        if (string.IsNullOrWhiteSpace(message))
+            return;
+
+        WithLock(() =>
+        {
+            Directory.CreateDirectory(LiveDir);
+            List<string> logs = ReadJson<List<string>>(ActivityLogPath) ?? [];
+            logs.Add($"[{DateTime.Now:HH:mm:ss}] {message.Trim()}");
+            if (logs.Count > 80)
+                logs = logs.Skip(logs.Count - 80).ToList();
+            WriteJsonAtomic(ActivityLogPath, logs);
+        });
+    }
+
+    public static List<string> ReadActivityLog()
+    {
+        return WithLock(() => ReadJson<List<string>>(ActivityLogPath) ?? []);
+    }
+
+    public static (List<ArmyRoleAssignment> Assignments, string ScriptFullPath, List<(ArmyMemberTelemetry Member, string ClassName, string FarmFullPath)> MissingHeroJobs)
+        PrepareUltraPresetForSquad(string presetId, List<ArmyMemberTelemetry> squadMembers, List<AccountVaultSnapshot> snapshots)
+    {
+        ManagerUltraPresetSpec spec = UltraPresets.FirstOrDefault(p => string.Equals(p.Id, presetId, StringComparison.OrdinalIgnoreCase))
+            ?? UltraPresets[0];
+
+        Dictionary<string, AccountVaultSnapshot> snapByUser = snapshots
+            .GroupBy(s => s.Username, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.OrderByDescending(x => x.LastUpdatedUtc).First(), StringComparer.OrdinalIgnoreCase);
+
+        bool OwnsClass(ArmyMemberTelemetry m, string cls)
+        {
+            if (string.Equals(m.ClassName, cls, StringComparison.OrdinalIgnoreCase)
+                || m.OwnedKeyItems.Contains(cls, StringComparer.OrdinalIgnoreCase))
+                return true;
+
+            if (snapByUser.TryGetValue(m.Username, out AccountVaultSnapshot? snap))
+            {
+                if (string.Equals(snap.CurrentClass, cls, StringComparison.OrdinalIgnoreCase))
+                    return true;
+                if (snap.Items.Any(i => string.Equals(i.Name, cls, StringComparison.OrdinalIgnoreCase)))
+                    return true;
+            }
+            return false;
+        }
+
+        List<ArmyMemberTelemetry> pool = squadMembers.Take(4).ToList();
+        HashSet<int> usedPids = [];
+        Dictionary<int, (ArmyMemberTelemetry Member, string ChosenClass)> matched = new();
+
+        int slotCount = Math.Min(4, spec.Roles.Length);
+        List<int> slotOrder = Enumerable.Range(0, slotCount)
+            .OrderBy(i => pool.Count(m => spec.RoleFallbacks[i].Any(c => OwnsClass(m, c))))
+            .ThenBy(i => i)
+            .ToList();
+
+        foreach (int sIdx in slotOrder)
+        {
+            string[] candidates = spec.RoleFallbacks[sIdx];
+            var best = pool
+                .Where(m => !usedPids.Contains(m.Pid))
+                .Select(m => (Member: m, Rank: Array.FindIndex(candidates, c => OwnsClass(m, c))))
+                .Where(x => x.Rank >= 0)
+                .OrderBy(x => x.Rank)
+                .ThenBy(x => x.Member.Username, StringComparer.OrdinalIgnoreCase)
+                .FirstOrDefault();
+
+            if (best.Member != null)
+            {
+                usedPids.Add(best.Member.Pid);
+                matched[sIdx] = (best.Member, candidates[best.Rank]);
+            }
+        }
+
+        List<ArmyMemberTelemetry> leftovers = pool.Where(m => !usedPids.Contains(m.Pid)).ToList();
+        int leftIdx = 0;
+        List<ArmyRoleAssignment> assignments = [];
+        List<(ArmyMemberTelemetry Member, string ClassName, string FarmFullPath)> missingJobs = [];
+
+        for (int i = 0; i < slotCount; i++)
+        {
+            var baseRole = spec.Roles[i];
+            ArmyMemberTelemetry? member = null;
+            string chosenClass = baseRole.DefaultClass;
+
+            if (matched.TryGetValue(i, out var hit))
+            {
+                member = hit.Member;
+                chosenClass = hit.ChosenClass;
+            }
+            else if (leftIdx < leftovers.Count)
+            {
+                member = leftovers[leftIdx++];
+                chosenClass = baseRole.DefaultClass;
+            }
+
+            if (member == null)
+                continue;
+
+            assignments.Add(new ArmyRoleAssignment
+            {
+                SlotIndex = i + 1,
+                AccountUsername = member.Username,
+                RoleName = baseRole.RoleName,
+                ClassName = chosenClass,
+                PotionOrScroll = baseRole.Potion,
+                MinConsumableStock = 20,
+                SkillMode = "Base"
+            });
+
+            if (!OwnsClass(member, chosenClass) && TryGetClassFarmScript(chosenClass, out string relFarm))
+            {
+                string fullFarm = Path.Combine(ClientFileSources.SkuaScriptsDIR, relFarm);
+                if (File.Exists(fullFarm))
+                    missingJobs.Add((member, chosenClass, fullFarm));
+            }
+        }
+
+        WriteUltraCfg(spec, assignments);
+        string scriptFull = Path.Combine(ClientFileSources.SkuaScriptsDIR, spec.ScriptPath);
+        return (assignments, scriptFull, missingJobs);
+    }
+
+    private static void WriteUltraCfg(ManagerUltraPresetSpec spec, List<ArmyRoleAssignment> assignments)
+    {
+        string dir = Path.Combine(ClientFileSources.SkuaDIR, "options");
+        Directory.CreateDirectory(dir);
+        string cfgPath = Path.Combine(dir, $"{spec.OptionsStorage}.cfg");
+
+        static string Norm(string cls) =>
+            string.Equals(cls, "Lord Of Order", StringComparison.OrdinalIgnoreCase) ? "Lord of Order" : cls.Trim();
+
+        string C(int idx, string fallback) =>
+            idx < assignments.Count && !string.IsNullOrWhiteSpace(assignments[idx].ClassName)
+                ? Norm(assignments[idx].ClassName)
+                : Norm(fallback);
+
+        int armySize = Math.Clamp(assignments.Count, 1, 4);
+        List<string> lines =
+        [
+            $"Options:ArmySize={armySize}",
+            "Options:DoEnh=True",
+            "Options:UsePotions=True",
+            "Options:PotionQuantity=10",
+            "Options:SkipOption=True"
+        ];
+
+        for (int i = 0; i < Math.Min(4, assignments.Count); i++)
+        {
+            ArmyRoleAssignment r = assignments[i];
+            string cls = Norm(r.ClassName);
+            if (!string.IsNullOrWhiteSpace(cls))
+                lines.Add($"Options:Class{i + 1}={cls},{r.AccountUsername.Trim()}");
+        }
+
+        switch (spec.Id.ToLowerInvariant())
+        {
+            case "ultra_dailies_f2p":
+                lines.Add($"Options:WardenTaunter1={C(0, "ArchPaladin")}");
+                lines.Add($"Options:WardenTaunter2={C(2, "StoneCrusher")}");
+                lines.Add($"Options:Ball1Taunter={C(2, "StoneCrusher")}");
+                lines.Add($"Options:Ball2Killer={C(3, "King's Echo")}");
+                lines.Add($"Options:TynTaunter1={C(0, "ArchPaladin")}");
+                lines.Add($"Options:TynTaunter2={C(1, "Lord of Order")}");
+                break;
+            case "ultra_speaker":
+                lines.Add($"Options:Taunter1={C(0, "Lord of Order")}");
+                lines.Add($"Options:Taunter2={C(1, "StoneCrusher")}");
+                lines.Add($"Options:Taunter3={C(2, "ArchPaladin")}");
+                break;
+            case "champion_drakath":
+                lines.Add($"Options:a={C(0, "ArchPaladin")}");
+                lines.Add($"Options:b={C(1, "Lord of Order")}");
+                lines.Add($"Options:c={C(2, "StoneCrusher")}");
+                lines.Add("Options:d=");
+                lines.Add("Options:SoloTaunt=False");
+                lines.Add("Options:HowManyTaunts=Three");
+                lines.Add("Options:ThresholdBuffer=250000");
+                break;
+            case "ultra_dage":
+                lines.Add($"Options:a={C(0, "ArchPaladin")}");
+                lines.Add($"Options:b={C(1, "StoneCrusher")}");
+                lines.Add($"Options:primaryDecayer={C(2, "Verus DoomKnight")}");
+                lines.Add("Options:secondaryDecayer=");
+                break;
+            case "ultra_nulgath":
+                lines.Add($"Options:a={C(0, "Legion Revenant")}");
+                lines.Add($"Options:b={C(1, "ArchPaladin")}");
+                break;
+            case "ultra_darkon":
+            case "ultra_drago":
+                lines.Add($"Options:PrimaryTaunter={C(0, "Legion Revenant")}");
+                lines.Add($"Options:SecondaryTaunter={C(1, "StoneCrusher")}");
+                break;
+        }
+
+        File.WriteAllLines(cfgPath, lines);
+    }
+
+    public static List<ManagerChapterInfo> DiscoverChaptersForMission(string relativeFolder, bool includeMember)
+    {
+        if (string.IsNullOrWhiteSpace(relativeFolder))
+            return [];
+
+        string root = Path.GetFullPath(ClientFileSources.SkuaScriptsDIR);
+        string folderPath = Path.GetFullPath(Path.Combine(root, relativeFolder));
+        if (!Directory.Exists(folderPath))
+            return [];
+
+        Dictionary<int, (int Slot, int Value)> lookup = GetQuestLookup();
+        List<ManagerChapterInfo> entries = [];
+
+        foreach (string f in Directory.GetFiles(folderPath, "*.cs", SearchOption.AllDirectories))
+        {
+            string name = Path.GetFileName(f);
+            string rel = Path.GetRelativePath(root, f);
+            if (name.StartsWith("Core", StringComparison.OrdinalIgnoreCase)
+                || name.Contains("Merge", StringComparison.OrdinalIgnoreCase)
+                || name.StartsWith("00DoAll", StringComparison.OrdinalIgnoreCase)
+                || name.StartsWith("0DoAll", StringComparison.OrdinalIgnoreCase)
+                || name.StartsWith("00Complete", StringComparison.OrdinalIgnoreCase)
+                || name.StartsWith("0Complete", StringComparison.OrdinalIgnoreCase)
+                || name.StartsWith("0All", StringComparison.OrdinalIgnoreCase)
+                || name.StartsWith("All", StringComparison.OrdinalIgnoreCase)
+                || name.StartsWith("00Seven", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            if (!includeMember && (rel.Contains("[mem]", StringComparison.OrdinalIgnoreCase)
+                || rel.Contains("[member]", StringComparison.OrdinalIgnoreCase)
+                || rel.Contains("[upholder]", StringComparison.OrdinalIgnoreCase)
+                || rel.Contains("(mem)", StringComparison.OrdinalIgnoreCase)))
+            {
+                continue;
+            }
+
+            string content;
+            try { content = File.ReadAllText(f); }
+            catch { continue; }
+
+            HashSet<int> qIds = [];
+            foreach (Match m in PrimaryQuestRegex().Matches(content))
+            {
+                if (int.TryParse(m.Groups[1].Value, out int q))
+                    qIds.Add(q);
+            }
+            foreach (Match m in SecondaryQuestRegex().Matches(content))
+            {
+                if (int.TryParse(m.Groups[1].Value, out int q))
+                    qIds.Add(q);
+            }
+
+            int bestSlot = 0;
+            int bestVal = 0;
+            var grouped = qIds
+                .Where(lookup.ContainsKey)
+                .Select(q => lookup[q])
+                .GroupBy(x => x.Slot)
+                .OrderByDescending(g => g.Count())
+                .ThenByDescending(g => g.Max(x => x.Value))
+                .FirstOrDefault();
+
+            if (grouped != null)
+            {
+                bestSlot = grouped.Key;
+                bestVal = grouped.Max(x => x.Value);
+            }
+
+            entries.Add(new ManagerChapterInfo(Path.GetFileNameWithoutExtension(name), rel, f, bestSlot, bestVal));
+        }
+
+        return entries
+            .OrderBy(e => NaturalSortKey(Path.GetDirectoryName(e.RelativeScriptPath) ?? string.Empty))
+            .ThenBy(e => NaturalSortKey(e.Name))
+            .ToList();
+    }
+
+    private static string NaturalSortKey(string input)
+        => SortNumberRegex().Replace(input ?? string.Empty, m => m.Value.PadLeft(6, '0')).ToLowerInvariant();
+
+    private static Dictionary<int, (int Slot, int Value)> GetQuestLookup()
+    {
+        lock (_questLookupLock)
+        {
+            if (_questLookup is { Count: > 0 })
+                return _questLookup;
+
+            Dictionary<int, (int Slot, int Value)> dict = new();
+            string[] candidates =
+            [
+                ClientFileSources.SkuaQuestsFile,
+                Path.Combine(AppContext.BaseDirectory, "QuestData.json")
+            ];
+
+            foreach (string path in candidates)
+            {
+                if (!File.Exists(path))
+                    continue;
+                try
+                {
+                    using FileStream fs = File.OpenRead(path);
+                    using JsonDocument doc = JsonDocument.Parse(fs);
+                    if (doc.RootElement.ValueKind != JsonValueKind.Array)
+                        continue;
+
+                    foreach (JsonElement el in doc.RootElement.EnumerateArray())
+                    {
+                        int id = el.TryGetProperty("ID", out var idP) && idP.TryGetInt32(out int pid) ? pid : 0;
+                        int slot = el.TryGetProperty("Slot", out var slP) && slP.TryGetInt32(out int psl) ? psl : 0;
+                        int val = el.TryGetProperty("Value", out var vlP) && vlP.TryGetInt32(out int pvl) ? pvl : 0;
+                        if (id > 0 && slot > 0 && val > 0)
+                            dict[id] = (slot, val);
+                    }
+
+                    if (dict.Count > 0)
+                        break;
+                }
+                catch { }
+            }
+
+            if (dict.Count > 0)
+                _questLookup = dict;
+            return dict;
+        }
+    }
+
+    private static void SendEnvelope(string path, string action, Dictionary<string, string>? parameters)
+    {
+        WithLock(() =>
+        {
+            Directory.CreateDirectory(LiveDir);
+            ArmyCommandQueue queue = ReadCommandQueue(path);
+            long nextSeq = queue.LastSeq + 1;
+            queue.LastSeq = nextSeq;
+            queue.Commands.Add(new ArmyCommandEnvelope
+            {
+                Seq = nextSeq,
+                CreatedUtc = DateTime.UtcNow,
+                Action = action,
+                Params = parameters != null
+                    ? new Dictionary<string, string>(parameters, StringComparer.OrdinalIgnoreCase)
+                    : new(StringComparer.OrdinalIgnoreCase)
+            });
+            if (queue.Commands.Count > 16)
+                queue.Commands = queue.Commands.Skip(queue.Commands.Count - 16).ToList();
+            WriteJsonAtomic(path, queue);
+        });
+    }
+
+    private static ArmyCommandQueue ReadCommandQueue(string path)
+    {
+        ArmyCommandQueue? q = ReadJson<ArmyCommandQueue>(path);
+        if (q != null && (q.LastSeq > 0 || q.Commands.Count > 0))
+            return q;
+
+        ArmyCommandEnvelope? legacy = ReadJson<ArmyCommandEnvelope>(path);
+        if (legacy != null && legacy.Seq > 0)
+            return new ArmyCommandQueue { LastSeq = legacy.Seq, Commands = [legacy] };
+
+        return new ArmyCommandQueue();
+    }
+
+    private static T? ReadJson<T>(string path) where T : class
+    {
+        try
+        {
+            if (!File.Exists(path))
+                return null;
+            using FileStream fs = new(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            return JsonSerializer.Deserialize<T>(fs, _jsonOptions);
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private static void WriteJsonAtomic<T>(string targetPath, T payload)
+    {
+        try
+        {
+            string tmp = $"{targetPath}.{Environment.ProcessId}.{Guid.NewGuid():N}.tmp";
+            File.WriteAllText(tmp, JsonSerializer.Serialize(payload, _jsonOptions));
+            File.Move(tmp, targetPath, overwrite: true);
+        }
+        catch { }
+    }
+
+    private static T WithLock<T>(Func<T> action)
+    {
+        bool acquired = false;
+        try { acquired = _configMutex.WaitOne(1500); }
+        catch (AbandonedMutexException) { acquired = true; }
+
+        try { return action(); }
+        finally
+        {
+            if (acquired)
+            {
+                try { _configMutex.ReleaseMutex(); } catch { }
+            }
+        }
+    }
+
+    private static void WithLock(Action action) => WithLock(() => { action(); return true; });
+}
