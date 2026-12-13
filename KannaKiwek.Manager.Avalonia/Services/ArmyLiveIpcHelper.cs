@@ -679,4 +679,203 @@ public static partial class ArmyLiveIpcHelper
     }
 
     private static void WithLock(Action action) => WithLock(() => { action(); return true; });
+
+    private static readonly string[] _farmClassPriority =
+    [
+        "Legion Revenant", "ArchMage", "Arcana Invoker", "Dragon of Time", "Blaze Binder",
+        "King's Echo", "Vampire Lord", "Evolved Shaman", "Shaman", "ShadowScythe General",
+        "Eternal Inversionist", "Dark Lord", "Scarlet Sorceress", "Chaos Slayer Mystic",
+        "Master Ranger", "ArchPaladin", "Blood Sorceress", "Royal BattleMage", "Mage"
+    ];
+
+    private static readonly string[] _soloClassPriority =
+    [
+        "Void Highlord", "Chaos Avenger", "King's Echo", "Verus DoomKnight",
+        "ShadowWeaver of Time", "Legion Revenant", "LightCaster", "Dragon of Time",
+        "ArchPaladin", "Legion DoomKnight", "Cryomancer", "Glacial Berserker",
+        "StoneCrusher", "Yami no Ronin", "Lord of Order", "Lord Of Order"
+    ];
+
+    private static readonly string[] _dodgeClassPriority =
+    [
+        "Yami no Ronin", "ShadowWeaver of Time", "Horc Evader", "Great Thief",
+        "TimeKeeper", "TimeKiller", "SwordMaster", "Rogue"
+    ];
+
+    public static int EnsurePartyRoomNumber(ArmySharedConfig cfg)
+    {
+        if (cfg.PrivatePartyRoomNumber < 1000 || cfg.PrivatePartyRoomNumber > 999999)
+            cfg.PrivatePartyRoomNumber = Random.Shared.Next(10000, 99999);
+        return cfg.PrivatePartyRoomNumber;
+    }
+
+    public static int GenerateRandomPartyRoomNumber() => Random.Shared.Next(10000, 99999);
+
+    /// <summary>
+    /// Synchronizes CBO_Storage(&lt;username&gt;).txt for every squad account before launching or dispatching scripts.
+    /// Guarantees Private Party Room + optimal owned Farm/Solo/Boss/Dodge classes (with Party Synergy)
+    /// take effect immediately even on already-open tabs!
+    /// </summary>
+    public static int SyncPartyAndPreQuestCboForSquad(IReadOnlyList<string> usernames, ArmySharedConfig cfg)
+    {
+        if (usernames == null || usernames.Count == 0)
+            return 0;
+
+        int roomNr = EnsurePartyRoomNumber(cfg);
+        List<AccountVaultSnapshot> vaults = ReadVaultSnapshots();
+        Dictionary<string, AccountVaultSnapshot> vaultByUser = vaults
+            .GroupBy(v => v.Username, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+
+        int updated = 0;
+        int partySize = usernames.Count;
+        Directory.CreateDirectory(ClientFileSources.SkuaOptionsDIR);
+
+        for (int idx = 0; idx < usernames.Count; idx++)
+        {
+            string username = (usernames[idx] ?? string.Empty).Trim();
+            if (string.IsNullOrWhiteSpace(username))
+                continue;
+
+            string? farmClass = null;
+            string? soloClass = null;
+            string? dodgeClass = null;
+
+            if (cfg.AutoClassEnhanceBeforeQuest && vaultByUser.TryGetValue(username, out AccountVaultSnapshot? snap))
+            {
+                List<VaultItemEntry> ownedClasses = snap.Items
+                    .Where(i => string.Equals(i.Category, "Class", StringComparison.OrdinalIgnoreCase)
+                                && (!i.Upgrade || snap.IsMember))
+                    .ToList();
+
+                farmClass = PickBestVaultClass(ownedClasses, _farmClassPriority);
+                soloClass = PickSynergyVaultSoloClass(ownedClasses, cfg.PartySynergyClassesEnabled, partySize, idx)
+                            ?? PickBestVaultClass(ownedClasses, _soloClassPriority)
+                            ?? farmClass;
+                farmClass ??= soloClass;
+                dodgeClass = PickBestVaultClass(ownedClasses, _dodgeClassPriority) ?? soloClass;
+            }
+
+            try
+            {
+                string path = Path.Combine(ClientFileSources.SkuaOptionsDIR, $"CBO_Storage({username.ToLowerInvariant()}).txt");
+                List<string> lines = File.Exists(path)
+                    ? File.ReadAllLines(path).ToList()
+                    :
+                    [
+                        "SoloClassSelect: Generic",
+                        "SoloEquipCheck: False",
+                        "SoloModeSelect: Base",
+                        "FarmClassSelect: Generic",
+                        "FarmEquipCheck: False",
+                        "FarmModeSelect: Base",
+                        "DodgeClassSelect: Generic",
+                        "DodgeEquipCheck: False",
+                        "DodgeModeSelect: Base",
+                        "BossClassSelect: Generic",
+                        "BossEquipCheck: False",
+                        "BossModeSelect: Base",
+                        "PrivateRooms: True",
+                        "PublicDifficult: True",
+                        "BankMiscAC: True",
+                        "LoggerInChat: True",
+                        "MessageBoxCheck: False",
+                        "RestCheck: False",
+                        "DisableAutoEnhance: False",
+                        "DisableBestGear: False",
+                        "AntiLag: True",
+                        "IncognitoMode: False",
+                        $"PrivateRoomNr: {roomNr}",
+                        "ActionDelayNr: 700",
+                        "ExitCombatNr: 1600",
+                        "HuntDelayNr: 100",
+                        "QuestTriesNr: 20",
+                        "QuestMaxNr: 150",
+                        "StopLocationSelect: None",
+                        "doGoldBoost: False",
+                        "doClassBoost: False",
+                        "doRepBoost: False",
+                        "doExpBoost: False"
+                    ];
+
+                void SetKey(string key, string value)
+                {
+                    string prefix = key + ":";
+                    int lineIdx = lines.FindIndex(l => l.StartsWith(prefix, StringComparison.OrdinalIgnoreCase));
+                    string formatted = $"{key}: {value}";
+                    if (lineIdx >= 0)
+                        lines[lineIdx] = formatted;
+                    else
+                        lines.Add(formatted);
+                }
+
+                SetKey("PrivateRooms", cfg.PrivatePartyRoomEnabled ? "True" : "False");
+                SetKey("PrivateRoomNr", cfg.PrivatePartyRoomEnabled ? roomNr.ToString() : "0");
+                SetKey("DisableAutoEnhance", "False");
+                SetKey("AntiLag", cfg.PartyAntiLagEnabled ? "True" : "False");
+                SetKey("doGoldBoost", cfg.PartyAutoBoostsEnabled ? "True" : "False");
+                SetKey("doClassBoost", cfg.PartyAutoBoostsEnabled ? "True" : "False");
+                SetKey("doRepBoost", cfg.PartyAutoBoostsEnabled ? "True" : "False");
+                SetKey("doExpBoost", cfg.PartyAutoBoostsEnabled ? "True" : "False");
+
+                if (!string.IsNullOrWhiteSpace(soloClass))
+                {
+                    SetKey("SoloClassSelect", soloClass);
+                    SetKey("SoloModeSelect", "Base");
+                    SetKey("BossClassSelect", soloClass);
+                    SetKey("BossModeSelect", "Base");
+                }
+                if (!string.IsNullOrWhiteSpace(farmClass))
+                {
+                    SetKey("FarmClassSelect", farmClass);
+                    SetKey("FarmModeSelect", "Base");
+                }
+                if (!string.IsNullOrWhiteSpace(dodgeClass))
+                {
+                    SetKey("DodgeClassSelect", dodgeClass);
+                    SetKey("DodgeModeSelect", "Base");
+                }
+
+                string tmp = $"{path}.{Environment.ProcessId}.tmp";
+                File.WriteAllLines(tmp, lines);
+                File.Move(tmp, path, overwrite: true);
+                updated++;
+            }
+            catch { }
+        }
+
+        return updated;
+    }
+
+    private static string? PickBestVaultClass(List<VaultItemEntry> ownedClasses, string[] priorityList)
+    {
+        if (ownedClasses.Count == 0)
+            return null;
+
+        foreach (int minCp in new[] { 302500, 3600, 0 })
+        {
+            foreach (string candidate in priorityList)
+            {
+                VaultItemEntry? match = ownedClasses.FirstOrDefault(c =>
+                    string.Equals(c.Name, candidate, StringComparison.OrdinalIgnoreCase) && c.Quantity >= minCp);
+                if (match != null)
+                    return match.Name;
+            }
+        }
+
+        return ownedClasses.OrderByDescending(c => c.Quantity).FirstOrDefault()?.Name;
+    }
+
+    private static string? PickSynergyVaultSoloClass(List<VaultItemEntry> ownedClasses, bool synergyEnabled, int partySize, int slotIndex)
+    {
+        if (!synergyEnabled || partySize < 3)
+            return null;
+
+        if (slotIndex == 1)
+            return PickBestVaultClass(ownedClasses, ["Lord of Order", "Lord Of Order", "StoneCrusher", "ArchPaladin"]);
+        if (slotIndex == 2 && partySize >= 4)
+            return PickBestVaultClass(ownedClasses, ["ArchPaladin", "StoneCrusher", "Verus DoomKnight", "Lord of Order", "Lord Of Order"]);
+
+        return null;
+    }
 }

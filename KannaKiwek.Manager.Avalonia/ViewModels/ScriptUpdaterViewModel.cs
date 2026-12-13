@@ -205,6 +205,117 @@ public partial class ScriptUpdaterViewModel : BotControlViewModelBase
 
     public string SelectedEventHighlights => SelectedSeasonalEvent?.Highlights ?? string.Empty;
 
+    public bool PrivatePartyRoomEnabled
+    {
+        get => _armyOps.PrivatePartyRoomEnabled;
+        set
+        {
+            if (_armyOps.PrivatePartyRoomEnabled != value)
+            {
+                _armyOps.PrivatePartyRoomEnabled = value;
+                OnPropertyChanged();
+            }
+        }
+    }
+
+    public int PrivatePartyRoomNumber
+    {
+        get => _armyOps.PrivatePartyRoomNumber;
+        set
+        {
+            if (_armyOps.PrivatePartyRoomNumber != value)
+            {
+                _armyOps.PrivatePartyRoomNumber = value;
+                OnPropertyChanged();
+            }
+        }
+    }
+
+    public bool AutoClassEnhanceBeforeQuest
+    {
+        get => _armyOps.AutoClassEnhanceBeforeQuest;
+        set
+        {
+            if (_armyOps.AutoClassEnhanceBeforeQuest != value)
+            {
+                _armyOps.AutoClassEnhanceBeforeQuest = value;
+                OnPropertyChanged();
+            }
+        }
+    }
+
+    public bool PartySynergyClassesEnabled
+    {
+        get => _armyOps.PartySynergyClassesEnabled;
+        set
+        {
+            if (_armyOps.PartySynergyClassesEnabled != value)
+            {
+                _armyOps.PartySynergyClassesEnabled = value;
+                OnPropertyChanged();
+            }
+        }
+    }
+
+    public bool FollowLeaderWhenIdle
+    {
+        get => _armyOps.FollowLeaderWhenIdle;
+        set
+        {
+            if (_armyOps.FollowLeaderWhenIdle != value)
+            {
+                _armyOps.FollowLeaderWhenIdle = value;
+                OnPropertyChanged();
+            }
+        }
+    }
+
+    public bool PartyAntiLagEnabled
+    {
+        get => _armyOps.PartyAntiLagEnabled;
+        set
+        {
+            if (_armyOps.PartyAntiLagEnabled != value)
+            {
+                _armyOps.PartyAntiLagEnabled = value;
+                OnPropertyChanged();
+            }
+        }
+    }
+
+    public bool PartyAutoBoostsEnabled
+    {
+        get => _armyOps.PartyAutoBoostsEnabled;
+        set
+        {
+            if (_armyOps.PartyAutoBoostsEnabled != value)
+            {
+                _armyOps.PartyAutoBoostsEnabled = value;
+                OnPropertyChanged();
+            }
+        }
+    }
+
+    [RelayCommand]
+    private void RandomizePartyRoom()
+    {
+        _armyOps.RandomizePartyRoom();
+        OnPropertyChanged(nameof(PrivatePartyRoomNumber));
+        ActionStatusText = $"Private Party Room diganti ke #{PrivatePartyRoomNumber}.";
+    }
+
+    [RelayCommand]
+    private void InvitePartyNow() { _armyOps.InviteAllPartyNow(); ActionStatusText = _armyOps.MissionStatusText; }
+
+    [RelayCommand]
+    private void GatherLeaderNow() { _armyOps.GatherToLeaderNow(); ActionStatusText = _armyOps.MissionStatusText; }
+
+    [RelayCommand]
+    private void EnhancePartyNow() { _armyOps.SmartEnhanceAllNow(); ActionStatusText = _armyOps.MissionStatusText; }
+
+    [RelayCommand]
+    private void ParkSafeRoomNow() { _armyOps.ParkYulgarPrivateNow(); ActionStatusText = _armyOps.MissionStatusText; }
+
     partial void OnOnlyActiveMonthSeasonsChanged(bool value) => RebuildSeasonalEventDropdown();
 
     partial void OnSelectedSeasonalEventChanged(SeasonalEventOption? value)
@@ -221,6 +332,13 @@ public partial class ScriptUpdaterViewModel : BotControlViewModelBase
     {
         base.OnActivated();
         RefreshTargetSources();
+        OnPropertyChanged(nameof(PrivatePartyRoomEnabled));
+        OnPropertyChanged(nameof(PrivatePartyRoomNumber));
+        OnPropertyChanged(nameof(AutoClassEnhanceBeforeQuest));
+        OnPropertyChanged(nameof(PartySynergyClassesEnabled));
+        OnPropertyChanged(nameof(FollowLeaderWhenIdle));
+        OnPropertyChanged(nameof(PartyAntiLagEnabled));
+        OnPropertyChanged(nameof(PartyAutoBoostsEnabled));
         if (!_initialLoaded)
         {
             _initialLoaded = true;

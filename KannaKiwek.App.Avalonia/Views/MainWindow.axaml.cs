@@ -351,6 +351,7 @@ public partial class MainWindow : Window
 #if IS_WINDOWS
             if (this.TryGetPlatformHandle()?.Handle is IntPtr hwnd && hwnd != IntPtr.Zero)
             {
+                Skua.Shared.Avalonia.Utils.AppShortcutHelper.ApplyNativeWindowIcon(hwnd, "KannaKiwek.Client");
                 SetWindowText(hwnd, _mainViewModel.Title ?? "KannaKiwek");
                 _subclassProc = WindowSubclassProc;
                 SetWindowSubclass(hwnd, _subclassProc, 1, IntPtr.Zero);

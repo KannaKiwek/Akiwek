@@ -11,7 +11,9 @@ using Skua.Core.Interfaces;
 using Skua.Core.Interfaces.Services;
 using Skua.Core.Messaging;
 using Skua.Core.Models;
+using Skua.Core.Models.Items;
 using Skua.Core.Models.Monsters;
+using Skua.Core.Models.Shops;
 
 namespace Skua.Core.Services;
 
@@ -154,6 +156,47 @@ public sealed class ArmyCoordinatorService : IArmyCoordinatorService
     private DateTime _lastServerMismatchUtc = DateTime.MinValue;
     private DateTime _lastServerSyncUtc = DateTime.MinValue;
     private int _serverSyncInFlight;
+    private int _preQuestPrepInFlight;
+    private DateTime _lastPartyKeepAliveUtc = DateTime.MinValue;
+    private DateTime _lastIdleFollowMoveUtc = DateTime.MinValue;
+    private int _idleFollowMoveInFlight;
+
+    private static readonly string[] FarmClassPriority =
+    [
+        "Legion Revenant", "ArchMage", "Arcana Invoker", "Dragon of Time", "Blaze Binder",
+        "King's Echo", "Vampire Lord", "Evolved Shaman", "Shaman", "ShadowScythe General",
+        "Eternal Inversionist", "Dark Lord", "Scarlet Sorceress", "Chaos Slayer Mystic",
+        "Master Ranger", "ArchPaladin", "Blood Sorceress", "Royal BattleMage", "Mage"
+    ];
+
+    private static readonly string[] SoloClassPriority =
+    [
+        "Void Highlord", "Chaos Avenger", "King's Echo", "Verus DoomKnight",
+        "ShadowWeaver of Time", "Legion Revenant", "LightCaster", "Dragon of Time",
+        "ArchPaladin", "Legion DoomKnight", "Cryomancer", "Glacial Berserker",
+        "StoneCrusher", "Yami no Ronin", "Lord of Order", "Lord Of Order"
+    ];
+
+    private static readonly string[] DodgeClassPriority =
+    [
+        "Yami no Ronin", "ShadowWeaver of Time", "Horc Evader", "Great Thief",
+        "TimeKeeper", "TimeKiller", "SwordMaster", "Rogue"
+    ];
+
+    private static readonly HashSet<string> WizardArchetypeClasses = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "Legion Revenant", "ArchMage", "Blaze Binder", "LightCaster", "StoneCrusher",
+        "Shaman", "Evolved Shaman", "Scarlet Sorceress", "Blood Sorceress", "Vampire Lord",
+        "Dark Lord", "Cryomancer", "Dragon of Time", "Frostval Barbarian", "Frost SpiritReaver",
+        "Oracle", "Mage", "Healer", "Necromancer", "Pyromancer", "Royal BattleMage", "Troll Spellsmith"
+    };
+
+    private static readonly HashSet<ItemCategory> WeaponCategories =
+    [
+        ItemCategory.Sword, ItemCategory.Axe, ItemCategory.Dagger, ItemCategory.Gun,
+        ItemCategory.HandGun, ItemCategory.Rifle, ItemCategory.Bow, ItemCategory.Mace,
+        ItemCategory.Gauntlet, ItemCategory.Polearm, ItemCategory.Staff, ItemCategory.Wand, ItemCategory.Whip
+    ];
 
     public event Action? OpenArmyHubRequested;
 
@@ -426,6 +469,7 @@ public sealed class ArmyCoordinatorService : IArmyCoordinatorService
             EvaluateReadyCheck(bot, config);
             EvaluateSharedGoalAndSupport(bot, config);
             EvaluateCarrySupport(bot, config);
+            EvaluatePartyKeepAliveAndIdleFollow(bot, config);
         }
         else
         {
@@ -2083,6 +2127,46 @@ public sealed class ArmyCoordinatorService : IArmyCoordinatorService
                     _lazyLogger.Value.ScriptLog("[Army Pre-Flight] Masuk /spellcraft untuk restock Scroll of Enrage / Potion.");
                     break;
                 }
+                case "SmartEnhanceNow":
+                {
+                    if (!bot.Player.Playing)
+                        break;
+                    SetCommandActivity("Menyesuaikan Class & Smart Enhance...");
+                    PreparePreQuestLoadoutAndRoom(p.GetValueOrDefault("scriptPath", string.Empty));
+                    break;
+                }
+                case "GatherToLeader":
+                {
+                    if (!bot.Player.Playing)
+                        break;
+                    string map = p.GetValueOrDefault("map", string.Empty);
+                    int.TryParse(p.GetValueOrDefault("room", "0"), out int room);
+                    string cell = p.GetValueOrDefault("cell", "Enter");
+                    string pad = p.GetValueOrDefault("pad", "Spawn");
+                    string leaderName = p.GetValueOrDefault("leader", string.Empty);
+                    if (!string.IsNullOrWhiteSpace(map) && !string.Equals(user, leaderName, StringComparison.OrdinalIgnoreCase))
+                    {
+                        SetCommandActivity($"Kumpul ke Leader {leaderName} di /{map}-{room}...");
+                        AppendActivityLog($"[{user}] Kumpul ke Leader {leaderName} di /{map}{(room > 0 ? $"-{room}" : "")} [{cell}]...");
+                        SafeJoinMap(bot, map, room, cell, pad, leaderName);
+                    }
+                    break;
+                }
+                case "ParkPartySafeRoom":
+                {
+                    if (!bot.Player.Playing)
+                        break;
+                    int.TryParse(p.GetValueOrDefault("room", "0"), out int safeRoom);
+                    if (bot.Manager.ScriptRunning)
+                        await bot.Manager.StopScript();
+                    try { bot.Auto.Stop(); } catch { }
+                    string dest = safeRoom > 0 ? $"yulgar-{safeRoom}" : "yulgar";
+                    SetCommandActivity($"Parkir Party di /{dest}...");
+                    AppendActivityLog($"[{user}] Parkir & istirahat di /{dest}.");
+                    SafeJoinMap(bot, "yulgar", safeRoom, "Enter", "Spawn");
+                    try { bot.Player.Rest(true); } catch { }
+                    break;
+                }
             }
         }
         finally
@@ -2264,6 +2348,600 @@ public sealed class ArmyCoordinatorService : IArmyCoordinatorService
 
         _lazyLogger.Value.ScriptLog($"[Army Comp] Applied Role '{roleName}': Class={className}, Consumable={potion}");
     }
+
+    private void EvaluatePartyKeepAliveAndIdleFollow(IScriptInterface bot, ArmySharedConfig config)
+    {
+        try
+        {
+            DateTime now = DateTime.UtcNow;
+            List<ArmyMemberTelemetry> peers = ReadLiveMembers().Where(m => m.Playing).ToList();
+            if (peers.Count < 2)
+                return;
+
+            // Keep private room flags synchronized in-memory
+            if (config.PrivatePartyRoomEnabled)
+            {
+                int roomNr = config.PrivatePartyRoomNumber >= 1000 ? config.PrivatePartyRoomNumber : 45821;
+                try
+                {
+                    bot.Options.PrivateRooms = true;
+                    bot.Options.PrivateNumber = roomNr;
+                }
+                catch { }
+            }
+
+            // 1. Leader periodically re-invites squad peers on the same server so relogged tabs stay in /party
+            if (config.PartyKeepAliveEnabled && IsLeaderTab(bot, config))
+            {
+                if ((now - _lastPartyKeepAliveUtc).TotalSeconds >= 25)
+                {
+                    _lastPartyKeepAliveUtc = now;
+                    string myServer = ResolveCurrentServerName(bot);
+                    string self = bot.Player.Username ?? string.Empty;
+                    foreach (ArmyMemberTelemetry peer in peers)
+                    {
+                        if (string.Equals(peer.Username, self, StringComparison.OrdinalIgnoreCase))
+                            continue;
+                        if (!string.IsNullOrWhiteSpace(myServer) && !string.IsNullOrWhiteSpace(peer.ServerName)
+                            && !string.Equals(myServer, peer.ServerName, StringComparison.OrdinalIgnoreCase))
+                            continue;
+                        try { bot.Send.Packet($"%xt%zm%gp%1%pi%{peer.Username}%"); } catch { }
+                    }
+                }
+                return;
+            }
+
+            // 2. Idle non-leader members follow Leader's map/room/cell and assist combat
+            if (!config.FollowLeaderWhenIdle || _carryModeActive || _supportModeActive || _activeCommandBusy)
+                return;
+
+            bool running = false;
+            try { running = bot.Manager.ScriptRunning; } catch { }
+            if (running || bot.Map.Loading)
+                return;
+
+            ArmyMemberTelemetry? leader = (!string.IsNullOrWhiteSpace(config.LeaderUsername)
+                ? peers.FirstOrDefault(m => string.Equals(m.Username, config.LeaderUsername, StringComparison.OrdinalIgnoreCase))
+                : null) ?? peers.OrderBy(m => m.Pid).FirstOrDefault();
+
+            if (leader == null || leader.Pid == Environment.ProcessId || string.IsNullOrWhiteSpace(leader.MapName))
+                return;
+
+            if (PrepSafeMaps.Contains(leader.MapName))
+                return;
+
+            string selfServer = ResolveCurrentServerName(bot);
+            if (!string.IsNullOrWhiteSpace(selfServer) && !string.IsNullOrWhiteSpace(leader.ServerName)
+                && !string.Equals(selfServer, leader.ServerName, StringComparison.OrdinalIgnoreCase))
+                return;
+
+            bool sameMap = string.Equals(bot.Map.Name, leader.MapName, StringComparison.OrdinalIgnoreCase)
+                && (leader.RoomNumber <= 0 || bot.Map.RoomNumber == leader.RoomNumber);
+            string tCell = string.IsNullOrWhiteSpace(leader.Cell) ? "Enter" : leader.Cell;
+            string tPad = string.IsNullOrWhiteSpace(leader.Pad) ? "Spawn" : leader.Pad;
+
+            if (!sameMap)
+            {
+                if ((now - _lastIdleFollowMoveUtc).TotalSeconds < 6 || Interlocked.CompareExchange(ref _idleFollowMoveInFlight, 1, 0) != 0)
+                    return;
+                _lastIdleFollowMoveUtc = now;
+                _ = Task.Run(() =>
+                {
+                    try { SafeJoinMap(bot, leader.MapName, leader.RoomNumber, tCell, tPad, leader.Username); }
+                    catch { }
+                    finally { Interlocked.Exchange(ref _idleFollowMoveInFlight, 0); }
+                });
+            }
+            else if (!string.Equals(bot.Player.Cell, tCell, StringComparison.OrdinalIgnoreCase))
+            {
+                if ((now - _lastIdleFollowMoveUtc).TotalSeconds >= 2)
+                {
+                    _lastIdleFollowMoveUtc = now;
+                    try { bot.Map.Jump(tCell, tPad, false); } catch { }
+                }
+            }
+            else if (leader.InCombat && !bot.Auto.IsRunning)
+            {
+                try { bot.Auto.StartAutoAttack(); } catch { }
+            }
+        }
+        catch { }
+    }
+
+    public void PreparePreQuestLoadoutAndRoom(string? scriptPath = null)
+    {
+        if (Interlocked.CompareExchange(ref _preQuestPrepInFlight, 1, 0) != 0)
+            return;
+
+        try
+        {
+            IScriptInterface bot = _lazyBot.Value;
+            if (!bot.Player.Playing || !bot.Flash.IsWorldLoaded)
+                return;
+
+            ArmySharedConfig config = LoadConfig();
+            string user = (bot.Player.Username ?? string.Empty).Trim();
+            if (string.IsNullOrWhiteSpace(user))
+                return;
+
+            // 1. Apply Private Party Room settings immediately in-memory
+            int partyRoom = config.PrivatePartyRoomNumber >= 1000 ? config.PrivatePartyRoomNumber : 45821;
+            try
+            {
+                bot.Options.PrivateRooms = config.PrivatePartyRoomEnabled;
+                bot.Options.PrivateNumber = config.PrivatePartyRoomEnabled ? partyRoom : 0;
+                if (config.PartyAntiLagEnabled)
+                    bot.Options.LagKiller = true;
+            }
+            catch { }
+
+            if (!config.AutoClassEnhanceBeforeQuest)
+            {
+                UpdateCboStorageFile(user, config, partyRoom, null, null, null, null);
+                return;
+            }
+
+            // 2. Load bank once so all owned classes & boost weapons are visible
+            try
+            {
+                if (!bot.Bank.Loaded)
+                    bot.Bank.Load(true);
+            }
+            catch { }
+
+            bool isMember = false;
+            int playerLevel = 1;
+            try
+            {
+                isMember = bot.Player.IsMember;
+                playerLevel = Math.Max(1, bot.Player.Level);
+            }
+            catch { }
+
+            List<InventoryItem> ownedClasses = [];
+            try
+            {
+                foreach (InventoryItem item in bot.Inventory.Items)
+                {
+                    if (item.Category == ItemCategory.Class && (!item.Upgrade || isMember))
+                        ownedClasses.Add(item);
+                }
+                if (bot.Bank.Loaded)
+                {
+                    foreach (InventoryItem item in bot.Bank.Items)
+                    {
+                        if (item.Category == ItemCategory.Class && (!item.Upgrade || isMember)
+                            && !ownedClasses.Any(c => string.Equals(c.Name, item.Name, StringComparison.OrdinalIgnoreCase)))
+                        {
+                            ownedClasses.Add(item);
+                        }
+                    }
+                }
+            }
+            catch { }
+
+            // Determine party slot index among live peers for Party Synergy class distribution
+            List<ArmyMemberTelemetry> livePeers = ReadLiveMembers().Where(m => m.Playing).ToList();
+            int partySize = Math.Max(1, livePeers.Count);
+            int mySlot = livePeers.FindIndex(m => string.Equals(m.Username, user, StringComparison.OrdinalIgnoreCase));
+            if (mySlot < 0) mySlot = 0;
+
+            string? farmClass = PickBestOwnedClass(ownedClasses, FarmClassPriority);
+            string? soloClass = PickPartySynergySoloClass(ownedClasses, config.PartySynergyClassesEnabled, partySize, mySlot)
+                                ?? PickBestOwnedClass(ownedClasses, SoloClassPriority)
+                                ?? farmClass;
+            farmClass ??= soloClass;
+            string? dodgeClass = PickBestOwnedClass(ownedClasses, DodgeClassPriority) ?? soloClass;
+
+            // Pull selected classes & best boost weapon from Bank into Inventory
+            string? bestBoostWeapon = FindBestOwnedBoostWeapon(bot);
+            foreach (string? needed in new[] { farmClass, soloClass, dodgeClass, bestBoostWeapon })
+            {
+                if (string.IsNullOrWhiteSpace(needed))
+                    continue;
+                try
+                {
+                    if (!bot.Inventory.Contains(needed, 1) && bot.Bank.Loaded && bot.Bank.Contains(needed, 1))
+                        bot.Bank.EnsureToInventory(needed, false);
+                }
+                catch { }
+            }
+
+            // 3. Persist CBO_Storage(<username>).txt BEFORE CoreBots.ReadCBO() runs
+            UpdateCboStorageFile(user, config, partyRoom, soloClass, farmClass, soloClass, dodgeClass);
+
+            // 4. Exit combat safely before equipping & enhancing
+            if (bot.Player.InCombat)
+            {
+                try
+                {
+                    bot.Map.Jump(bot.Player.Cell, bot.Player.Pad, false);
+                    Thread.Sleep(500);
+                }
+                catch { }
+            }
+
+            // Equip best boost weapon if not already wearing a max-level Forge weapon or boost weapon
+            if (!string.IsNullOrWhiteSpace(bestBoostWeapon))
+            {
+                try
+                {
+                    InventoryItem? curWpn = bot.Inventory.Items.FirstOrDefault(i => i.Equipped && WeaponCategories.Contains(i.Category));
+                    bool curIsBoost = curWpn != null && F2pBoostWeapons.Contains(curWpn.Name, StringComparer.OrdinalIgnoreCase);
+                    bool curIsMaxForge = curWpn != null && curWpn.EnhancementLevel >= playerLevel && (curWpn.ProcID >= 7 || curWpn.EnhancementPatternID >= 10);
+                    if (!curIsBoost && !curIsMaxForge && bot.Inventory.Contains(bestBoostWeapon, 1))
+                    {
+                        bot.Inventory.EquipItem(bestBoostWeapon);
+                        Thread.Sleep(250);
+                    }
+                }
+                catch { }
+            }
+
+            // Ensure Helm and Cape slots are equipped if the player owns any in inventory
+            EnsureSlotEquipped(bot, ItemCategory.Helm);
+            EnsureSlotEquipped(bot, ItemCategory.Cape);
+
+            // 5. Smart-Enhance both FarmClass and SoloClass + equipped Weapon/Helm/Cape to playerLevel
+            bool isBossScript = !string.IsNullOrWhiteSpace(scriptPath)
+                && (scriptPath.Contains("Ultra", StringComparison.OrdinalIgnoreCase)
+                    || scriptPath.Contains("Boss", StringComparison.OrdinalIgnoreCase));
+            string? activeClass = isBossScript ? (soloClass ?? farmClass) : (farmClass ?? soloClass);
+
+            int enhancedCount = 0;
+            if (!string.IsNullOrWhiteSpace(farmClass))
+                enhancedCount += SmartEnhanceClassItem(bot, farmClass, playerLevel, isMember);
+            if (!string.IsNullOrWhiteSpace(soloClass) && !string.Equals(soloClass, farmClass, StringComparison.OrdinalIgnoreCase))
+                enhancedCount += SmartEnhanceClassItem(bot, soloClass, playerLevel, isMember);
+
+            if (!string.IsNullOrWhiteSpace(activeClass))
+            {
+                bool activeIsWizard = WizardArchetypeClasses.Contains(activeClass);
+                enhancedCount += SmartEnhanceEquippedGear(bot, activeIsWizard, playerLevel, isMember);
+
+                try
+                {
+                    if (!string.Equals(bot.Player.CurrentClass?.Name, activeClass, StringComparison.OrdinalIgnoreCase)
+                        && bot.Inventory.Contains(activeClass, 1))
+                    {
+                        bot.Inventory.EquipItem(activeClass);
+                        Thread.Sleep(350);
+                    }
+                    bot.Skills.LoadAdvanced(activeClass, "Base", autoEquip: true);
+                }
+                catch { }
+            }
+
+            string roomTag = config.PrivatePartyRoomEnabled ? $"Private #{partyRoom}" : "Public";
+            string enhSummary = enhancedCount > 0 ? $" (+{enhancedCount} item di-enhance Lv{playerLevel})" : $" (Enhance Lv{playerLevel} OK)";
+            string logMsg = $"[{user}] Pre-Quest Siap: Farm={farmClass ?? "-"}, Solo={soloClass ?? "-"}, Room={roomTag}{enhSummary}";
+            AppendActivityLog(logMsg);
+            _lazyLogger.Value.ScriptLog($"[Pre-Quest Auto] {logMsg}");
+        }
+        catch (Exception ex)
+        {
+            _lazyLogger.Value.ScriptLog($"[Pre-Quest Auto] Error: {ex.Message}");
+        }
+        finally
+        {
+            Interlocked.Exchange(ref _preQuestPrepInFlight, 0);
+        }
+    }
+
+    private static string? PickBestOwnedClass(List<InventoryItem> ownedClasses, string[] priorityList)
+    {
+        if (ownedClasses.Count == 0)
+            return null;
+
+        // First pass: Rank 10 (CP >= 302500), Second pass: Rank 5+ (CP >= 3600), Third pass: any rank
+        foreach (int minCp in new[] { 302500, 3600, 0 })
+        {
+            foreach (string candidate in priorityList)
+            {
+                InventoryItem? match = ownedClasses.FirstOrDefault(c =>
+                    string.Equals(c.Name, candidate, StringComparison.OrdinalIgnoreCase) && c.Quantity >= minCp);
+                if (match != null)
+                    return match.Name;
+            }
+        }
+
+        return ownedClasses
+            .OrderByDescending(c => c.Quantity)
+            .FirstOrDefault()?.Name;
+    }
+
+    private static string? PickPartySynergySoloClass(List<InventoryItem> ownedClasses, bool synergyEnabled, int partySize, int slotIndex)
+    {
+        if (!synergyEnabled || partySize < 3)
+            return null;
+
+        if (slotIndex == 1)
+        {
+            return PickBestOwnedClass(ownedClasses, ["Lord of Order", "Lord Of Order", "StoneCrusher", "ArchPaladin"]);
+        }
+
+        if (slotIndex == 2 && partySize >= 4)
+        {
+            return PickBestOwnedClass(ownedClasses, ["ArchPaladin", "StoneCrusher", "Verus DoomKnight", "Lord of Order", "Lord Of Order"]);
+        }
+
+        return null;
+    }
+
+    private static string? FindBestOwnedBoostWeapon(IScriptInterface bot)
+    {
+        foreach (string wpn in F2pBoostWeapons)
+        {
+            try
+            {
+                if (bot.Inventory.Contains(wpn, 1) || (bot.Bank.Loaded && bot.Bank.Contains(wpn, 1)))
+                    return wpn;
+            }
+            catch { }
+        }
+        return null;
+    }
+
+    private static void EnsureSlotEquipped(IScriptInterface bot, ItemCategory category)
+    {
+        try
+        {
+            if (bot.Inventory.Items.Any(i => i.Equipped && i.Category == category))
+                return;
+            InventoryItem? fallback = bot.Inventory.Items.FirstOrDefault(i => i.Category == category && (!i.Upgrade || bot.Player.IsMember));
+            if (fallback != null)
+            {
+                bot.Inventory.EquipItem(fallback.Name);
+                Thread.Sleep(200);
+            }
+        }
+        catch { }
+    }
+
+    private int SmartEnhanceClassItem(IScriptInterface bot, string className, int playerLevel, bool isMember)
+    {
+        try
+        {
+            InventoryItem? cls = bot.Inventory.Items.FirstOrDefault(i =>
+                i.Category == ItemCategory.Class && string.Equals(i.Name, className, StringComparison.OrdinalIgnoreCase));
+            if (cls == null)
+                return 0;
+
+            bool isWizard = WizardArchetypeClasses.Contains(cls.Name);
+            int targetPattern = isWizard ? 6 : 9; // 6 = Wizard, 9 = Lucky
+            if (cls.EnhancementLevel >= playerLevel && cls.EnhancementPatternID == targetPattern)
+                return 0;
+
+            int shopId = isWizard
+                ? (playerLevel >= 50 ? 765 : 144)
+                : (playerLevel >= 50 ? 763 : 147);
+
+            return ApplyEnhancementFromShop(bot, cls, shopId, "armor", playerLevel, isMember) ? 1 : 0;
+        }
+        catch
+        {
+            return 0;
+        }
+    }
+
+    private int SmartEnhanceEquippedGear(IScriptInterface bot, bool isWizard, int playerLevel, bool isMember)
+    {
+        int count = 0;
+        int targetPattern = isWizard ? 6 : 9;
+        int baseShopId = isWizard
+            ? (playerLevel >= 50 ? 765 : 144)
+            : (playerLevel >= 50 ? 763 : 147);
+
+        // 1. Equipped Weapon
+        try
+        {
+            InventoryItem? wpn = bot.Inventory.Items.FirstOrDefault(i => i.Equipped && WeaponCategories.Contains(i.Category));
+            if (wpn != null)
+            {
+                bool hasMaxForge = wpn.EnhancementLevel >= playerLevel && (wpn.ProcID >= 7 || wpn.EnhancementPatternID >= 10);
+                bool hasMaxAwe = wpn.EnhancementLevel >= playerLevel && wpn.ProcID >= 2 && wpn.ProcID <= 6 && wpn.EnhancementPatternID == targetPattern;
+                bool hasMaxBase = wpn.EnhancementLevel >= playerLevel && wpn.EnhancementPatternID == targetPattern;
+
+                if (!hasMaxForge && !hasMaxAwe)
+                {
+                    bool aweApplied = false;
+                    if (playerLevel >= 50 && IsBladeOfAweUnlocked(bot))
+                    {
+                        int aweShopId = isWizard ? 636 : 639;
+                        aweApplied = ApplyEnhancementFromShop(bot, wpn, aweShopId, "spiralcarve", playerLevel, isMember);
+                    }
+
+                    if (aweApplied)
+                        count++;
+                    else if (!hasMaxBase && ApplyEnhancementFromShop(bot, wpn, baseShopId, "weapon", playerLevel, isMember))
+                        count++;
+                }
+            }
+        }
+        catch { }
+
+        // 2. Equipped Helm & Cape (preserve any max-level Forge Helm/Cape special!)
+        foreach (var (cat, keyword) in new[] { (ItemCategory.Helm, "helm"), (ItemCategory.Cape, "cape") })
+        {
+            try
+            {
+                InventoryItem? gear = bot.Inventory.Items.FirstOrDefault(i => i.Equipped && i.Category == cat);
+                if (gear == null)
+                    continue;
+
+                bool hasMaxForge = gear.EnhancementLevel >= playerLevel && gear.EnhancementPatternID >= 10;
+                bool hasMaxBase = gear.EnhancementLevel >= playerLevel && gear.EnhancementPatternID == targetPattern;
+                if (!hasMaxForge && !hasMaxBase)
+                {
+                    if (ApplyEnhancementFromShop(bot, gear, baseShopId, keyword, playerLevel, isMember))
+                        count++;
+                }
+            }
+            catch { }
+        }
+
+        return count;
+    }
+
+    private static bool IsBladeOfAweUnlocked(IScriptInterface bot)
+    {
+        try
+        {
+            // Quest 2937 ("Find the Runes!" / Blade of Awe) uses slot 55 / value >= 6 or badge check
+            int val = bot.Flash.CallGameFunction<int>("world.getQuestValue", 55);
+            return val >= 6;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private static bool ApplyEnhancementFromShop(
+        IScriptInterface bot,
+        InventoryItem item,
+        int shopId,
+        string nameKeyword,
+        int playerLevel,
+        bool isMember)
+    {
+        try
+        {
+            if (bot.Shops.ID != shopId || bot.Shops.Items.Count == 0)
+            {
+                bot.Shops.Load(shopId);
+                for (int w = 0; w < 15; w++)
+                {
+                    Thread.Sleep(150);
+                    if (bot.Shops.ID == shopId && bot.Shops.Items.Count > 0)
+                        break;
+                }
+            }
+
+            List<ShopItem> candidates = bot.Shops.Items
+                .Where(e => (!e.Upgrade || isMember) && e.Level <= playerLevel)
+                .Where(e => e.Name.Replace(" ", "").Replace("'", "").Contains(nameKeyword, StringComparison.OrdinalIgnoreCase))
+                .OrderByDescending(e => e.Level)
+                .ThenByDescending(e => e.Upgrade ? 1 : 0)
+                .ToList();
+
+            ShopItem? best = candidates.FirstOrDefault();
+            if (best == null)
+                return false;
+
+            int roomId = bot.Map?.RoomID ?? 1;
+            bot.Send.Packet($"%xt%zm%enhanceItemShop%{roomId}%{item.ID}%{best.ID}%{shopId}%");
+            Thread.Sleep(450);
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private static void UpdateCboStorageFile(
+        string username,
+        ArmySharedConfig config,
+        int partyRoom,
+        string? soloClass,
+        string? farmClass,
+        string? bossClass,
+        string? dodgeClass)
+    {
+        try
+        {
+            Directory.CreateDirectory(ClientFileSources.SkuaOptionsDIR);
+            string path = Path.Combine(ClientFileSources.SkuaOptionsDIR, $"CBO_Storage({username.ToLowerInvariant()}).txt");
+
+            List<string> lines = File.Exists(path)
+                ? File.ReadAllLines(path).ToList()
+                : BuildDefaultCboLines();
+
+            void SetKey(string key, string value)
+            {
+                string prefix = key + ":";
+                int idx = lines.FindIndex(l => l.StartsWith(prefix, StringComparison.OrdinalIgnoreCase));
+                string formatted = $"{key}: {value}";
+                if (idx >= 0)
+                    lines[idx] = formatted;
+                else
+                    lines.Add(formatted);
+            }
+
+            SetKey("PrivateRooms", config.PrivatePartyRoomEnabled ? "True" : "False");
+            SetKey("PrivateRoomNr", config.PrivatePartyRoomEnabled ? partyRoom.ToString() : "0");
+            SetKey("DisableAutoEnhance", "False");
+            SetKey("AntiLag", config.PartyAntiLagEnabled ? "True" : "False");
+            SetKey("doGoldBoost", config.PartyAutoBoostsEnabled ? "True" : "False");
+            SetKey("doClassBoost", config.PartyAutoBoostsEnabled ? "True" : "False");
+            SetKey("doRepBoost", config.PartyAutoBoostsEnabled ? "True" : "False");
+            SetKey("doExpBoost", config.PartyAutoBoostsEnabled ? "True" : "False");
+
+            if (!string.IsNullOrWhiteSpace(soloClass))
+            {
+                SetKey("SoloClassSelect", soloClass);
+                SetKey("SoloModeSelect", "Base");
+            }
+            if (!string.IsNullOrWhiteSpace(farmClass))
+            {
+                SetKey("FarmClassSelect", farmClass);
+                SetKey("FarmModeSelect", "Base");
+            }
+            if (!string.IsNullOrWhiteSpace(bossClass))
+            {
+                SetKey("BossClassSelect", bossClass);
+                SetKey("BossModeSelect", "Base");
+            }
+            if (!string.IsNullOrWhiteSpace(dodgeClass))
+            {
+                SetKey("DodgeClassSelect", dodgeClass);
+                SetKey("DodgeModeSelect", "Base");
+            }
+
+            string tmp = $"{path}.{Environment.ProcessId}.tmp";
+            File.WriteAllLines(tmp, lines);
+            File.Move(tmp, path, overwrite: true);
+        }
+        catch { }
+    }
+
+    private static List<string> BuildDefaultCboLines() =>
+    [
+        "SoloClassSelect: Generic",
+        "SoloEquipCheck: False",
+        "SoloModeSelect: Base",
+        "FarmClassSelect: Generic",
+        "FarmEquipCheck: False",
+        "FarmModeSelect: Base",
+        "DodgeClassSelect: Generic",
+        "DodgeEquipCheck: False",
+        "DodgeModeSelect: Base",
+        "BossClassSelect: Generic",
+        "BossEquipCheck: False",
+        "BossModeSelect: Base",
+        "PrivateRooms: True",
+        "PublicDifficult: True",
+        "BankMiscAC: True",
+        "LoggerInChat: True",
+        "MessageBoxCheck: False",
+        "RestCheck: False",
+        "DisableAutoEnhance: False",
+        "DisableBestGear: False",
+        "AntiLag: True",
+        "IncognitoMode: False",
+        "PrivateRoomNr: 45821",
+        "ActionDelayNr: 700",
+        "ExitCombatNr: 1600",
+        "HuntDelayNr: 100",
+        "QuestTriesNr: 20",
+        "QuestMaxNr: 150",
+        "StopLocationSelect: None",
+        "doGoldBoost: False",
+        "doClassBoost: False",
+        "doRepBoost: False",
+        "doExpBoost: False"
+    ];
 
     private void EnsurePartyAutoAcceptHooked()
     {

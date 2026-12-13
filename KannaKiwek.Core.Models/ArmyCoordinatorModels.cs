@@ -281,6 +281,30 @@ public sealed class ArmySharedConfig
 
     [JsonPropertyName("StagedParticipantUsernames")]
     public List<string> StagedParticipantUsernames { get; set; } = new();
+
+    [JsonPropertyName("PrivatePartyRoomEnabled")]
+    public bool PrivatePartyRoomEnabled { get; set; } = true;
+
+    [JsonPropertyName("PrivatePartyRoomNumber")]
+    public int PrivatePartyRoomNumber { get; set; } = 45821;
+
+    [JsonPropertyName("AutoClassEnhanceBeforeQuest")]
+    public bool AutoClassEnhanceBeforeQuest { get; set; } = true;
+
+    [JsonPropertyName("PartySynergyClassesEnabled")]
+    public bool PartySynergyClassesEnabled { get; set; } = true;
+
+    [JsonPropertyName("PartyKeepAliveEnabled")]
+    public bool PartyKeepAliveEnabled { get; set; } = true;
+
+    [JsonPropertyName("FollowLeaderWhenIdle")]
+    public bool FollowLeaderWhenIdle { get; set; } = true;
+
+    [JsonPropertyName("PartyAntiLagEnabled")]
+    public bool PartyAntiLagEnabled { get; set; } = true;
+
+    [JsonPropertyName("PartyAutoBoostsEnabled")]
+    public bool PartyAutoBoostsEnabled { get; set; } = false;
 }
 
 public sealed class ArmyStagedChapterStep

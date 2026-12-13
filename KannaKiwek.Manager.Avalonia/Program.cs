@@ -31,6 +31,8 @@ internal static class Program
 
         if (OperatingSystem.IsWindows())
         {
+            AppShortcutHelper.SetProcessAppId("KannaKiwek.Manager");
+            AppShortcutHelper.CreateOrUpdateShortcuts(createIfMissing: false);
             VelopackApp.Build()
                 .OnAfterInstallFastCallback(_ => AppShortcutHelper.CreateOrUpdateShortcuts(createIfMissing: true))
                 .OnAfterUpdateFastCallback(_ => AppShortcutHelper.CreateOrUpdateShortcuts(createIfMissing: true))

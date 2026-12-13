@@ -39,6 +39,8 @@ internal static class Program
         }
 
         InitializeAssemblyResolvers();
+        if (OperatingSystem.IsWindows())
+            Skua.Shared.Avalonia.Utils.AppShortcutHelper.SetProcessAppId("KannaKiwek.Client");
         RunApp(args);
     }
 

@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Runtime.InteropServices;
 using Velopack.Locators;
 #if WINDOWS || NET6_0_OR_GREATER
 using Velopack.Windows;
@@ -80,8 +81,14 @@ public static class AppShortcutHelper
                         {
                             using var existingLink = new ShellLink(clientLnk);
                             string? target = existingLink.Target;
-                            if (!string.IsNullOrEmpty(target) &&
-                                (target.Contains("Manager", StringComparison.OrdinalIgnoreCase)))
+                            string? iconPath = existingLink.IconPath;
+                            bool badTarget = string.IsNullOrEmpty(target)
+                                || !File.Exists(target)
+                                || target.Contains("Manager", StringComparison.OrdinalIgnoreCase);
+                            bool badIcon = string.IsNullOrEmpty(iconPath)
+                                || !File.Exists(iconPath)
+                                || !string.Equals(Path.GetFullPath(iconPath), Path.GetFullPath(clientExe), StringComparison.OrdinalIgnoreCase);
+                            if (badTarget || badIcon)
                             {
                                 existingLink.Target = clientExe;
                                 existingLink.WorkingDirectory = appDir;
@@ -126,7 +133,30 @@ public static class AppShortcutHelper
                     bool needCreateMgr = false;
                     if (File.Exists(managerLnk))
                     {
-                        // Existing shortcut is fine
+                        try
+                        {
+                            using var existingMgr = new ShellLink(managerLnk);
+                            string? target = existingMgr.Target;
+                            string? iconPath = existingMgr.IconPath;
+                            bool badTarget = string.IsNullOrEmpty(target) || !File.Exists(target);
+                            bool badIcon = string.IsNullOrEmpty(iconPath)
+                                || !File.Exists(iconPath)
+                                || !string.Equals(Path.GetFullPath(iconPath), Path.GetFullPath(managerExe), StringComparison.OrdinalIgnoreCase);
+                            if (badTarget || badIcon)
+                            {
+                                existingMgr.Target = managerExe;
+                                existingMgr.WorkingDirectory = appDir;
+                                existingMgr.Description = "KannaKiwek Manager";
+                                existingMgr.IconPath = managerExe;
+                                existingMgr.IconIndex = 0;
+                                existingMgr.Save();
+                            }
+                        }
+                        catch
+                        {
+                            if (createIfMissing)
+                                needCreateMgr = true;
+                        }
                     }
                     else if (createIfMissing)
                     {
@@ -151,10 +181,70 @@ public static class AppShortcutHelper
                     }
                 }
             }
+            RefreshShellIconCache();
         }
         catch
         {
         }
+    }
+
+    private const uint WM_SETICON = 0x0080;
+    private static readonly IntPtr ICON_SMALL = new(0);
+    private static readonly IntPtr ICON_BIG = new(1);
+    private const int SHCNE_ASSOCCHANGED = 0x08000000;
+    private const uint SHCNF_IDLIST = 0x0000;
+
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern int SetCurrentProcessExplicitAppUserModelID(string AppID);
+
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+    private static extern uint ExtractIconExW(string lpszFile, int nIconIndex, out IntPtr phiconLarge, out IntPtr phiconSmall, uint nIcons);
+
+    [DllImport("shell32.dll")]
+    private static extern void SHChangeNotify(int wEventId, uint uFlags, IntPtr dwItem1, IntPtr dwItem2);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr SendMessage(IntPtr hWnd, uint Msg, IntPtr wParam, IntPtr lParam);
+
+    public static void SetProcessAppId(string appId)
+    {
+        if (!OperatingSystem.IsWindows() || string.IsNullOrWhiteSpace(appId))
+            return;
+        try { SetCurrentProcessExplicitAppUserModelID(appId); } catch { }
+    }
+
+    public static void ApplyNativeWindowIcon(IntPtr hwnd, string? appId = null)
+    {
+        if (!OperatingSystem.IsWindows() || hwnd == IntPtr.Zero)
+            return;
+
+        if (!string.IsNullOrWhiteSpace(appId))
+            SetProcessAppId(appId);
+
+        try
+        {
+            string? exePath = Environment.ProcessPath;
+            if (string.IsNullOrWhiteSpace(exePath) || !File.Exists(exePath))
+                return;
+
+            if (ExtractIconExW(exePath, 0, out IntPtr largeIcon, out IntPtr smallIcon, 1) > 0)
+            {
+                if (largeIcon != IntPtr.Zero)
+                    SendMessage(hwnd, WM_SETICON, ICON_BIG, largeIcon);
+                if (smallIcon != IntPtr.Zero)
+                    SendMessage(hwnd, WM_SETICON, ICON_SMALL, smallIcon);
+                else if (largeIcon != IntPtr.Zero)
+                    SendMessage(hwnd, WM_SETICON, ICON_SMALL, largeIcon);
+            }
+        }
+        catch { }
+    }
+
+    public static void RefreshShellIconCache()
+    {
+        if (!OperatingSystem.IsWindows())
+            return;
+        try { SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, IntPtr.Zero, IntPtr.Zero); } catch { }
     }
 
     public static void RemoveClientShortcuts()
@@ -193,6 +283,7 @@ public static class AppShortcutHelper
                     }
                 }
             }
+            RefreshShellIconCache();
         }
         catch
         {

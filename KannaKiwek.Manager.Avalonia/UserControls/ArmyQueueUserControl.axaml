@@ -228,6 +228,36 @@
                         <StackPanel Spacing="6"
                                     IsVisible="{Binding SelectedStep, Converter={x:Static ObjectConverters.IsNotNull}}">
 
+                            <!-- Private Party Room & Pre-Quest Auto Class/Enhance Bar -->
+                            <WrapPanel Orientation="Horizontal">
+                                <CheckBox IsChecked="{Binding UsePrivatePartyRoom}"
+                                          Content="Private Room Party"
+                                          FontSize="11"
+                                          VerticalAlignment="Center"
+                                          Margin="0,0,6,2" />
+                                <TextBox Text="{Binding PrivatePartyRoomNumber}"
+                                         Width="66"
+                                         Height="24"
+                                         FontSize="11"
+                                         Margin="0,0,4,2"
+                                         IsEnabled="{Binding UsePrivatePartyRoom}"
+                                         ToolTip.Tip="Nomor room private bersama untuk seluruh squad" />
+                                <Button Classes="skua-button small"
+                                        Height="24"
+                                        Padding="6,0"
+                                        Margin="0,0,12,2"
+                                        Command="{Binding RandomizeQueueRoomCommand}"
+                                        IsEnabled="{Binding UsePrivatePartyRoom}"
+                                        ToolTip.Tip="Acak nomor room private 5 digit">
+                                    <materialIcons:MaterialIcon Kind="Dice5Outline" Width="13" Height="13" />
+                                </Button>
+                                <CheckBox IsChecked="{Binding AutoClassEnhanceBeforeQuest}"
+                                          Content="Auto Class &amp; Enhance Sebelum Quest"
+                                          FontSize="11"
+                                          VerticalAlignment="Center"
+                                          Margin="0,0,0,2" />
+                            </WrapPanel>
+
                             <!-- Squad Settings Row: Name, Default Script Box, + Pick Accounts Button -->
                             <Grid ColumnDefinitions="150,*,Auto" ColumnSpacing="10" VerticalAlignment="Center">
                                 <!-- Squad Name input -->

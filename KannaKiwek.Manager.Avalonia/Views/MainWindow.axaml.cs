@@ -55,6 +55,8 @@ public partial class MainWindow : Window
             try
             {
                 Skua.Shared.Avalonia.Services.ThemeResourceApplicator.ApplyTitleBarTheme(this);
+                if (TryGetPlatformHandle()?.Handle is IntPtr h && h != IntPtr.Zero)
+                    Skua.Shared.Avalonia.Utils.AppShortcutHelper.ApplyNativeWindowIcon(h, "KannaKiwek.Manager");
             }
             catch { }
         };

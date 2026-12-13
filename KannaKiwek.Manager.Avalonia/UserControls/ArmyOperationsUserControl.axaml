@@ -82,6 +82,24 @@
                     <CheckBox IsChecked="{Binding MissionUseTabbedHost}" Content="Tabbed Host" FontSize="11" VerticalAlignment="Center" Margin="0,0,10,4" />
                     <CheckBox IsChecked="{Binding MissionAutoFarmHero}" Content="Auto Farm Hero Kurang" IsVisible="{Binding IsUltraKind}" FontSize="11" VerticalAlignment="Center" Margin="0,0,10,4" />
                 </WrapPanel>
+
+                <!-- Party Room, Pre-Quest Auto Class/Enhance & Quick Live Party Controls -->
+                <WrapPanel Orientation="Horizontal">
+                    <CheckBox IsChecked="{Binding PrivatePartyRoomEnabled}" Content="Private Room Party" FontSize="11" VerticalAlignment="Center" Margin="0,0,6,4" />
+                    <TextBox Text="{Binding PrivatePartyRoomNumber}" Width="66" Height="26" FontSize="11" Margin="0,0,4,4" IsEnabled="{Binding PrivatePartyRoomEnabled}" ToolTip.Tip="Nomor room private bersama untuk seluruh party" />
+                    <Button Classes="skua-button small" Height="26" Padding="6,0" Margin="0,0,10,4" Command="{Binding RandomizePartyRoomCommand}" IsEnabled="{Binding PrivatePartyRoomEnabled}" ToolTip.Tip="Acak nomor room private 5 digit">
+                        <materialIcons:MaterialIcon Kind="Dice5Outline" Width="14" Height="14" />
+                    </Button>
+                    <CheckBox IsChecked="{Binding AutoClassEnhanceBeforeQuest}" Content="Auto Class &amp; Enhance" FontSize="11" VerticalAlignment="Center" Margin="0,0,10,4" ToolTip.Tip="Sebelum quest dimulai, setiap akun otomatis menyesuaikan Class terbaik &amp; Enhance sesuai level" />
+                    <CheckBox IsChecked="{Binding PartySynergyClassesEnabled}" Content="Sinergi Party" FontSize="11" VerticalAlignment="Center" Margin="0,0,10,4" ToolTip.Tip="Otomatis bagi peran Support/Buffer (LoO/AP/SC) dan DPS pada party 3+ akun" />
+                    <CheckBox IsChecked="{Binding FollowLeaderWhenIdle}" Content="Idle Ikut Leader" FontSize="11" VerticalAlignment="Center" Margin="0,0,10,4" />
+                    <CheckBox IsChecked="{Binding PartyAntiLagEnabled}" Content="Anti-Lag" FontSize="11" VerticalAlignment="Center" Margin="0,0,10,4" />
+                    <CheckBox IsChecked="{Binding PartyAutoBoostsEnabled}" Content="Auto Boost" FontSize="11" VerticalAlignment="Center" Margin="0,0,10,4" />
+                    <Button Classes="skua-button small" Height="26" Padding="8,0" Margin="0,0,5,4" Content="Invite Party" Command="{Binding InviteAllPartyNowCommand}" />
+                    <Button Classes="skua-button small" Height="26" Padding="8,0" Margin="0,0,5,4" Content="Kumpul Leader" Command="{Binding GatherToLeaderNowCommand}" />
+                    <Button Classes="skua-button small" Height="26" Padding="8,0" Margin="0,0,5,4" Content="Auto Class+Enh" Command="{Binding SmartEnhanceAllNowCommand}" />
+                    <Button Classes="skua-button small" Height="26" Padding="8,0" Margin="0,0,0,4" Content="Yulgar Private" Command="{Binding ParkYulgarPrivateNowCommand}" />
+                </WrapPanel>
             </StackPanel>
         </Border>
 

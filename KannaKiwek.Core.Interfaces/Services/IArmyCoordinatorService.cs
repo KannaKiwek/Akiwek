@@ -23,4 +23,6 @@ public interface IArmyCoordinatorService
 
     List<string> ReadActivityLog();
     void AppendActivityLog(string message);
+
+    void PreparePreQuestLoadoutAndRoom(string? scriptPath = null);
 }

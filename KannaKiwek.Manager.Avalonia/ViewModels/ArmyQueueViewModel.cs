@@ -180,6 +180,43 @@ public partial class ArmyQueueViewModel : ObservableRecipient
         LoadPresetsList();
         LoadActiveQueueOrDefaults();
         EnsureSelection();
+
+        ArmySharedConfig partyCfg = ArmyLiveIpcHelper.LoadConfig();
+        _usePrivatePartyRoom = partyCfg.PrivatePartyRoomEnabled;
+        _privatePartyRoomNumber = ArmyLiveIpcHelper.EnsurePartyRoomNumber(partyCfg);
+        _autoClassEnhanceBeforeQuest = partyCfg.AutoClassEnhanceBeforeQuest;
+    }
+
+    [ObservableProperty]
+    private bool _usePrivatePartyRoom = true;
+
+    [ObservableProperty]
+    private int _privatePartyRoomNumber = 45821;
+
+    [ObservableProperty]
+    private bool _autoClassEnhanceBeforeQuest = true;
+
+    partial void OnUsePrivatePartyRoomChanged(bool value) => SaveQueuePartyConfig();
+    partial void OnPrivatePartyRoomNumberChanged(int value) => SaveQueuePartyConfig();
+    partial void OnAutoClassEnhanceBeforeQuestChanged(bool value) => SaveQueuePartyConfig();
+
+    private void SaveQueuePartyConfig()
+    {
+        try
+        {
+            ArmySharedConfig cfg = ArmyLiveIpcHelper.LoadConfig();
+            cfg.PrivatePartyRoomEnabled = UsePrivatePartyRoom;
+            cfg.PrivatePartyRoomNumber = PrivatePartyRoomNumber >= 1000 ? PrivatePartyRoomNumber : ArmyLiveIpcHelper.GenerateRandomPartyRoomNumber();
+            cfg.AutoClassEnhanceBeforeQuest = AutoClassEnhanceBeforeQuest;
+            ArmyLiveIpcHelper.SaveConfig(cfg);
+        }
+        catch { }
+    }
+
+    [RelayCommand]
+    private void RandomizeQueueRoom()
+    {
+        PrivatePartyRoomNumber = ArmyLiveIpcHelper.GenerateRandomPartyRoomNumber();
     }
 
     private void OpenScriptRepo()
@@ -808,6 +845,13 @@ public partial class ArmyQueueViewModel : ObservableRecipient
 
             List<Process> activeProcesses = new();
             Dictionary<int, ArmyQueueMemberViewModel> pidToMember = new();
+
+            // Sync Private Party Room & Pre-Quest Auto Class/Enhance CBO before launching this squad
+            SaveQueuePartyConfig();
+            ArmySharedConfig squadPartyCfg = ArmyLiveIpcHelper.LoadConfig();
+            ArmyLiveIpcHelper.SyncPartyAndPreQuestCboForSquad(
+                currentStep.Members.Select(m => m.Username).ToList(),
+                squadPartyCfg);
 
             // 1. Launch all members of the squad with staggered delay
             foreach (ArmyQueueMemberViewModel member in currentStep.Members)

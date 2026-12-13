@@ -111,6 +111,63 @@
                     </Button>
                 </WrapPanel>
 
+                <!-- Party Room, Pre-Quest Auto Class/Enhance & Quick Live Party Bar -->
+                <WrapPanel Orientation="Horizontal">
+                    <CheckBox IsChecked="{Binding PrivatePartyRoomEnabled}"
+                              Content="Private Room Party"
+                              FontSize="11"
+                              VerticalAlignment="Center"
+                              Margin="0,0,6,4"
+                              ToolTip.Tip="Semua anggota party otomatis masuk ke nomor room private yang sama di setiap map" />
+                    <TextBox Text="{Binding PrivatePartyRoomNumber}"
+                             Width="66"
+                             Height="26"
+                             FontSize="11"
+                             Margin="0,0,4,4"
+                             IsEnabled="{Binding PrivatePartyRoomEnabled}"
+                             ToolTip.Tip="Nomor room private bersama (5 digit)" />
+                    <Button Classes="skua-button small"
+                            Height="26"
+                            Padding="6,0"
+                            Margin="0,0,10,4"
+                            Command="{Binding RandomizePartyRoomCommand}"
+                            IsEnabled="{Binding PrivatePartyRoomEnabled}"
+                            ToolTip.Tip="Acak nomor room private party">
+                        <materialIcons:MaterialIcon Kind="Dice5Outline" Width="14" Height="14" />
+                    </Button>
+                    <CheckBox IsChecked="{Binding AutoClassEnhanceBeforeQuest}"
+                              Content="Auto Class &amp; Enhance"
+                              FontSize="11"
+                              VerticalAlignment="Center"
+                              Margin="0,0,10,4"
+                              ToolTip.Tip="Otomatis pilih Class terbaik &amp; Enhance sesuai level sebelum menjalankan quest script" />
+                    <CheckBox IsChecked="{Binding PartySynergyClassesEnabled}"
+                              Content="Sinergi Party"
+                              FontSize="11"
+                              VerticalAlignment="Center"
+                              Margin="0,0,10,4"
+                              ToolTip.Tip="Bagi otomatis peran buffer (LoO/AP/SC) dan DPS pada party 3+ akun" />
+                    <CheckBox IsChecked="{Binding FollowLeaderWhenIdle}"
+                              Content="Idle Ikut Leader"
+                              FontSize="11"
+                              VerticalAlignment="Center"
+                              Margin="0,0,10,4" />
+                    <CheckBox IsChecked="{Binding PartyAntiLagEnabled}"
+                              Content="Anti-Lag"
+                              FontSize="11"
+                              VerticalAlignment="Center"
+                              Margin="0,0,8,4" />
+                    <CheckBox IsChecked="{Binding PartyAutoBoostsEnabled}"
+                              Content="Auto Boost"
+                              FontSize="11"
+                              VerticalAlignment="Center"
+                              Margin="0,0,10,4" />
+                    <Button Classes="skua-button small" Height="26" Padding="8,0" Margin="0,0,5,4" Content="Invite Party" Command="{Binding InvitePartyNowCommand}" />
+                    <Button Classes="skua-button small" Height="26" Padding="8,0" Margin="0,0,5,4" Content="Kumpul Leader" Command="{Binding GatherLeaderNowCommand}" />
+                    <Button Classes="skua-button small" Height="26" Padding="8,0" Margin="0,0,5,4" Content="Auto Class+Enh" Command="{Binding EnhancePartyNowCommand}" />
+                    <Button Classes="skua-button small" Height="26" Padding="8,0" Margin="0,0,0,4" Content="Yulgar Private" Command="{Binding ParkSafeRoomNowCommand}" />
+                </WrapPanel>
+
                 <TextBlock Text="{Binding ActionStatusText}"
                            FontSize="11"
                            Foreground="#7CF2C5"

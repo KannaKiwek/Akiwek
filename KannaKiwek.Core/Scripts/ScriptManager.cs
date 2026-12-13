@@ -300,6 +300,15 @@ public partial class ScriptManager : ObservableObject, IScriptManager, IDisposab
 
                 try
                 {
+                    try
+                    {
+                        Ioc.Default.GetService<IArmyCoordinatorService>()?.PreparePreQuestLoadoutAndRoom(LoadedScript);
+                    }
+                    catch (Exception prepEx)
+                    {
+                        _logger.ScriptLog($"[Pre-Quest Prep] {prepEx.Message}");
+                    }
+
                     script?.GetType().GetMethod("ScriptMain")?.Invoke(script, new object[] { _lazyBot.Value });
                 }
                 catch (Exception e)

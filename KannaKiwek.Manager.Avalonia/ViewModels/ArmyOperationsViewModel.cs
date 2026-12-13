@@ -132,6 +132,15 @@ public sealed partial class ArmyOperationsViewModel : BotControlViewModelBase, I
         _maxRamMb = _settingsService.Get("ManagerWatchdogMaxRamMb", 750);
         _maxRelaunchesPerHour = _settingsService.Get("ManagerWatchdogMaxRelaunchesPerHour", 5);
 
+        ArmySharedConfig sharedCfg = ArmyLiveIpcHelper.LoadConfig();
+        _privatePartyRoomEnabled = sharedCfg.PrivatePartyRoomEnabled;
+        _privatePartyRoomNumber = ArmyLiveIpcHelper.EnsurePartyRoomNumber(sharedCfg);
+        _autoClassEnhanceBeforeQuest = sharedCfg.AutoClassEnhanceBeforeQuest;
+        _partySynergyClassesEnabled = sharedCfg.PartySynergyClassesEnabled;
+        _followLeaderWhenIdle = sharedCfg.FollowLeaderWhenIdle;
+        _partyAntiLagEnabled = sharedCfg.PartyAntiLagEnabled;
+        _partyAutoBoostsEnabled = sharedCfg.PartyAutoBoostsEnabled;
+
         LoadMissions();
         RefreshTargetSources();
 
@@ -199,6 +208,163 @@ public sealed partial class ArmyOperationsViewModel : BotControlViewModelBase, I
 
     [ObservableProperty]
     private string _missionServer = "Artix";
+
+    [ObservableProperty]
+    private bool _privatePartyRoomEnabled = true;
+
+    [ObservableProperty]
+    private int _privatePartyRoomNumber = 45821;
+
+    [ObservableProperty]
+    private bool _autoClassEnhanceBeforeQuest = true;
+
+    [ObservableProperty]
+    private bool _partySynergyClassesEnabled = true;
+
+    [ObservableProperty]
+    private bool _followLeaderWhenIdle = true;
+
+    [ObservableProperty]
+    private bool _partyAntiLagEnabled = true;
+
+    [ObservableProperty]
+    private bool _partyAutoBoostsEnabled = false;
+
+    partial void OnPrivatePartyRoomEnabledChanged(bool value) => PersistPartyPreferencesToConfig();
+    partial void OnPrivatePartyRoomNumberChanged(int value) => PersistPartyPreferencesToConfig();
+    partial void OnAutoClassEnhanceBeforeQuestChanged(bool value) => PersistPartyPreferencesToConfig();
+    partial void OnPartySynergyClassesEnabledChanged(bool value) => PersistPartyPreferencesToConfig();
+    partial void OnFollowLeaderWhenIdleChanged(bool value) => PersistPartyPreferencesToConfig();
+    partial void OnPartyAntiLagEnabledChanged(bool value) => PersistPartyPreferencesToConfig();
+    partial void OnPartyAutoBoostsEnabledChanged(bool value) => PersistPartyPreferencesToConfig();
+
+    public void PersistPartyPreferencesToConfig()
+    {
+        try
+        {
+            ArmySharedConfig cfg = ArmyLiveIpcHelper.LoadConfig();
+            cfg.PrivatePartyRoomEnabled = PrivatePartyRoomEnabled;
+            cfg.PrivatePartyRoomNumber = PrivatePartyRoomNumber >= 1000 ? PrivatePartyRoomNumber : ArmyLiveIpcHelper.GenerateRandomPartyRoomNumber();
+            cfg.AutoClassEnhanceBeforeQuest = AutoClassEnhanceBeforeQuest;
+            cfg.PartySynergyClassesEnabled = PartySynergyClassesEnabled;
+            cfg.PartyKeepAliveEnabled = true;
+            cfg.FollowLeaderWhenIdle = FollowLeaderWhenIdle;
+            cfg.PartyAntiLagEnabled = PartyAntiLagEnabled;
+            cfg.PartyAutoBoostsEnabled = PartyAutoBoostsEnabled;
+            ArmyLiveIpcHelper.SaveConfig(cfg);
+        }
+        catch { }
+    }
+
+    public int SyncPartyCboForAccounts(IReadOnlyList<string> usernames)
+    {
+        PersistPartyPreferencesToConfig();
+        ArmySharedConfig cfg = ArmyLiveIpcHelper.LoadConfig();
+        return ArmyLiveIpcHelper.SyncPartyAndPreQuestCboForSquad(usernames, cfg);
+    }
+
+    [RelayCommand]
+    public void RandomizePartyRoom()
+    {
+        PrivatePartyRoomNumber = ArmyLiveIpcHelper.GenerateRandomPartyRoomNumber();
+        MissionStatusText = $"Private Party Room diganti ke #{PrivatePartyRoomNumber}.";
+    }
+
+    [RelayCommand]
+    public void InviteAllPartyNow()
+    {
+        List<ArmyMemberTelemetry> live = ArmyLiveIpcHelper.ReadLiveMembers().Where(m => m.Playing).ToList();
+        if (live.Count < 2)
+        {
+            MissionStatusText = "Butuh minimal 2 akun aktif in-game untuk Invite Party.";
+            return;
+        }
+
+        ArmySharedConfig cfg = ArmyLiveIpcHelper.LoadConfig();
+        ArmyMemberTelemetry leader = (!string.IsNullOrWhiteSpace(cfg.LeaderUsername)
+            ? live.FirstOrDefault(m => string.Equals(m.Username, cfg.LeaderUsername, StringComparison.OrdinalIgnoreCase))
+            : null) ?? live[0];
+
+        cfg.LeaderUsername = leader.Username;
+        cfg.PartyKeepAliveEnabled = true;
+        ArmyLiveIpcHelper.SaveConfig(cfg);
+
+        string targets = string.Join(",", live.Where(m => m.Pid != leader.Pid).Select(m => m.Username));
+        ArmyLiveIpcHelper.SendTargetedCommand(leader.Pid, "PartyInvite", new Dictionary<string, string>
+        {
+            ["targets"] = targets
+        });
+        string ok = $"[Party] {leader.Username} mengirim Party Invite ke {live.Count - 1} akun ({targets}).";
+        MissionStatusText = ok;
+        LogWatchdog(ok);
+    }
+
+    [RelayCommand]
+    public void GatherToLeaderNow()
+    {
+        List<ArmyMemberTelemetry> live = ArmyLiveIpcHelper.ReadLiveMembers().Where(m => m.Playing).ToList();
+        if (live.Count < 2)
+        {
+            MissionStatusText = "Butuh minimal 2 akun aktif in-game untuk Kumpul ke Leader.";
+            return;
+        }
+
+        ArmySharedConfig cfg = ArmyLiveIpcHelper.LoadConfig();
+        ArmyMemberTelemetry leader = (!string.IsNullOrWhiteSpace(cfg.LeaderUsername)
+            ? live.FirstOrDefault(m => string.Equals(m.Username, cfg.LeaderUsername, StringComparison.OrdinalIgnoreCase))
+            : null) ?? live[0];
+
+        int targetRoom = leader.RoomNumber > 0
+            ? leader.RoomNumber
+            : (PrivatePartyRoomEnabled ? PrivatePartyRoomNumber : 0);
+
+        ArmyLiveIpcHelper.SendBroadcastCommand("GatherToLeader", new Dictionary<string, string>
+        {
+            ["map"] = leader.MapName,
+            ["room"] = targetRoom.ToString(),
+            ["cell"] = string.IsNullOrWhiteSpace(leader.Cell) ? "Enter" : leader.Cell,
+            ["pad"] = string.IsNullOrWhiteSpace(leader.Pad) ? "Spawn" : leader.Pad,
+            ["leader"] = leader.Username
+        });
+
+        string ok = $"[Party] Mengumpulkan semua akun ke Leader {leader.Username} di /{leader.MapName}{(targetRoom > 0 ? $"-{targetRoom}" : "")} [{leader.Cell}].";
+        MissionStatusText = ok;
+        LogWatchdog(ok);
+    }
+
+    [RelayCommand]
+    public void SmartEnhanceAllNow()
+    {
+        List<ArmyMemberTelemetry> live = ArmyLiveIpcHelper.ReadLiveMembers().Where(m => m.Playing).ToList();
+        List<string> users = live.Count > 0
+            ? live.Select(m => m.Username).Distinct(StringComparer.OrdinalIgnoreCase).ToList()
+            : _accountManager.Accounts.Select(a => a.Username).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+
+        int cboSynced = SyncPartyCboForAccounts(users);
+        if (live.Count > 0)
+            ArmyLiveIpcHelper.SendBroadcastCommand("SmartEnhanceNow");
+
+        string ok = live.Count > 0
+            ? $"[Auto Class & Enh] Sync CBO ({cboSynced} akun) + perintah Auto Class & Smart Enhance dikirim ke {live.Count} tab aktif!"
+            : $"[Auto Class & Enh] CBO & Private Room (#{PrivatePartyRoomNumber}) disinkronkan untuk {cboSynced} akun (siap saat login).";
+        MissionStatusText = ok;
+        LogWatchdog(ok);
+    }
+
+    [RelayCommand]
+    public void ParkYulgarPrivateNow()
+    {
+        PersistPartyPreferencesToConfig();
+        int room = PrivatePartyRoomEnabled ? PrivatePartyRoomNumber : 0;
+        ArmyLiveIpcHelper.SendBroadcastCommand("ParkPartySafeRoom", new Dictionary<string, string>
+        {
+            ["room"] = room.ToString()
+        });
+        string dest = room > 0 ? $"/yulgar-{room}" : "/yulgar";
+        string ok = $"[Party] Memarkir & istirahat semua tab di {dest}.";
+        MissionStatusText = ok;
+        LogWatchdog(ok);
+    }
 
     [ObservableProperty]
     private bool _missionUseTabbedHost = true;
@@ -487,7 +653,16 @@ public sealed partial class ArmyOperationsViewModel : BotControlViewModelBase, I
             cfg.LeaderServerName = server;
             cfg.AutoSyncServerWithLeader = true;
             cfg.RoomGuardEnabled = false;
+            cfg.PrivatePartyRoomEnabled = PrivatePartyRoomEnabled;
+            cfg.PrivatePartyRoomNumber = PrivatePartyRoomNumber >= 1000 ? PrivatePartyRoomNumber : ArmyLiveIpcHelper.GenerateRandomPartyRoomNumber();
+            cfg.AutoClassEnhanceBeforeQuest = AutoClassEnhanceBeforeQuest;
+            cfg.PartySynergyClassesEnabled = PartySynergyClassesEnabled;
+            cfg.PartyKeepAliveEnabled = true;
+            cfg.FollowLeaderWhenIdle = FollowLeaderWhenIdle;
+            cfg.PartyAntiLagEnabled = PartyAntiLagEnabled;
+            cfg.PartyAutoBoostsEnabled = PartyAutoBoostsEnabled;
             ArmyLiveIpcHelper.SaveConfig(cfg);
+            ArmyLiveIpcHelper.SyncPartyAndPreQuestCboForSquad(selected.Select(a => a.Username).ToList(), cfg);
 
             List<ArmyMemberTelemetry> alreadyLive = ArmyLiveIpcHelper.ReadLiveMembers();
             int staggerMs = Math.Clamp(MissionStaggerSeconds, 1, 15) * 1000;
@@ -581,6 +756,10 @@ public sealed partial class ArmyOperationsViewModel : BotControlViewModelBase, I
     {
         if (squad.Count == 0)
             return;
+
+        PersistPartyPreferencesToConfig();
+        ArmySharedConfig preSyncCfg = ArmyLiveIpcHelper.LoadConfig();
+        ArmyLiveIpcHelper.SyncPartyAndPreQuestCboForSquad(squad.Select(m => m.Username).ToList(), preSyncCfg);
 
         // Send PartyInvite from Leader to all other squad members
         ArmyMemberTelemetry leader = squad[0];
@@ -843,6 +1022,8 @@ public sealed partial class ArmyOperationsViewModel : BotControlViewModelBase, I
         if (targetAccounts.Count == 0)
             return "Belum ada akun terpilih untuk dijalankan.";
 
+        SyncPartyCboForAccounts(targetAccounts.Select(a => a.Username).ToList());
+
         // Fast path: 1 solo account running a single script without staged folder mode
         if (targetAccounts.Count == 1 && string.IsNullOrWhiteSpace(seasonalFolderPath) && !string.IsNullOrWhiteSpace(fullScriptPath))
         {
@@ -965,6 +1146,8 @@ public sealed partial class ArmyOperationsViewModel : BotControlViewModelBase, I
     {
         if (squad.Count == 0)
             return "Belum ada akun in-game.";
+
+        SyncPartyCboForAccounts(squad.Select(m => m.Username).ToList());
 
         ArmyMemberTelemetry leader = squad[0];
         if (autoPartyAndCarry && squad.Count >= 2)

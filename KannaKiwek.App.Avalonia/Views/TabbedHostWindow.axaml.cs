@@ -634,6 +634,7 @@ public partial class TabbedHostWindow : Window
         _hostHwnd = this.TryGetPlatformHandle()?.Handle ?? IntPtr.Zero;
         if (_hostHwnd != IntPtr.Zero)
         {
+            Skua.Shared.Avalonia.Utils.AppShortcutHelper.ApplyNativeWindowIcon(_hostHwnd, "KannaKiwek.Client");
             HotKeys.HostHwnd = _hostHwnd;
             _subclassProc = HostWindowSubclassProc;
             SetWindowSubclass(_hostHwnd, _subclassProc, 1, IntPtr.Zero);
