@@ -19,6 +19,13 @@ internal static class Program
 {
     private static EventWaitHandle? _singleInstanceWaitHandle;
 
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void InitWindowsShellIdentity()
+    {
+        AppShortcutHelper.SetProcessAppId("KannaKiwek.Manager");
+        AppShortcutHelper.CreateOrUpdateShortcuts(createIfMissing: false);
+    }
+
     static Program()
     {
         InitializeAssemblyResolvers();
@@ -31,8 +38,7 @@ internal static class Program
 
         if (OperatingSystem.IsWindows())
         {
-            AppShortcutHelper.SetProcessAppId("KannaKiwek.Manager");
-            AppShortcutHelper.CreateOrUpdateShortcuts(createIfMissing: false);
+            InitWindowsShellIdentity();
             VelopackApp.Build()
                 .OnAfterInstallFastCallback(_ => AppShortcutHelper.CreateOrUpdateShortcuts(createIfMissing: true))
                 .OnAfterUpdateFastCallback(_ => AppShortcutHelper.CreateOrUpdateShortcuts(createIfMissing: true))

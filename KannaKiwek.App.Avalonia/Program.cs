@@ -40,8 +40,14 @@ internal static class Program
 
         InitializeAssemblyResolvers();
         if (OperatingSystem.IsWindows())
-            Skua.Shared.Avalonia.Utils.AppShortcutHelper.SetProcessAppId("KannaKiwek.Client");
+            InitWindowsShellIdentity();
         RunApp(args);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void InitWindowsShellIdentity()
+    {
+        Skua.Shared.Avalonia.Utils.AppShortcutHelper.SetProcessAppId("KannaKiwek.Client");
     }
 
     private static void LogEmbeddedProcessEvent(string eventName)
