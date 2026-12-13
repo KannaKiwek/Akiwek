@@ -1,8 +1,11 @@
+using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.ApplicationLifetimes;
 using CommunityToolkit.Mvvm.DependencyInjection;
 using CommunityToolkit.Mvvm.Messaging;
 using Skua.Core.Messaging;
 using Skua.Core.Interfaces;
+using Skua.Manager.Avalonia.Services;
 using Skua.Shared.Avalonia.Services;
 using Avalonia.Threading;
 using Skua.Manager.Avalonia.ViewModels;
@@ -10,6 +13,7 @@ using Skua.Shared.Avalonia.ViewModels;
 using System.ComponentModel;
 using System;
 using System.Runtime.InteropServices;
+using System.Threading.Tasks;
 
 namespace Skua.Manager.Avalonia.Views;
 
@@ -19,6 +23,7 @@ public partial class MainWindow : Window
     private readonly AvaloniaThemeService? _themeService;
     private readonly ApplicationThemesViewModel _themesViewModel;
     private bool _allowClose;
+    private bool _isShuttingDownAll;
 
     [DllImport("user32.dll")]
     private static extern bool SetForegroundWindow(IntPtr hWnd);
@@ -69,18 +74,67 @@ public partial class MainWindow : Window
     {
         if (!_allowClose)
         {
-            e.Cancel = true;
-            Hide();
-            _viewModel.IsActive = false;
-            return;
+            string closeBehavior = Ioc.Default.GetService<ISettingsService>()?.Get("CloseButtonBehavior", "MinimizeToTray")
+                                   ?? "MinimizeToTray";
+
+            if (string.Equals(closeBehavior, "MinimizeToTray", StringComparison.OrdinalIgnoreCase))
+            {
+                e.Cancel = true;
+                Hide();
+                _viewModel.IsActive = false;
+                return;
+            }
+
+            if (string.Equals(closeBehavior, "ExitAll", StringComparison.OrdinalIgnoreCase))
+            {
+                e.Cancel = true;
+                if (!_isShuttingDownAll)
+                {
+                    _isShuttingDownAll = true;
+                    _ = ShutdownAllAsync();
+                }
+                return;
+            }
+
+            // "ExitManager": close Manager directly without killing running bot clients.
+            _allowClose = true;
         }
 
         _viewModel.IsActive = false;
+        try { Ioc.Default.GetService<ISchedulerService>()?.Pause(); } catch { }
+        try { Ioc.Default.GetService<ArmyOperationsViewModel>()?.Dispose(); } catch { }
+
         if (_themeService != null)
             _themeService.ThemeChanged -= OnThemeChanged;
         _themesViewModel.PropertyChanged -= OnThemesViewModelPropertyChanged;
         StrongReferenceMessenger.Default.UnregisterAll(this);
         base.OnClosing(e);
+
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (Application.Current?.ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
+                desktop.Shutdown();
+        });
+    }
+
+    private async Task ShutdownAllAsync()
+    {
+        try
+        {
+            LauncherViewModel? launcher = Ioc.Default.GetService<LauncherViewModel>();
+            if (launcher != null)
+                await launcher.KillAllSkuaProcesses();
+        }
+        catch { }
+
+        _allowClose = true;
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (Application.Current?.ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
+                desktop.Shutdown();
+            else
+                Close();
+        });
     }
 
     private void OnThemesViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)

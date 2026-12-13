@@ -843,6 +843,8 @@ public sealed partial class AccountManagerViewModel : BotControlViewModelBase
         });
     }
 
+    private static string AccountsBackupPath => Path.Combine(ClientFileSources.SkuaDIR, "ManagedAccounts.backup.json");
+
     private void _SaveAccountsInternal()
     {
         Dictionary<string, AccountData> accs = new(StringComparer.OrdinalIgnoreCase);
@@ -858,11 +860,125 @@ public sealed partial class AccountManagerViewModel : BotControlViewModelBase
         }
 
         _settingsService.Set("ManagedAccounts", accs);
+        SaveAccountsBackup(accs, Groups.Select(g => new GroupData
+        {
+            Name = g.Name,
+            Accounts = g.Accounts.Select(a => a.Username).ToList()
+        }).ToList());
+    }
+
+    private static void SaveAccountsBackup(Dictionary<string, AccountData> accs, List<GroupData>? groups)
+    {
+        try
+        {
+            Directory.CreateDirectory(ClientFileSources.SkuaDIR);
+            Dictionary<string, AccountData> encrypted = new(StringComparer.OrdinalIgnoreCase);
+            foreach (KeyValuePair<string, AccountData> kvp in accs)
+            {
+                encrypted[kvp.Key] = new AccountData
+                {
+                    DisplayName = kvp.Value.DisplayName,
+                    Password = Skua.Core.Utils.CryptoUtils.Encrypt(kvp.Value.Password ?? string.Empty),
+                    Tags = kvp.Value.Tags?.ToList() ?? new List<string>(),
+                    UseCheck = kvp.Value.UseCheck
+                };
+            }
+
+            SettingsRoot snapshot = new()
+            {
+                Manager = new ManagerSettings
+                {
+                    ManagedAccounts = encrypted,
+                    AccountGroups = groups ?? new List<GroupData>()
+                }
+            };
+
+            string json = JsonConvert.SerializeObject(snapshot, Formatting.Indented);
+            string tmp = AccountsBackupPath + ".tmp";
+            File.WriteAllText(tmp, json);
+            File.Move(tmp, AccountsBackupPath, overwrite: true);
+        }
+        catch { }
+    }
+
+    private Dictionary<string, AccountData>? TryAutoImportLegacyAccounts()
+    {
+        if (_settingsService.Get("AccountsAutoImported", false))
+            return null;
+
+        string appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
+        string[] candidates =
+        [
+            AccountsBackupPath,
+            Path.Combine(appData, "Bonxie", "Skua.settings.json"),
+            Path.Combine(appData, "Skua", "Skua.settings.json")
+        ];
+
+        System.Text.Json.JsonSerializerOptions jsonOpts = new()
+        {
+            PropertyNameCaseInsensitive = true
+        };
+        jsonOpts.Converters.Add(new StringCollectionJsonConverter());
+        jsonOpts.Converters.Add(new System.Text.Json.Serialization.JsonStringEnumConverter());
+
+        foreach (string path in candidates)
+        {
+            if (!File.Exists(path))
+                continue;
+
+            try
+            {
+                string raw = File.ReadAllText(path);
+                SettingsRoot? loaded = System.Text.Json.JsonSerializer.Deserialize<SettingsRoot>(raw, jsonOpts);
+                Dictionary<string, AccountData>? imported = loaded?.Manager?.ManagedAccounts;
+                if (imported == null || imported.Count == 0)
+                    continue;
+
+                Dictionary<string, AccountData> clean = new(StringComparer.OrdinalIgnoreCase);
+                foreach (KeyValuePair<string, AccountData> kvp in imported)
+                {
+                    string pw = kvp.Value.Password ?? string.Empty;
+                    if (pw.StartsWith("enc:", StringComparison.Ordinal))
+                        pw = Skua.Core.Utils.CryptoUtils.Decrypt(pw);
+
+                    clean[kvp.Key] = new AccountData
+                    {
+                        DisplayName = kvp.Value.DisplayName ?? kvp.Key,
+                        Password = pw,
+                        Tags = kvp.Value.Tags?.ToList() ?? new List<string>(),
+                        UseCheck = kvp.Value.UseCheck
+                    };
+                }
+
+                List<GroupData>? importedGroups = loaded?.Manager?.AccountGroups;
+                PerformInternalSettingsChange(() =>
+                {
+                    _settingsService.Set("ManagedAccounts", clean);
+                    if (importedGroups is { Count: > 0 })
+                    {
+                        List<GroupData>? existingGroups = _settingsService.Get<List<GroupData>>("AccountGroups");
+                        if (existingGroups == null || existingGroups.Count == 0)
+                            _settingsService.Set("AccountGroups", importedGroups);
+                    }
+                    _settingsService.Set("AccountsAutoImported", true);
+                });
+
+                SaveAccountsBackup(clean, importedGroups);
+                return clean;
+            }
+            catch { }
+        }
+
+        return null;
     }
 
     private void _GetSavedAccounts()
     {
         Dictionary<string, AccountData>? accs = _settingsService.Get<Dictionary<string, AccountData>>("ManagedAccounts");
+        if (accs is null || accs.Count == 0)
+        {
+            accs = TryAutoImportLegacyAccounts() ?? accs;
+        }
         if (accs is null)
             return;
 

@@ -39,6 +39,16 @@ internal class SkuaManager
     {
         List<DisplayOptionItemViewModelBase> options = new()
         {
+            new CommandOptionItemViewModel<string>(
+                "Close Button (X) Action",
+                "Pilih aksi saat tombol Close (X) ditekan: Minimize ke System Tray, langsung tutup Manager saja (bot tetap jalan), atau tutup Manager & semua bot.",
+                "CloseButtonBehavior",
+                new RelayCommand<string>(value =>
+                {
+                    if (!string.IsNullOrWhiteSpace(value))
+                        Ioc.Default.GetRequiredService<ISettingsService>().Set("CloseButtonBehavior", value);
+                }),
+                s.GetRequiredService<ISettingsService>().Get("CloseButtonBehavior", "MinimizeToTray")),
             CreateSettingOptionItem<bool>("Use Manager theme on KannaKiwek", "Whether to use, when launching from the Launcher tab, the same theme as the Manager in any launched App", "syncTheme"),
             new CommandOptionItemViewModel<int>("High Latency Threshold", "Servers at or above this ping are marked high latency in the Manager server list (default: 200 ms).", "ServerLatencyThresholdMs", "ms", new RelayCommand<string>(value =>
             {

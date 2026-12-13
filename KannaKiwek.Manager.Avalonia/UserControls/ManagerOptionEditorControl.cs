@@ -26,6 +26,38 @@ public sealed class ManagerOptionEditorControl : ContentControl
             return;
         }
 
+        if (option.DisplayType == typeof(string) && option.Tag == "CloseButtonBehavior")
+        {
+            CloseBehaviorChoice[] choices =
+            [
+                new("MinimizeToTray", "Minimize ke System Tray"),
+                new("ExitManager", "Close / Keluar Manager"),
+                new("ExitAll", "Close Manager + Semua Bot")
+            ];
+
+            string current = option.Value as string ?? "MinimizeToTray";
+            CloseBehaviorChoice selected = Array.Find(choices, c => string.Equals(c.Key, current, StringComparison.OrdinalIgnoreCase)) ?? choices[0];
+
+            ComboBox combo = new()
+            {
+                ItemsSource = choices,
+                SelectedItem = selected,
+                Width = 235,
+                Height = 34,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            combo.SelectionChanged += (_, _) =>
+            {
+                if (combo.SelectedItem is CloseBehaviorChoice choice && option.Command.CanExecute(choice.Key))
+                {
+                    option.Command.Execute(choice.Key);
+                    option.Value = choice.Key;
+                }
+            };
+            Content = combo;
+            return;
+        }
+
         if (option.DisplayType == typeof(bool))
         {
             ToggleSwitch toggle = new()
@@ -103,5 +135,10 @@ public sealed class ManagerOptionEditorControl : ContentControl
         }
 
         Content = null;
+    }
+
+    private sealed record CloseBehaviorChoice(string Key, string Label)
+    {
+        public override string ToString() => Label;
     }
 }

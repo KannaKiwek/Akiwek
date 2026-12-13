@@ -475,6 +475,30 @@ public class ManagerSettings
     [JsonPropertyName("SchedulerUse24HourTime")]
     public bool SchedulerUse24HourTime { get; set; } = false;
 
+    [JsonPropertyName("CloseButtonBehavior")]
+    public string CloseButtonBehavior { get; set; } = "MinimizeToTray";
+
+    [JsonPropertyName("ShowAccountTags")]
+    public bool ShowAccountTags { get; set; } = true;
+
+    [JsonPropertyName("ShowGridView")]
+    public bool ShowGridView { get; set; } = false;
+
+    [JsonPropertyName("ArmyQueueHelpDismissed")]
+    public bool ArmyQueueHelpDismissed { get; set; } = false;
+
+    [JsonPropertyName("ManagerWatchdogEnabled")]
+    public bool ManagerWatchdogEnabled { get; set; } = true;
+
+    [JsonPropertyName("ManagerWatchdogMaxRamMb")]
+    public int ManagerWatchdogMaxRamMb { get; set; } = 750;
+
+    [JsonPropertyName("ManagerWatchdogMaxRelaunchesPerHour")]
+    public int ManagerWatchdogMaxRelaunchesPerHour { get; set; } = 5;
+
+    [JsonPropertyName("AccountsAutoImported")]
+    public bool AccountsAutoImported { get; set; } = false;
+
     [JsonExtensionData]
     public Dictionary<string, object>? ExtensionData { get; set; }
 
@@ -485,6 +509,9 @@ public class ManagerSettings
         {
             ClientDownloadPath = ClientFileSources.SkuaDIR;
         }
+
+        if (string.IsNullOrWhiteSpace(CloseButtonBehavior))
+            CloseButtonBehavior = "MinimizeToTray";
 
         ManagedAccounts ??= new(StringComparer.OrdinalIgnoreCase);
         UserPinnedScripts ??= new();

@@ -214,7 +214,10 @@ public class UnifiedSettingsService
                 clientProp?.SetValue(_root.Client, value);
                 managerProp?.SetValue(_root.Manager, value);
 
-                SaveSettings();
+                bool preserveOnDiskAccounts = _currentRole == AppRole.Client
+                    && !string.Equals(key, "ManagedAccounts", StringComparison.OrdinalIgnoreCase)
+                    && !string.Equals(key, "AccountGroups", StringComparison.OrdinalIgnoreCase);
+                SaveSettings(preserveOnDiskAccounts);
             }
             catch (Exception ex)
             {
@@ -606,13 +609,29 @@ public class UnifiedSettingsService
         return loaded;
     }
 
-    private void SaveSettings()
+    private void SaveSettings(bool preserveOnDiskAccounts = false)
     {
         bool mutexAcquired = false;
         try
         {
             _fileMutex.WaitOne();
             mutexAcquired = true;
+
+            if (preserveOnDiskAccounts && File.Exists(ClientFileSources.SkuaSettingsDIR))
+            {
+                try
+                {
+                    SettingsRoot? onDisk = ReadSettingsFile();
+                    if (onDisk?.Manager != null)
+                    {
+                        if (onDisk.Manager.ManagedAccounts.Count > 0)
+                            _root.Manager.ManagedAccounts = onDisk.Manager.ManagedAccounts;
+                        if (onDisk.Manager.AccountGroups is { Count: > 0 })
+                            _root.Manager.AccountGroups = onDisk.Manager.AccountGroups;
+                    }
+                }
+                catch { }
+            }
 
             string tempFile = ClientFileSources.SkuaSettingsDIR + ".tmp";
 
