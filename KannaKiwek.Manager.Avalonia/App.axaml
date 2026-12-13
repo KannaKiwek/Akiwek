@@ -89,6 +89,9 @@
         <DataTemplate DataType="managerVms:ManagerOptionsViewModel">
             <uc:ManagerOptionsUserControl />
         </DataTemplate>
+        <DataTemplate DataType="managerVms:SystemSettingsViewModel">
+            <uc:SystemSettingsUserControl />
+        </DataTemplate>
         <DataTemplate DataType="sharedVms:ApplicationThemesViewModel">
             <uc:ApplicationThemesUserControl />
         </DataTemplate>

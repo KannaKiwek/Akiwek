@@ -7,56 +7,356 @@
              x:Class="Skua.Manager.Avalonia.Views.ScriptUpdaterView"
              d:DataContext="{d:DesignInstance managerVMs:ScriptUpdaterViewModel}"
              mc:Ignorable="d"
-             d:DesignHeight="400"
-             d:DesignWidth="600">
-    <Grid Margin="16" IsEnabled="{Binding !IsBusy}">
-        <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
-            <materialIcons:MaterialIcon Kind="CodeTags"
-                                        Width="100"
-                                        Height="100"
-                                        HorizontalAlignment="Center"
-                                        Foreground="{DynamicResource SkuaAccentBrush}"
-                                        Margin="0,0,0,24" />
+             d:DesignHeight="560"
+             d:DesignWidth="900">
+    <Grid Margin="10" RowDefinitions="Auto,Auto,*" RowSpacing="8">
 
-            <TextBlock Text="KannaKiwek Scripts Updater"
-                       FontSize="26"
-                       FontWeight="Light"
-                       HorizontalAlignment="Center"
-                       Margin="0,0,0,8" />
+        <!-- 1. Sync & Script Update Header -->
+        <Border Grid.Row="0" Classes="card" Padding="10,8">
+            <StackPanel Spacing="6">
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                    <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <TextBlock Classes="section-label" Text="SEASONS &amp; SCRIPT UPDATES HUB" VerticalAlignment="Center" />
+                            <Border Classes="chip" VerticalAlignment="Center">
+                                <TextBlock Text="{Binding UpdateSummaryBadge}" FontSize="10" FontWeight="SemiBold" />
+                            </Border>
+                        </StackPanel>
+                        <TextBlock Text="{Binding Status}" FontSize="11.5" Foreground="{DynamicResource SkuaTextBrush}" TextTrimming="CharacterEllipsis" />
+                    </StackPanel>
 
-            <TextBlock Text="{Binding Status}"
-                       FontSize="15"
-                       Foreground="{DynamicResource SkuaMutedTextBrush}"
-                       HorizontalAlignment="Center"
-                       Margin="0,0,0,24" />
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                        <Button Classes="skua-button small"
+                                Command="{Binding CheckUpdatesCommand}"
+                                IsEnabled="{Binding !IsBusy}"
+                                ToolTip.Tip="Cek update terbaru dari auqw/Scripts">
+                            <StackPanel Orientation="Horizontal" Spacing="4">
+                                <materialIcons:MaterialIcon Kind="Refresh" Width="14" Height="14" />
+                                <TextBlock Text="Cek Update" FontSize="11" />
+                            </StackPanel>
+                        </Button>
+                        <Button Classes="skua-button skua-primary small"
+                                Command="{Binding UpdateScriptsCommand}"
+                                IsEnabled="{Binding !IsBusy}"
+                                ToolTip.Tip="Unduh semua script baru/update + QuestData.json + AdvancedSkills.json">
+                            <StackPanel Orientation="Horizontal" Spacing="5">
+                                <materialIcons:MaterialIcon Kind="CloudDownloadOutline" Width="14" Height="14" />
+                                <TextBlock Text="Update Semua + Data" FontSize="11" FontWeight="SemiBold" />
+                            </StackPanel>
+                        </Button>
+                        <Button Classes="skua-button outline small"
+                                Command="{Binding ResetScriptsCommand}"
+                                IsEnabled="{Binding !IsBusy}"
+                                ToolTip.Tip="Hapus dan unduh ulang seluruh folder Scripts">
+                            <TextBlock Text="Reset" FontSize="11" />
+                        </Button>
+                    </StackPanel>
+                </Grid>
 
-            <ProgressBar Value="0"
-                         IsIndeterminate="{Binding IsBusy}"
-                         Minimum="0"
-                         Maximum="100"
-                         Height="10"
-                         Margin="0,0,0,24"
-                         IsVisible="{Binding IsBusy}" />
-
-            <TextBlock Text="{Binding ProgressStatus}"
-                       FontSize="13"
-                       Foreground="{DynamicResource SkuaMutedTextBrush}"
-                       HorizontalAlignment="Center"
-                       Margin="0,0,0,24"
-                       IsVisible="{Binding IsBusy}" />
-
-            <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
-                <Button Command="{Binding UpdateScriptsCommand}"
-                        Content="Update Scripts"
-                        Margin="0,0,16,0"
-                        Width="160"
-                        Classes="skua-button" />
-
-                <Button Command="{Binding ResetScriptsCommand}"
-                        Content="Reset Scripts"
-                        Classes="skua-button outline"
-                        Width="160" />
+                <StackPanel IsVisible="{Binding IsBusy}" Spacing="3">
+                    <ProgressBar IsIndeterminate="True" Height="4" />
+                    <TextBlock Text="{Binding ProgressStatus}" FontSize="10.5" Foreground="{DynamicResource SkuaMutedTextBrush}" TextTrimming="CharacterEllipsis" />
+                </StackPanel>
             </StackPanel>
-        </StackPanel>
+        </Border>
+
+        <!-- 2. Direct Play Target Bar (No Folder Browsing Needed) -->
+        <Border Grid.Row="1" Classes="card" Padding="10,8">
+            <StackPanel Spacing="6">
+                <WrapPanel Orientation="Horizontal">
+                    <StackPanel Orientation="Horizontal" Spacing="5" Margin="0,0,10,4" VerticalAlignment="Center">
+                        <TextBlock Text="Main di:" FontSize="11" FontWeight="SemiBold" VerticalAlignment="Center" />
+                        <ComboBox ItemsSource="{Binding TargetSources}"
+                                  SelectedItem="{Binding SelectedTargetSource}"
+                                  Width="215"
+                                  Height="28" />
+                        <Button Classes="skua-button small"
+                                Height="28"
+                                Padding="6,0"
+                                Command="{Binding RefreshTargetSourcesCommand}"
+                                ToolTip.Tip="Refresh daftar akun &amp; grup">
+                            <materialIcons:MaterialIcon Kind="Refresh" Width="14" Height="14" />
+                        </Button>
+                    </StackPanel>
+
+                    <StackPanel Orientation="Horizontal" Spacing="5" Margin="0,0,10,4" VerticalAlignment="Center">
+                        <TextBlock Text="Server:" FontSize="11" FontWeight="SemiBold" VerticalAlignment="Center" />
+                        <ComboBox ItemsSource="{Binding AvailableServers}"
+                                  SelectedItem="{Binding SelectedServer}"
+                                  Width="105"
+                                  Height="28" />
+                    </StackPanel>
+
+                    <CheckBox IsChecked="{Binding UseTabbedHost}"
+                              Content="Tabbed Host"
+                              FontSize="11"
+                              VerticalAlignment="Center"
+                              Margin="0,0,10,4" />
+
+                    <CheckBox IsChecked="{Binding AutoPartyAndCarry}"
+                              Content="Auto Party + Carry"
+                              FontSize="11"
+                              VerticalAlignment="Center"
+                              Margin="0,0,10,4" />
+
+                    <Button Classes="skua-button small"
+                            Height="28"
+                            Margin="0,0,0,4"
+                            Command="{Binding StopActiveScriptsCommand}"
+                            ToolTip.Tip="Hentikan script yang sedang berjalan di semua tab aktif">
+                        <StackPanel Orientation="Horizontal" Spacing="4">
+                            <materialIcons:MaterialIcon Kind="StopCircleOutline" Width="14" Height="14" Foreground="#EF4444" />
+                            <TextBlock Text="Stop Active" FontSize="11" />
+                        </StackPanel>
+                    </Button>
+                </WrapPanel>
+
+                <TextBlock Text="{Binding ActionStatusText}"
+                           FontSize="11"
+                           Foreground="#7CF2C5"
+                           TextTrimming="CharacterEllipsis" />
+            </StackPanel>
+        </Border>
+
+        <!-- 3. Instant-Play Sub-Tabs: Active Seasonal Events & Latest Script Updates -->
+        <TabControl Grid.Row="2" SelectedIndex="{Binding SelectedSubTabIndex}">
+
+            <!-- SUB-TAB 1: Season Terbaru -->
+            <TabItem Header="Season Terbaru (Event Aktif)">
+                <Grid Margin="4,8,4,2" RowDefinitions="Auto,*" RowSpacing="8">
+                    <Border Grid.Row="0" Classes="card" Padding="10,8">
+                        <StackPanel Spacing="6">
+                            <WrapPanel Orientation="Horizontal">
+                                <CheckBox IsChecked="{Binding OnlyActiveMonthSeasons}"
+                                          Content="Hanya Event Aktif Bulan Ini"
+                                          FontSize="11"
+                                          VerticalAlignment="Center"
+                                          Margin="0,0,10,4" />
+                                <ComboBox ItemsSource="{Binding FilteredSeasonalEvents}"
+                                          SelectedItem="{Binding SelectedSeasonalEvent}"
+                                          Width="270"
+                                          Height="28"
+                                          Margin="0,0,8,4" />
+                                <TextBox Text="{Binding SeasonalSearchText}"
+                                         PlaceholderText="Cari script event..."
+                                         Width="165"
+                                         Height="28"
+                                         FontSize="11"
+                                         Margin="0,0,8,4" />
+                                <Button Classes="skua-button skua-primary small"
+                                        Height="28"
+                                        Margin="0,0,0,4"
+                                        IsEnabled="{Binding !IsBusy}"
+                                        Command="{Binding PlaySeasonalPartyCommand}"
+                                        ToolTip.Tip="Jalankan seluruh chapter event ini secara bertahap bersama party (+Auto Carry)">
+                                    <StackPanel Orientation="Horizontal" Spacing="5">
+                                        <materialIcons:MaterialIcon Kind="PlaySpeed" Width="15" Height="15" />
+                                        <TextBlock Text="Play Party Semua Chapter" FontSize="11" FontWeight="SemiBold" />
+                                    </StackPanel>
+                                </Button>
+                            </WrapPanel>
+                            <TextBlock Text="{Binding SelectedEventHighlights}"
+                                       FontSize="10.5"
+                                       Foreground="{DynamicResource SkuaMutedTextBrush}"
+                                       TextTrimming="CharacterEllipsis" />
+                        </StackPanel>
+                    </Border>
+
+                    <Border Grid.Row="1" Classes="option-list">
+                        <Grid RowDefinitions="Auto,*">
+                            <Border Grid.Row="0" Height="28" Background="{DynamicResource SkuaSurfaceAltBrush}"
+                                    BorderBrush="{DynamicResource SkuaBorderBrush}" BorderThickness="0,0,0,1">
+                                <Grid ColumnDefinitions="92,*,190">
+                                    <TextBlock Grid.Column="0" Classes="section-label" Text="STATUS" Margin="10,0" />
+                                    <TextBlock Grid.Column="1" Classes="section-label" Text="SCRIPT SEASONAL (KLIK PLAY LANGSUNG JALAN)" />
+                                    <TextBlock Grid.Column="2" Classes="section-label" Text="AKSI CEPAT" HorizontalAlignment="Right" Margin="0,0,12,0" />
+                                </Grid>
+                            </Border>
+
+                            <ListBox Grid.Row="1"
+                                     ItemsSource="{Binding FilteredSeasonalScripts}"
+                                     Background="Transparent"
+                                     BorderThickness="0">
+                                <ListBox.ItemTemplate>
+                                    <DataTemplate>
+                                        <Grid ColumnDefinitions="92,*,Auto" ColumnSpacing="8" MinHeight="38" Margin="2,2">
+                                            <Border Grid.Column="0"
+                                                    CornerRadius="4"
+                                                    Padding="6,2"
+                                                    HorizontalAlignment="Left"
+                                                    VerticalAlignment="Center"
+                                                    Background="{Binding BadgeBackground}"
+                                                    Margin="6,0,0,0">
+                                                <TextBlock Text="{Binding BadgeText}"
+                                                           FontSize="9.5"
+                                                           FontWeight="Bold"
+                                                           Foreground="{Binding BadgeForeground}" />
+                                            </Border>
+
+                                            <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="1" ToolTip.Tip="{Binding Description}">
+                                                <TextBlock Text="{Binding Name}" FontSize="12" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                                                <TextBlock Text="{Binding RelativePath}" FontSize="10" Foreground="{DynamicResource SkuaMutedTextBrush}" TextTrimming="CharacterEllipsis" />
+                                            </StackPanel>
+
+                                            <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="5" VerticalAlignment="Center" Margin="0,0,6,0">
+                                                <Button Classes="skua-button skua-primary small"
+                                                        Height="26"
+                                                        Padding="10,0"
+                                                        IsVisible="{Binding IsRunnable}"
+                                                        Command="{Binding $parent[UserControl].DataContext.PlayScriptCommand}"
+                                                        CommandParameter="{Binding}"
+                                                        ToolTip.Tip="Auto-sync &amp; langsung jalankan script ini sekarang">
+                                                    <StackPanel Orientation="Horizontal" Spacing="4">
+                                                        <materialIcons:MaterialIcon Kind="Play" Width="13" Height="13" />
+                                                        <TextBlock Text="Play" FontSize="11" FontWeight="Bold" />
+                                                    </StackPanel>
+                                                </Button>
+                                                <Button Classes="skua-button small"
+                                                        Height="26"
+                                                        Padding="8,0"
+                                                        IsVisible="{Binding IsRunnable}"
+                                                        Command="{Binding $parent[UserControl].DataContext.QueueScriptCommand}"
+                                                        CommandParameter="{Binding}"
+                                                        ToolTip.Tip="Masukkan langsung ke Army Queue tanpa buka folder">
+                                                    <TextBlock Text="+ Queue" FontSize="10.5" />
+                                                </Button>
+                                                <Button Classes="skua-button small"
+                                                        Height="26"
+                                                        Padding="6,0"
+                                                        IsVisible="{Binding IsRunnable}"
+                                                        Command="{Binding $parent[UserControl].DataContext.SetAsAccountScriptCommand}"
+                                                        CommandParameter="{Binding}"
+                                                        ToolTip.Tip="Pasang sebagai Auto-Start Script di tab Accounts">
+                                                    <materialIcons:MaterialIcon Kind="AccountArrowRightOutline" Width="13" Height="13" />
+                                                </Button>
+                                            </StackPanel>
+                                        </Grid>
+                                    </DataTemplate>
+                                </ListBox.ItemTemplate>
+                            </ListBox>
+
+                            <TextBlock Grid.Row="1"
+                                       Text="Tidak ada script yang cocok untuk filter ini."
+                                       HorizontalAlignment="Center"
+                                       VerticalAlignment="Center"
+                                       FontSize="11"
+                                       Foreground="{DynamicResource SkuaMutedTextBrush}"
+                                       IsVisible="{Binding !FilteredSeasonalScripts.Count}" />
+                        </Grid>
+                    </Border>
+                </Grid>
+            </TabItem>
+
+            <!-- SUB-TAB 2: Update Script Baru (Rilis Terbaru) -->
+            <TabItem Header="Update Script Baru (Rilis Terbaru)">
+                <Grid Margin="4,8,4,2" RowDefinitions="Auto,*" RowSpacing="8">
+                    <Border Grid.Row="0" Classes="card" Padding="10,8">
+                        <StackPanel Spacing="6">
+                            <WrapPanel Orientation="Horizontal">
+                                <TextBlock Text="Kategori:" FontSize="11" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,6,4" />
+                                <ComboBox ItemsSource="{Binding LatestCategories}"
+                                          SelectedItem="{Binding LatestCategoryFilter}"
+                                          Width="155"
+                                          Height="28"
+                                          Margin="0,0,10,4" />
+                                <TextBox Text="{Binding LatestSearchText}"
+                                         PlaceholderText="Cari script baru / update..."
+                                         Width="220"
+                                         Height="28"
+                                         FontSize="11"
+                                         Margin="0,0,8,4" />
+                            </WrapPanel>
+                            <TextBlock Text="{Binding RecentCommitSummary}"
+                                       FontSize="10.5"
+                                       Foreground="{DynamicResource SkuaMutedTextBrush}"
+                                       TextTrimming="CharacterEllipsis" />
+                        </StackPanel>
+                    </Border>
+
+                    <Border Grid.Row="1" Classes="option-list">
+                        <Grid RowDefinitions="Auto,*">
+                            <Border Grid.Row="0" Height="28" Background="{DynamicResource SkuaSurfaceAltBrush}"
+                                    BorderBrush="{DynamicResource SkuaBorderBrush}" BorderThickness="0,0,0,1">
+                                <Grid ColumnDefinitions="92,*,190">
+                                    <TextBlock Grid.Column="0" Classes="section-label" Text="TIPE" Margin="10,0" />
+                                    <TextBlock Grid.Column="1" Classes="section-label" Text="SCRIPT BARU / BARU DIUPDATE" />
+                                    <TextBlock Grid.Column="2" Classes="section-label" Text="AKSI CEPAT" HorizontalAlignment="Right" Margin="0,0,12,0" />
+                                </Grid>
+                            </Border>
+
+                            <ListBox Grid.Row="1"
+                                     ItemsSource="{Binding FilteredLatestScripts}"
+                                     Background="Transparent"
+                                     BorderThickness="0">
+                                <ListBox.ItemTemplate>
+                                    <DataTemplate>
+                                        <Grid ColumnDefinitions="92,*,Auto" ColumnSpacing="8" MinHeight="38" Margin="2,2">
+                                            <Border Grid.Column="0"
+                                                    CornerRadius="4"
+                                                    Padding="6,2"
+                                                    HorizontalAlignment="Left"
+                                                    VerticalAlignment="Center"
+                                                    Background="{Binding BadgeBackground}"
+                                                    Margin="6,0,0,0">
+                                                <TextBlock Text="{Binding BadgeText}"
+                                                           FontSize="9.5"
+                                                           FontWeight="Bold"
+                                                           Foreground="{Binding BadgeForeground}" />
+                                            </Border>
+
+                                            <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="1" ToolTip.Tip="{Binding Description}">
+                                                <TextBlock Text="{Binding Name}" FontSize="12" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                                                <TextBlock Text="{Binding RelativePath}" FontSize="10" Foreground="{DynamicResource SkuaMutedTextBrush}" TextTrimming="CharacterEllipsis" />
+                                            </StackPanel>
+
+                                            <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="5" VerticalAlignment="Center" Margin="0,0,6,0">
+                                                <Button Classes="skua-button skua-primary small"
+                                                        Height="26"
+                                                        Padding="10,0"
+                                                        IsVisible="{Binding IsRunnable}"
+                                                        Command="{Binding $parent[UserControl].DataContext.PlayScriptCommand}"
+                                                        CommandParameter="{Binding}"
+                                                        ToolTip.Tip="Auto-sync &amp; langsung jalankan script ini sekarang">
+                                                    <StackPanel Orientation="Horizontal" Spacing="4">
+                                                        <materialIcons:MaterialIcon Kind="Play" Width="13" Height="13" />
+                                                        <TextBlock Text="Play" FontSize="11" FontWeight="Bold" />
+                                                    </StackPanel>
+                                                </Button>
+                                                <Button Classes="skua-button small"
+                                                        Height="26"
+                                                        Padding="8,0"
+                                                        IsVisible="{Binding IsRunnable}"
+                                                        Command="{Binding $parent[UserControl].DataContext.QueueScriptCommand}"
+                                                        CommandParameter="{Binding}"
+                                                        ToolTip.Tip="Masukkan langsung ke Army Queue tanpa buka folder">
+                                                    <TextBlock Text="+ Queue" FontSize="10.5" />
+                                                </Button>
+                                                <Button Classes="skua-button small"
+                                                        Height="26"
+                                                        Padding="8,0"
+                                                        IsVisible="{Binding NeedsSync}"
+                                                        Command="{Binding $parent[UserControl].DataContext.SyncSingleScriptCommand}"
+                                                        CommandParameter="{Binding}"
+                                                        ToolTip.Tip="Unduh / sinkronkan file ini saja">
+                                                    <TextBlock Text="Sync" FontSize="10.5" />
+                                                </Button>
+                                            </StackPanel>
+                                        </Grid>
+                                    </DataTemplate>
+                                </ListBox.ItemTemplate>
+                            </ListBox>
+
+                            <TextBlock Grid.Row="1"
+                                       Text="Klik 'Cek Update' untuk memuat rilis script terbaru."
+                                       HorizontalAlignment="Center"
+                                       VerticalAlignment="Center"
+                                       FontSize="11"
+                                       Foreground="{DynamicResource SkuaMutedTextBrush}"
+                                       IsVisible="{Binding !FilteredLatestScripts.Count}" />
+                        </Grid>
+                    </Border>
+                </Grid>
+            </TabItem>
+        </TabControl>
     </Grid>
 </UserControl>

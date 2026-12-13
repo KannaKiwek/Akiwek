@@ -24,16 +24,13 @@ internal class SkuaManager
             new((string)"Accounts", s.GetRequiredService<AccountManagerViewModel>()),
             new((string)"Vault", s.GetRequiredService<EmpireVaultViewModel>()),
             new((string)"Dailies", s.GetRequiredService<DailyMatrixViewModel>()),
+            new((string)"Seasons & Scripts", s.GetRequiredService<ScriptUpdaterViewModel>()),
             new((string)"Army Ops", s.GetRequiredService<ArmyOperationsViewModel>()),
-            new((string)"Roadmap & Recap", s.GetRequiredService<ProgressionRecapViewModel>()),
+            new((string)"Roadmap", s.GetRequiredService<ProgressionRecapViewModel>()),
             new((string)"Army Queue", s.GetRequiredService<ArmyQueueViewModel>()),
-            new((string)"Task Scheduler", s.GetRequiredService<SchedulerViewModel>()),
+            new((string)"Scheduler", s.GetRequiredService<SchedulerViewModel>()),
             new((string)"Launcher", s.GetRequiredService<LauncherViewModel>()),
-            new((string)"Updater", s.GetRequiredService<AppUpdaterViewModel>()),
-            new((string)"Scripts", s.GetRequiredService<ScriptUpdaterViewModel>()),
-            new((string)"Options", s.GetRequiredService<ManagerOptionsViewModel>()),
-            new((string)"Themes", s.GetRequiredService<ApplicationThemesViewModel>()),
-            new((string)"About", s.GetRequiredService<AboutViewModel>()),
+            new((string)"System", s.GetRequiredService<SystemSettingsViewModel>()),
         };
         return new(tabs, s.GetRequiredService<IDialogService>(), s.GetRequiredService<ISettingsService>());
     }

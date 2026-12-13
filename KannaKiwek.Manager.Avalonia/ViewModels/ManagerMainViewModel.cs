@@ -34,7 +34,22 @@ public partial class ManagerMainViewModel : ObservableRecipient
     [RelayCommand]
     private void CheckUpdate()
     {
+        if (SelectTabByContent<SystemSettingsViewModel>() is SystemSettingsViewModel sys)
+            sys.SelectedSubTabIndex = 2;
         StrongReferenceMessenger.Default.Send<CheckClientUpdateMessage>();
+    }
+
+    public T? SelectTabByContent<T>() where T : ObservableObject
+    {
+        foreach (TabItemViewModel tab in Tabs)
+        {
+            if (tab.Content is T matched)
+            {
+                SelectedTab = tab;
+                return matched;
+            }
+        }
+        return null;
     }
 
     [RelayCommand]

@@ -5,12 +5,12 @@
         xmlns:sharedShell="clr-namespace:Skua.Shared.Avalonia.Controls.Shell;assembly=Skua.Shared.Avalonia"
         x:Class="Skua.Manager.Avalonia.Views.MainWindow"
         Classes="skua"
-        d:DesignWidth="980"
+        d:DesignWidth="940"
         d:DesignHeight="640"
         Title="{Binding Title}"
-        Width="980"
+        Width="940"
         Height="640"
-        MinWidth="850"
+        MinWidth="740"
         MinHeight="500"
         WindowStartupLocation="CenterScreen"
         Icon="avares://Skua.Shared.Avalonia/Assets/SkuaIcon.ico"
@@ -30,32 +30,40 @@
                                     x:Name="TitleBar"
                                     TitleText="{Binding Title}" />
 
-        <!-- Top Nav -->
-        <DockPanel Grid.Row="1"
-                   Height="44"
-                   Margin="8,4,8,4">
+        <!-- Compact Wrapping Top Nav (never forces an ultra-wide window) -->
+        <Border Grid.Row="1"
+                Margin="8,4,8,2">
             <ListBox Classes="top-tabs-client"
                      ItemsSource="{Binding Tabs}"
                      SelectedItem="{Binding SelectedTab}"
-                     ScrollViewer.HorizontalScrollBarVisibility="Auto"
+                     ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                      ScrollViewer.VerticalScrollBarVisibility="Disabled"
                      HorizontalAlignment="Stretch">
+                <ListBox.Styles>
+                    <Style Selector="ListBox.top-tabs-client ListBoxItem">
+                        <Setter Property="MinWidth" Value="0" />
+                        <Setter Property="Height" Value="30" />
+                        <Setter Property="Padding" Value="0" />
+                        <Setter Property="Margin" Value="0,2,4,2" />
+                    </Style>
+                </ListBox.Styles>
                 <ListBox.ItemsPanel>
                     <ItemsPanelTemplate>
-                        <StackPanel Orientation="Horizontal" Spacing="4" />
+                        <WrapPanel Orientation="Horizontal" />
                     </ItemsPanelTemplate>
                 </ListBox.ItemsPanel>
                 <ListBox.ItemTemplate>
                     <DataTemplate>
                         <TextBlock Text="{Binding Header}"
+                                   FontSize="11.5"
                                    VerticalAlignment="Center"
                                    TextAlignment="Center"
-                                   Margin="14,0"
+                                   Margin="10,0"
                                    Padding="0" />
                     </DataTemplate>
                 </ListBox.ItemTemplate>
             </ListBox>
-        </DockPanel>
+        </Border>
 
         <!-- Content Area -->
         <ContentControl Grid.Row="2"

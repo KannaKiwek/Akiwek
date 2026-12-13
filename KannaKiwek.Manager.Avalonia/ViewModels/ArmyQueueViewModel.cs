@@ -201,6 +201,14 @@ public partial class ArmyQueueViewModel : ObservableRecipient
     }
 
     [RelayCommand]
+    public void OpenSeasonsForStep(ArmyQueueStepViewModel? step)
+    {
+        _pendingScriptTargetStep = step ?? SelectedStep;
+        _pendingScriptTargetMember = null;
+        Ioc.Default.GetService<ManagerMainViewModel>()?.SelectTabByContent<ScriptUpdaterViewModel>();
+    }
+
+    [RelayCommand]
     public void OpenScriptRepoForMember(ArmyQueueMemberViewModel? member)
     {
         if (member == null) return;

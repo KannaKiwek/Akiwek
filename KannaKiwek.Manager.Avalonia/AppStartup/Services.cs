@@ -46,6 +46,7 @@ public static class Services
         });
         services.AddSingleton<AboutViewModel>();
         services.AddSingleton<ChangeLogsViewModel>();
+        services.AddSingleton<SystemSettingsViewModel>();
         services.AddSingleton(SkuaManager.CreateViewModel);
         services.AddSingleton(SkuaManager.CreateOptionsViewModel);
 

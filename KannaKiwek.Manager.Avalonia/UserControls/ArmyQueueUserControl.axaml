@@ -246,7 +246,7 @@
                                         BorderThickness="1"
                                         CornerRadius="6"
                                         Padding="10,0">
-                                    <Grid ColumnDefinitions="Auto,*,Auto,Auto,Auto,Auto" ColumnSpacing="6" VerticalAlignment="Center">
+                                    <Grid ColumnDefinitions="Auto,*,Auto,Auto,Auto,Auto,Auto" ColumnSpacing="6" VerticalAlignment="Center">
                                         <materialIcons:MaterialIcon Grid.Column="0"
                                                                     Kind="FileCodeOutline"
                                                                     Width="16"
@@ -270,8 +270,23 @@
                                                        IsVisible="{Binding SelectedStep.HasStepScript}" />
                                         </Panel>
 
-                                        <!-- Browse Repo Button -->
+                                        <!-- Quick Season / Latest Scripts Button -->
                                         <Button Grid.Column="2"
+                                                Classes="skua-button"
+                                                Height="24"
+                                                Padding="7,0"
+                                                VerticalAlignment="Center"
+                                                ToolTip.Tip="Pilih script Season terbaru atau Update Script baru tanpa buka folder"
+                                                Command="{Binding OpenSeasonsForStepCommand}"
+                                                CommandParameter="{Binding SelectedStep}">
+                                            <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                                                <materialIcons:MaterialIcon Kind="Snowflake" Width="13" Height="13" Foreground="{DynamicResource SkuaAccentBrush}" />
+                                                <TextBlock Text="Season / Baru" FontSize="10" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                            </StackPanel>
+                                        </Button>
+
+                                        <!-- Browse Repo Button -->
+                                        <Button Grid.Column="3"
                                                 Classes="skua-button"
                                                 Height="24"
                                                 Padding="8,0"
@@ -286,7 +301,7 @@
                                         </Button>
 
                                         <!-- Select from disk (Folder) Button -->
-                                        <Button Grid.Column="3"
+                                        <Button Grid.Column="4"
                                                 Classes="skua-button"
                                                 Height="24"
                                                 Width="24"
@@ -298,7 +313,7 @@
                                         </Button>
 
                                         <!-- Configure Options Button (Only visible when script is set!) -->
-                                        <Button Grid.Column="4"
+                                        <Button Grid.Column="5"
                                                 Classes="skua-button"
                                                 Height="24"
                                                 Padding="8,0"
@@ -314,7 +329,7 @@
                                         </Button>
 
                                         <!-- Clear Button (Only visible when script is set!) -->
-                                        <Button Grid.Column="5"
+                                        <Button Grid.Column="6"
                                                 Classes="skua-button"
                                                 Height="20"
                                                 Width="20"

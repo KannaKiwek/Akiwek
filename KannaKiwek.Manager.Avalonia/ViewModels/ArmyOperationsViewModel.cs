@@ -1,5 +1,6 @@
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.DependencyInjection;
 using CommunityToolkit.Mvvm.Input;
 using CommunityToolkit.Mvvm.Messaging;
 using Skua.Core.Interfaces;
@@ -804,6 +805,247 @@ public sealed partial class ArmyOperationsViewModel : BotControlViewModelBase, I
         MissionStatusText = msg;
         LogWatchdog(msg);
         ArmyLiveIpcHelper.AppendActivityLog(msg);
+    }
+
+    /// <summary>
+    /// Called from Seasons & Scripts Hub to directly play a single script or a full seasonal event folder (StagedStory Party)
+    /// without requiring the user to browse Windows folders.
+    /// </summary>
+    public async Task<string> LaunchFromScriptsHubAsync(
+        string title,
+        string? fullScriptPath,
+        string? seasonalFolderPath,
+        List<IAccountItemViewModel> targetAccounts,
+        bool targetLiveTabsOnly,
+        string server,
+        bool useTabbedHost,
+        bool autoPartyAndCarry,
+        CancellationToken ct = default)
+    {
+        string safeServer = string.IsNullOrWhiteSpace(server) ? "Artix" : server.Trim();
+
+        if (!string.IsNullOrWhiteSpace(fullScriptPath) && !File.Exists(fullScriptPath))
+            return $"Script tidak ditemukan: {fullScriptPath}";
+
+        List<ArmyMemberTelemetry> livePlaying = ArmyLiveIpcHelper.ReadLiveMembers()
+            .Where(m => m.Playing)
+            .ToList();
+
+        if (targetLiveTabsOnly)
+        {
+            if (livePlaying.Count == 0)
+                return "Belum ada tab akun yang sedang aktif in-game.";
+
+            EnrollLiveTabs();
+            return await DispatchQuickPlayToLiveSquadAsync(title, fullScriptPath, seasonalFolderPath, livePlaying, autoPartyAndCarry, ct);
+        }
+
+        if (targetAccounts.Count == 0)
+            return "Belum ada akun terpilih untuk dijalankan.";
+
+        // Fast path: 1 solo account running a single script without staged folder mode
+        if (targetAccounts.Count == 1 && string.IsNullOrWhiteSpace(seasonalFolderPath) && !string.IsNullOrWhiteSpace(fullScriptPath))
+        {
+            IAccountItemViewModel solo = targetAccounts[0];
+            ArmyMemberTelemetry? existingSolo = livePlaying.FirstOrDefault(m =>
+                string.Equals(m.Username, solo.Username, StringComparison.OrdinalIgnoreCase));
+
+            if (existingSolo != null)
+            {
+                EnrollSupervisedAccount(solo.Username, existingSolo.Pid, null, _activeHostInstanceId, safeServer);
+                ArmyLiveIpcHelper.SendTargetedCommand(existingSolo.Pid, "RunScript", new Dictionary<string, string>
+                {
+                    ["path"] = fullScriptPath
+                });
+                string liveMsg = $"[Quick Play] Mengirim '{Path.GetFileName(fullScriptPath)}' langsung ke tab aktif {solo.Username}!";
+                MissionStatusText = liveMsg;
+                LogWatchdog(liveMsg);
+                return liveMsg;
+            }
+
+            Process? soloProc = SpawnClientProcess(solo, safeServer, hostInstanceId: string.Empty, scriptPath: fullScriptPath);
+            if (soloProc == null)
+                return $"Gagal membuka client untuk {solo.Username}.";
+
+            EnrollSupervisedAccount(solo.Username, soloProc.Id, soloProc, string.Empty, safeServer);
+            string launchMsg = $"[Quick Play] Membuka {solo.Username} ({safeServer}) & langsung jalankan {Path.GetFileName(fullScriptPath)}!";
+            MissionStatusText = launchMsg;
+            LogWatchdog(launchMsg);
+            return launchMsg;
+        }
+
+        // Multi-account or Seasonal Party (StagedStory) launch pipeline
+        string hostId = useTabbedHost ? Guid.NewGuid().ToString("N") : string.Empty;
+        if (!string.IsNullOrWhiteSpace(hostId))
+            _activeHostInstanceId = hostId;
+
+        ArmySharedConfig cfg = ArmyLiveIpcHelper.LoadConfig();
+        cfg.LeaderUsername = targetAccounts[0].Username;
+        cfg.LeaderServerName = safeServer;
+        cfg.AutoSyncServerWithLeader = true;
+        cfg.RoomGuardEnabled = false;
+        ArmyLiveIpcHelper.SaveConfig(cfg);
+
+        List<ArmyMemberTelemetry> alreadyLive = ArmyLiveIpcHelper.ReadLiveMembers();
+        for (int i = 0; i < targetAccounts.Count; i++)
+        {
+            ct.ThrowIfCancellationRequested();
+            IAccountItemViewModel acc = targetAccounts[i];
+            ArmyMemberTelemetry? existing = alreadyLive.FirstOrDefault(m =>
+                string.Equals(m.Username, acc.Username, StringComparison.OrdinalIgnoreCase));
+
+            if (existing != null)
+            {
+                EnrollSupervisedAccount(acc.Username, existing.Pid, null, hostId, safeServer);
+                continue;
+            }
+
+            // If multi-account without Party/Carry and single script, pass --run-script directly for zero wait
+            string? startupScript = (!autoPartyAndCarry && string.IsNullOrWhiteSpace(seasonalFolderPath)) ? fullScriptPath : null;
+            Process? proc = SpawnClientProcess(acc, safeServer, hostId, startupScript);
+            if (proc != null)
+            {
+                EnrollSupervisedAccount(acc.Username, proc.Id, proc, hostId, safeServer);
+                LogWatchdog($"[Quick Play] Launch {acc.Username} (PID {proc.Id}) -> {safeServer}.");
+            }
+
+            if (i < targetAccounts.Count - 1)
+                await Task.Delay(1800, ct);
+        }
+
+        if (!autoPartyAndCarry && string.IsNullOrWhiteSpace(seasonalFolderPath) && !string.IsNullOrWhiteSpace(fullScriptPath))
+        {
+            // Dispatch RunScript to any accounts that were already live
+            foreach (IAccountItemViewModel acc in targetAccounts)
+            {
+                ArmyMemberTelemetry? existing = livePlaying.FirstOrDefault(m =>
+                    string.Equals(m.Username, acc.Username, StringComparison.OrdinalIgnoreCase));
+                if (existing != null)
+                {
+                    ArmyLiveIpcHelper.SendTargetedCommand(existing.Pid, "RunScript", new Dictionary<string, string>
+                    {
+                        ["path"] = fullScriptPath
+                    });
+                }
+            }
+            string directMsg = $"[Quick Play] Menjalankan '{Path.GetFileName(fullScriptPath)}' pada {targetAccounts.Count} akun ({safeServer}).";
+            MissionStatusText = directMsg;
+            LogWatchdog(directMsg);
+            return directMsg;
+        }
+
+        // Wait up to 120s for accounts to enter in-game before PartyInvite + StagedStory / Carry dispatch
+        HashSet<string> expected = targetAccounts.Select(a => a.Username).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        DateTime waitStart = DateTime.UtcNow;
+        List<ArmyMemberTelemetry> readySquad = [];
+        while ((DateTime.UtcNow - waitStart).TotalSeconds < 120)
+        {
+            ct.ThrowIfCancellationRequested();
+            readySquad = ArmyLiveIpcHelper.ReadLiveMembers()
+                .Where(m => m.Playing && expected.Contains(m.Username))
+                .ToList();
+            if (readySquad.Count >= expected.Count)
+                break;
+            await Task.Delay(1500, ct);
+        }
+
+        if (readySquad.Count == 0)
+            return "Timeout menunggu akun login in-game (120d).";
+
+        return await DispatchQuickPlayToLiveSquadAsync(title, fullScriptPath, seasonalFolderPath, readySquad, autoPartyAndCarry, ct);
+    }
+
+    private async Task<string> DispatchQuickPlayToLiveSquadAsync(
+        string title,
+        string? fullScriptPath,
+        string? seasonalFolderPath,
+        List<ArmyMemberTelemetry> squad,
+        bool autoPartyAndCarry,
+        CancellationToken ct)
+    {
+        if (squad.Count == 0)
+            return "Belum ada akun in-game.";
+
+        ArmyMemberTelemetry leader = squad[0];
+        if (autoPartyAndCarry && squad.Count >= 2)
+        {
+            string targets = string.Join(",", squad.Skip(1).Select(m => m.Username));
+            ArmyLiveIpcHelper.SendTargetedCommand(leader.Pid, "PartyInvite", new Dictionary<string, string>
+            {
+                ["targets"] = targets
+            });
+            await Task.Delay(400, ct);
+        }
+
+        if (!string.IsNullOrWhiteSpace(seasonalFolderPath))
+        {
+            bool includeMember = squad.All(m => m.IsMember);
+            List<ManagerChapterInfo> chapters = ArmyLiveIpcHelper.DiscoverChaptersForMission(seasonalFolderPath, includeMember);
+            if (chapters.Count == 0)
+                return $"Tidak ada chapter runnable ditemukan di '{seasonalFolderPath}'.";
+
+            ArmySharedConfig cfg = ArmyLiveIpcHelper.LoadConfig();
+            cfg.LeaderUsername = leader.Username;
+            cfg.RoomGuardEnabled = false;
+            cfg.CarrySupportEnabled = autoPartyAndCarry && squad.Count >= 2;
+            cfg.CarryFocusOneTargetAtATime = true;
+            cfg.StagedQueueActive = true;
+            cfg.StagedQueueName = title;
+            cfg.StagedQueueIndex = 0;
+            cfg.StagedQueueDispatchedIndex = -1;
+            cfg.StagedParticipantUsernames = squad.Select(m => m.Username).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            cfg.StagedChapters = chapters.Select(c => new ArmyStagedChapterStep
+            {
+                Name = c.Name,
+                ScriptPath = c.FullScriptPath,
+                CheckSlot = c.CheckSlot,
+                CheckValue = c.CheckValue
+            }).ToList();
+
+            foreach (int slot in chapters.Select(c => c.CheckSlot).Where(s => s > 0).Distinct().Take(24))
+            {
+                if (cfg.ExtraTrackedSlots.Count < 45 && !cfg.ExtraTrackedSlots.Contains(slot))
+                    cfg.ExtraTrackedSlots.Add(slot);
+            }
+            ArmyLiveIpcHelper.SaveConfig(cfg);
+
+            string partyMsg = $"[Seasonal Party] '{title}' ({chapters.Count} chapter bertahap) aktif pada {squad.Count} akun!";
+            MissionStatusText = partyMsg;
+            LogWatchdog(partyMsg);
+            ArmyLiveIpcHelper.AppendActivityLog(partyMsg);
+            return partyMsg;
+        }
+
+        if (string.IsNullOrWhiteSpace(fullScriptPath) || !File.Exists(fullScriptPath))
+            return "File script tidak valid.";
+
+        ArmySharedConfig scriptCfg = ArmyLiveIpcHelper.LoadConfig();
+        scriptCfg.LeaderUsername = leader.Username;
+        scriptCfg.RoomGuardEnabled = false;
+        scriptCfg.StagedQueueActive = false;
+        scriptCfg.CarrySupportEnabled = autoPartyAndCarry && squad.Count >= 2;
+        scriptCfg.CarryFocusOneTargetAtATime = true;
+        scriptCfg.CarryTaskName = string.IsNullOrWhiteSpace(title) ? Path.GetFileNameWithoutExtension(fullScriptPath) : title;
+        scriptCfg.CarryGoalItemName = string.Empty;
+        scriptCfg.CarryTargetUsernames = squad.Select(m => m.Username).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        scriptCfg.CarryActiveFocusUsername = scriptCfg.CarryTargetUsernames[0];
+        ArmyLiveIpcHelper.SaveConfig(scriptCfg);
+
+        foreach (ArmyMemberTelemetry m in squad)
+            ArmyLiveIpcHelper.SendTargetedCommand(m.Pid, "RunScript", new Dictionary<string, string> { ["path"] = fullScriptPath });
+
+        string okMsg = $"[Quick Play] Menjalankan {Path.GetFileName(fullScriptPath)} pada {squad.Count} akun" +
+                       (scriptCfg.CarrySupportEnabled ? " (+Auto Party & Carry)." : ".");
+        MissionStatusText = okMsg;
+        LogWatchdog(okMsg);
+        ArmyLiveIpcHelper.AppendActivityLog(okMsg);
+        return okMsg;
+    }
+
+    [RelayCommand]
+    private void OpenSeasonsHub()
+    {
+        Ioc.Default.GetService<ManagerMainViewModel>()?.SelectTabByContent<ScriptUpdaterViewModel>();
     }
 
     [RelayCommand]

@@ -71,6 +71,7 @@
                         <TextBlock Text="Script:" VerticalAlignment="Center" FontSize="11" />
                         <TextBox Text="{Binding MissionScriptPath}" Width="170" Height="28" />
                         <Button Classes="skua-button small" Content="..." Command="{Binding BrowseMissionScriptCommand}" Height="28" />
+                        <Button Classes="skua-button small" Content="Season / Baru" Command="{Binding OpenSeasonsHubCommand}" Height="28" ToolTip.Tip="Buka hub Seasons &amp; Scripts untuk langsung Play" />
                         <TextBlock Text="Goal Item:" VerticalAlignment="Center" FontSize="11" Margin="4,0,0,0" />
                         <TextBox Text="{Binding MissionCarryGoal}" Width="115" Height="28" PlaceholderText="Opsional" />
                     </StackPanel>
