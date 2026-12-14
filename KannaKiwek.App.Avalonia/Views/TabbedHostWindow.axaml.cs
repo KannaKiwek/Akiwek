@@ -4937,6 +4937,34 @@ public partial class TabbedHostWindow : Window
         });
     }
 
+    private void QuickSetLeader_Click(object? sender, RoutedEventArgs e)
+    {
+        var coord = GetCoordinator();
+        if (coord == null)
+            return;
+
+        Task.Run(() =>
+        {
+            List<ArmyMemberTelemetry> members = coord.ReadLiveMembers();
+            if (members.Count == 0)
+                return;
+
+            int activePid = GetActiveTabPid();
+            ArmyMemberTelemetry? chosen = members.FirstOrDefault(m => m.Pid == activePid)
+                ?? members.FirstOrDefault(m => m.Playing)
+                ?? members[0];
+            if (chosen == null || string.IsNullOrWhiteSpace(chosen.Username))
+                return;
+
+            ArmySharedConfig cfg = coord.LoadConfig();
+            cfg.LeaderUsername = chosen.Username;
+            if (!string.IsNullOrWhiteSpace(chosen.ServerName))
+                cfg.LeaderServerName = chosen.ServerName;
+            coord.SaveConfig(cfg);
+            coord.AppendActivityLog($"Quick Set Leader: {chosen.Username} ditetapkan sebagai Party Leader (Server: {(string.IsNullOrWhiteSpace(cfg.LeaderServerName) ? "-" : cfg.LeaderServerName)}).");
+        });
+    }
+
     private void QuickSyncRoom_Click(object? sender, RoutedEventArgs e)
     {
         var coord = GetCoordinator();
@@ -4949,12 +4977,18 @@ public partial class TabbedHostWindow : Window
             if (members.Count == 0)
                 return;
 
-            int activePid = GetActiveTabPid();
-            ArmyMemberTelemetry leader = members.FirstOrDefault(m => m.Pid == activePid) ?? members[0];
-            string map = string.IsNullOrWhiteSpace(leader.MapName) ? "battleon" : leader.MapName;
-            int room = coord.GeneratePrivateRoomNumber();
-
             ArmySharedConfig cfg = coord.LoadConfig();
+            int activePid = GetActiveTabPid();
+            ArmyMemberTelemetry leader = members.FirstOrDefault(m =>
+                    !string.IsNullOrWhiteSpace(cfg.LeaderUsername)
+                    && string.Equals(m.Username, cfg.LeaderUsername, StringComparison.OrdinalIgnoreCase))
+                ?? members.FirstOrDefault(m => m.Pid == activePid)
+                ?? members[0];
+            string map = string.IsNullOrWhiteSpace(leader.MapName) ? "battleon" : leader.MapName;
+            int room = cfg.PrivatePartyRoomEnabled && cfg.PrivatePartyRoomNumber >= 1000
+                ? cfg.PrivatePartyRoomNumber
+                : coord.GeneratePrivateRoomNumber();
+
             cfg.LeaderUsername = leader.Username;
             cfg.RoomGuardEnabled = true;
             cfg.GuardMap = map;
@@ -5026,8 +5060,13 @@ public partial class TabbedHostWindow : Window
             if (members.Count < 2)
                 return;
 
+            ArmySharedConfig cfg = coord.LoadConfig();
             int activePid = GetActiveTabPid();
-            ArmyMemberTelemetry leader = members.FirstOrDefault(m => m.Pid == activePid) ?? members[0];
+            ArmyMemberTelemetry leader = members.FirstOrDefault(m =>
+                    !string.IsNullOrWhiteSpace(cfg.LeaderUsername)
+                    && string.Equals(m.Username, cfg.LeaderUsername, StringComparison.OrdinalIgnoreCase))
+                ?? members.FirstOrDefault(m => m.Pid == activePid)
+                ?? members[0];
             string targets = string.Join(",", members
                 .Where(m => m.Pid != leader.Pid && !string.IsNullOrWhiteSpace(m.Username))
                 .Select(m => m.Username));
@@ -5038,6 +5077,7 @@ public partial class TabbedHostWindow : Window
                 {
                     ["targets"] = targets
                 });
+                coord.AppendActivityLog($"Quick Party Invite: Leader {leader.Username} mengundang {targets}.");
             }
         });
     }

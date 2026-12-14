@@ -354,6 +354,13 @@
                     </Button>
 
                     <!-- Quick Army Bar (#9) -->
+                    <Button Click="QuickSetLeader_Click"
+                            Width="28" Height="28" Padding="0"
+                            Classes="skua-button" CornerRadius="6" Cursor="Hand"
+                            VerticalAlignment="Center"
+                            ToolTip.Tip="Jadikan Tab Aktif sebagai Party Leader">
+                        <materialIcons:MaterialIcon Kind="CrownOutline" Width="14" Height="14" Foreground="#F59E0B" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    </Button>
                     <Button Click="QuickSyncServer_Click"
                             Width="28" Height="28" Padding="0"
                             Classes="skua-button" CornerRadius="6" Cursor="Hand"
@@ -418,6 +425,11 @@
                                 <MenuItem Header="Army Command Hub" Click="ArmyHubButton_Click">
                                     <MenuItem.Icon>
                                         <materialIcons:MaterialIcon Kind="ShieldAccountOutline" Width="14" Height="14" Foreground="{DynamicResource SkuaAccentBrush}" />
+                                    </MenuItem.Icon>
+                                </MenuItem>
+                                <MenuItem Header="Set Active Tab as Party Leader" Click="QuickSetLeader_Click">
+                                    <MenuItem.Icon>
+                                        <materialIcons:MaterialIcon Kind="CrownOutline" Width="14" Height="14" Foreground="#F59E0B" />
                                     </MenuItem.Icon>
                                 </MenuItem>
                                 <MenuItem Header="Sync Server to Leader (All)" Click="QuickSyncServer_Click">

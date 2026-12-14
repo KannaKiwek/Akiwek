@@ -43,10 +43,13 @@
                     <Button Classes="skua-button small" Content="Del" Command="{Binding DeleteMissionProfileCommand}" Margin="0,0,12,0" />
 
                     <TextBlock Text="Akun:" VerticalAlignment="Center" Margin="0,0,6,0" FontSize="11" FontWeight="SemiBold" />
-                    <ComboBox ItemsSource="{Binding AccountSources}" SelectedItem="{Binding SelectedAccountSource}" Width="210" Margin="0,0,4,0" />
-                    <Button Classes="skua-button small" Command="{Binding RefreshTargetSourcesCommand}" ToolTip.Tip="Refresh daftar grup akun">
+                    <ComboBox ItemsSource="{Binding AccountSources}" SelectedItem="{Binding SelectedAccountSource}" Width="195" Margin="0,0,4,0" />
+                    <Button Classes="skua-button small" Command="{Binding RefreshTargetSourcesCommand}" ToolTip.Tip="Refresh daftar grup akun &amp; leader">
                         <materialIcons:MaterialIcon Kind="Refresh" Width="14" Height="14" />
                     </Button>
+
+                    <TextBlock Text="Leader:" VerticalAlignment="Center" Margin="10,0,6,0" FontSize="11" FontWeight="SemiBold" />
+                    <ComboBox ItemsSource="{Binding LeaderOptions}" SelectedItem="{Binding SelectedLeaderOption}" Width="165" Margin="0,0,4,0" ToolTip.Tip="Pilih siapa yang menjadi Party Leader (pengirim Party Invite, penentu server/room, dan patokan Follow/Goto Leader)" />
                 </WrapPanel>
 
                 <!-- Mission Editor Fields -->

@@ -702,7 +702,11 @@ public sealed class SchedulerService : ISchedulerService, IDisposable
                 }
 
                 jobVm.AddLog($"All {procs.Count} group clients launched. Awaiting completion...");
-                while (procs.Any(p => !p.HasExited))
+                if (!string.IsNullOrWhiteSpace(batchHostId))
+                    await Task.Delay(8000, token);
+
+                while (procs.Any(p => !p.HasExited)
+                       || orderedGroupAccounts.Any(a => FindProcessesForAccount(a.Username).Count > 0))
                 {
                     token.ThrowIfCancellationRequested();
                     await Task.Delay(1500, token);
@@ -710,9 +714,23 @@ public sealed class SchedulerService : ISchedulerService, IDisposable
             }
             finally
             {
-                if (isTemp && File.Exists(playlistFile))
+                // Prune stale temp playlist files older than 2 hours instead of deleting immediately while child tabs may still initialize
+                if (isTemp)
                 {
-                    try { File.Delete(playlistFile); } catch { }
+                    try
+                    {
+                        string tempDir = Path.Combine(Path.GetTempPath(), "VibeSkua_Playlists");
+                        if (Directory.Exists(tempDir))
+                        {
+                            DateTime cutoff = DateTime.UtcNow.AddHours(-2);
+                            foreach (string oldFile in Directory.GetFiles(tempDir, "playlist_*.json"))
+                            {
+                                if (File.GetLastWriteTimeUtc(oldFile) < cutoff)
+                                    try { File.Delete(oldFile); } catch { }
+                            }
+                        }
+                    }
+                    catch { }
                 }
             }
         }
@@ -731,7 +749,29 @@ public sealed class SchedulerService : ISchedulerService, IDisposable
             }
         }
 
-        // 2. Check external processes via %TEMP%\VibeSkuaTabs\{pid}.txt
+        // 2. Check live Army IPC telemetry (covers embedded TabbedHost child PIDs)
+        try
+        {
+            foreach (ArmyMemberTelemetry m in ArmyLiveIpcHelper.ReadLiveMembers())
+            {
+                if (m.Pid > 0
+                    && m.Username.Equals(username, StringComparison.OrdinalIgnoreCase)
+                    && (DateTime.UtcNow - m.LastHeartbeatUtc).TotalSeconds < 25
+                    && !result.Any(p => p.Id == m.Pid))
+                {
+                    try
+                    {
+                        Process proc = Process.GetProcessById(m.Pid);
+                        if (!proc.HasExited)
+                            result.Add(proc);
+                    }
+                    catch { }
+                }
+            }
+        }
+        catch { }
+
+        // 3. Check external processes via %TEMP%\VibeSkuaTabs\{pid}.txt
         try
         {
             string tabsDir = Path.Combine(Path.GetTempPath(), "VibeSkuaTabs");

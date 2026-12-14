@@ -143,8 +143,15 @@ public sealed partial class ArmyOperationsViewModel : BotControlViewModelBase, I
         _partyAntiLagEnabled = sharedCfg.PartyAntiLagEnabled;
         _partyAutoBoostsEnabled = sharedCfg.PartyAutoBoostsEnabled;
 
+        _accountManager.Accounts.CollectionChanged += (_, _) => Dispatcher.UIThread.Post(RefreshLeaderOptions);
+
         LoadMissions();
         RefreshTargetSources();
+        if (!string.IsNullOrWhiteSpace(sharedCfg.LeaderUsername)
+            && LeaderOptions.Any(o => string.Equals(o, sharedCfg.LeaderUsername, StringComparison.OrdinalIgnoreCase)))
+        {
+            _selectedLeaderOption = LeaderOptions.First(o => string.Equals(o, sharedCfg.LeaderUsername, StringComparison.OrdinalIgnoreCase));
+        }
 
         StrongReferenceMessenger.Default.Register<AddProcessMessage>(this, (_, msg) => OnExternalProcessAdded(msg));
 
@@ -179,8 +186,11 @@ public sealed partial class ArmyOperationsViewModel : BotControlViewModelBase, I
         @"Seasonal\Mogloween"
     ];
 
+    public const string AutoLeaderLabel = "Auto (Akun Pertama)";
+
     public ObservableCollection<ArmyMissionProfile> Missions { get; } = [];
     public ObservableCollection<string> AccountSources { get; } = [];
+    public ObservableCollection<string> LeaderOptions { get; } = [];
     public ObservableCollection<SupervisedTabRow> SupervisedTabs { get; } = [];
     public ObservableCollection<string> WatchdogLogs { get; } = [];
 
@@ -189,6 +199,15 @@ public sealed partial class ArmyOperationsViewModel : BotControlViewModelBase, I
 
     [ObservableProperty]
     private string _selectedAccountSource = "Checked Accounts (Accounts Tab)";
+
+    [ObservableProperty]
+    private string _selectedLeaderOption = AutoLeaderLabel;
+
+    public string ExplicitLeaderUsername =>
+        string.IsNullOrWhiteSpace(SelectedLeaderOption)
+        || string.Equals(SelectedLeaderOption, AutoLeaderLabel, StringComparison.OrdinalIgnoreCase)
+            ? string.Empty
+            : SelectedLeaderOption.Trim();
 
     [ObservableProperty]
     private string _missionName = string.Empty;
@@ -239,12 +258,112 @@ public sealed partial class ArmyOperationsViewModel : BotControlViewModelBase, I
     partial void OnFollowLeaderWhenIdleChanged(bool value) => PersistPartyPreferencesToConfig();
     partial void OnPartyAntiLagEnabledChanged(bool value) => PersistPartyPreferencesToConfig();
     partial void OnPartyAutoBoostsEnabledChanged(bool value) => PersistPartyPreferencesToConfig();
+    partial void OnSelectedLeaderOptionChanged(string value)
+    {
+        PersistPartyPreferencesToConfig();
+        string explicitLeader = ExplicitLeaderUsername;
+        if (!string.IsNullOrWhiteSpace(explicitLeader))
+        {
+            try
+            {
+                ArmyMemberTelemetry? liveLeader = ArmyLiveIpcHelper.ReadLiveMembers()
+                    .FirstOrDefault(m => m.Playing && string.Equals(m.Username, explicitLeader, StringComparison.OrdinalIgnoreCase));
+                if (liveLeader != null && !string.IsNullOrWhiteSpace(liveLeader.ServerName))
+                {
+                    ArmySharedConfig cfg = ArmyLiveIpcHelper.LoadConfig();
+                    cfg.LeaderUsername = explicitLeader;
+                    cfg.LeaderServerName = liveLeader.ServerName;
+                    ArmyLiveIpcHelper.SaveConfig(cfg);
+                }
+                ArmyLiveIpcHelper.AppendActivityLog($"[Party] Leader utama diatur ke {explicitLeader}.");
+            }
+            catch { }
+            MissionStatusText = $"Leader Party diatur ke: {explicitLeader}";
+        }
+        else
+        {
+            MissionStatusText = "Leader Party diatur ke: Auto (Akun Pertama).";
+        }
+    }
+
+    public void RefreshLeaderOptions()
+    {
+        string prev = SelectedLeaderOption;
+        List<string> options = [AutoLeaderLabel];
+        HashSet<string> seen = new(StringComparer.OrdinalIgnoreCase) { AutoLeaderLabel };
+
+        foreach (IAccountItemViewModel acc in _accountManager.Accounts)
+        {
+            if (!string.IsNullOrWhiteSpace(acc.Username) && seen.Add(acc.Username))
+                options.Add(acc.Username);
+        }
+
+        try
+        {
+            foreach (ArmyMemberTelemetry m in ArmyLiveIpcHelper.ReadLiveMembers())
+            {
+                if (!string.IsNullOrWhiteSpace(m.Username) && seen.Add(m.Username))
+                    options.Add(m.Username);
+            }
+        }
+        catch { }
+
+        LeaderOptions.Clear();
+        foreach (string o in options)
+            LeaderOptions.Add(o);
+
+        string? match = LeaderOptions.FirstOrDefault(o => string.Equals(o, prev, StringComparison.OrdinalIgnoreCase));
+        if (match == null)
+        {
+            string cfgLeader = ArmyLiveIpcHelper.LoadConfig().LeaderUsername;
+            match = !string.IsNullOrWhiteSpace(cfgLeader)
+                ? LeaderOptions.FirstOrDefault(o => string.Equals(o, cfgLeader, StringComparison.OrdinalIgnoreCase))
+                : null;
+        }
+        SelectedLeaderOption = match ?? AutoLeaderLabel;
+    }
+
+    public List<T> OrderWithPreferredLeader<T>(IReadOnlyList<T> items, Func<T, string> getUsername)
+    {
+        if (items.Count <= 1)
+            return items.ToList();
+
+        string preferred = !string.IsNullOrWhiteSpace(ExplicitLeaderUsername)
+            ? ExplicitLeaderUsername
+            : ArmyLiveIpcHelper.LoadConfig().LeaderUsername;
+
+        if (string.IsNullOrWhiteSpace(preferred))
+            return items.ToList();
+
+        int idx = -1;
+        for (int i = 0; i < items.Count; i++)
+        {
+            if (string.Equals(getUsername(items[i]), preferred, StringComparison.OrdinalIgnoreCase))
+            {
+                idx = i;
+                break;
+            }
+        }
+
+        if (idx <= 0)
+            return items.ToList();
+
+        List<T> ordered = new(items.Count) { items[idx] };
+        for (int i = 0; i < items.Count; i++)
+        {
+            if (i != idx)
+                ordered.Add(items[i]);
+        }
+        return ordered;
+    }
 
     public void PersistPartyPreferencesToConfig()
     {
         try
         {
             ArmySharedConfig cfg = ArmyLiveIpcHelper.LoadConfig();
+            if (!string.IsNullOrWhiteSpace(ExplicitLeaderUsername))
+                cfg.LeaderUsername = ExplicitLeaderUsername;
             cfg.PrivatePartyRoomEnabled = PrivatePartyRoomEnabled;
             cfg.PrivatePartyRoomNumber = PrivatePartyRoomNumber >= 1000 ? PrivatePartyRoomNumber : ArmyLiveIpcHelper.GenerateRandomPartyRoomNumber();
             cfg.AutoClassEnhanceBeforeQuest = AutoClassEnhanceBeforeQuest;
@@ -283,8 +402,9 @@ public sealed partial class ArmyOperationsViewModel : BotControlViewModelBase, I
         }
 
         ArmySharedConfig cfg = ArmyLiveIpcHelper.LoadConfig();
-        ArmyMemberTelemetry leader = (!string.IsNullOrWhiteSpace(cfg.LeaderUsername)
-            ? live.FirstOrDefault(m => string.Equals(m.Username, cfg.LeaderUsername, StringComparison.OrdinalIgnoreCase))
+        string preferredLeader = !string.IsNullOrWhiteSpace(ExplicitLeaderUsername) ? ExplicitLeaderUsername : cfg.LeaderUsername;
+        ArmyMemberTelemetry leader = (!string.IsNullOrWhiteSpace(preferredLeader)
+            ? live.FirstOrDefault(m => string.Equals(m.Username, preferredLeader, StringComparison.OrdinalIgnoreCase))
             : null) ?? live[0];
 
         cfg.LeaderUsername = leader.Username;
@@ -312,8 +432,9 @@ public sealed partial class ArmyOperationsViewModel : BotControlViewModelBase, I
         }
 
         ArmySharedConfig cfg = ArmyLiveIpcHelper.LoadConfig();
-        ArmyMemberTelemetry leader = (!string.IsNullOrWhiteSpace(cfg.LeaderUsername)
-            ? live.FirstOrDefault(m => string.Equals(m.Username, cfg.LeaderUsername, StringComparison.OrdinalIgnoreCase))
+        string preferredLeader = !string.IsNullOrWhiteSpace(ExplicitLeaderUsername) ? ExplicitLeaderUsername : cfg.LeaderUsername;
+        ArmyMemberTelemetry leader = (!string.IsNullOrWhiteSpace(preferredLeader)
+            ? live.FirstOrDefault(m => string.Equals(m.Username, preferredLeader, StringComparison.OrdinalIgnoreCase))
             : null) ?? live[0];
 
         int targetRoom = leader.RoomNumber > 0
@@ -536,6 +657,7 @@ public sealed partial class ArmyOperationsViewModel : BotControlViewModelBase, I
                 AccountSources.Add($"Group: {g.Name}");
         }
         SelectedAccountSource = AccountSources.Contains(prev) ? prev : AccountSources[0];
+        RefreshLeaderOptions();
     }
 
     [RelayCommand]
@@ -633,9 +755,11 @@ public sealed partial class ArmyOperationsViewModel : BotControlViewModelBase, I
             return;
         }
 
+        selected = OrderWithPreferredLeader(selected, a => a.Username);
+
         if (IsUltraKind && selected.Count > 4)
         {
-            LogWatchdog($"Misi Ultra dibatasi maksimal 4 akun/room: memakai 4 akun pertama dari {selected.Count}.");
+            LogWatchdog($"Misi Ultra dibatasi maksimal 4 akun/room: memakai 4 akun pertama dari {selected.Count} (Leader: {selected[0].Username}).");
             selected = selected.Take(4).ToList();
         }
 
@@ -762,6 +886,8 @@ public sealed partial class ArmyOperationsViewModel : BotControlViewModelBase, I
         if (squad.Count == 0)
             return;
 
+        squad = OrderWithPreferredLeader(squad, m => m.Username);
+
         PersistPartyPreferencesToConfig();
         ArmySharedConfig preSyncCfg = ArmyLiveIpcHelper.LoadConfig();
         ArmyLiveIpcHelper.SyncPartyAndPreQuestCboForSquad(squad.Select(m => m.Username).ToList(), preSyncCfg);
@@ -881,7 +1007,7 @@ public sealed partial class ArmyOperationsViewModel : BotControlViewModelBase, I
             }
             ArmyLiveIpcHelper.SaveConfig(cfg);
 
-            string msg = $"[Mission Story] Party Bertahap '{MissionName}' ({chapters.Count} chapter) aktif untuk {squad.Count} akun!";
+            string msg = $"[Mission Story] Party Bertahap '{MissionName}' ({chapters.Count} chapter) aktif untuk {squad.Count} akun (Leader: {leader.Username})!";
             MissionStatusText = msg;
             LogWatchdog(msg);
             ArmyLiveIpcHelper.AppendActivityLog(msg);
@@ -898,6 +1024,7 @@ public sealed partial class ArmyOperationsViewModel : BotControlViewModelBase, I
             }
 
             ArmySharedConfig cfg = ArmyLiveIpcHelper.LoadConfig();
+            cfg.LeaderUsername = leader.Username;
             cfg.RoomGuardEnabled = false;
             cfg.StagedQueueActive = false;
             cfg.CarrySupportEnabled = true;
@@ -935,9 +1062,17 @@ public sealed partial class ArmyOperationsViewModel : BotControlViewModelBase, I
             .Concat(readyUsernames)
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToList();
+        allInvolved = OrderWithPreferredLeader(allInvolved, u => u);
 
         string server = string.IsNullOrWhiteSpace(MissionServer) ? "Artix" : MissionServer.Trim();
         string hostId = string.IsNullOrWhiteSpace(_activeHostInstanceId) ? Guid.NewGuid().ToString("N") : _activeHostInstanceId;
+
+        SyncPartyCboForAccounts(allInvolved);
+        ArmySharedConfig preCfg = ArmyLiveIpcHelper.LoadConfig();
+        preCfg.LeaderUsername = allInvolved[0];
+        preCfg.LeaderServerName = server;
+        preCfg.AutoSyncServerWithLeader = true;
+        ArmyLiveIpcHelper.SaveConfig(preCfg);
 
         // Launch any involved accounts that are not yet open
         foreach (string user in allInvolved)
@@ -969,7 +1104,23 @@ public sealed partial class ArmyOperationsViewModel : BotControlViewModelBase, I
             await Task.Delay(1500);
         }
 
+        List<ArmyMemberTelemetry> involvedLive = OrderWithPreferredLeader(
+            live.Where(m => allInvolved.Contains(m.Username, StringComparer.OrdinalIgnoreCase)).ToList(),
+            m => m.Username);
+
+        if (involvedLive.Count >= 2)
+        {
+            ArmyMemberTelemetry roadLeader = involvedLive[0];
+            string targets = string.Join(",", involvedLive.Skip(1).Select(m => m.Username));
+            ArmyLiveIpcHelper.SendTargetedCommand(roadLeader.Pid, "PartyInvite", new Dictionary<string, string>
+            {
+                ["targets"] = targets
+            });
+            await Task.Delay(400);
+        }
+
         ArmySharedConfig cfg = ArmyLiveIpcHelper.LoadConfig();
+        cfg.LeaderUsername = involvedLive.FirstOrDefault()?.Username ?? allInvolved[0];
         cfg.RoomGuardEnabled = false;
         cfg.StagedQueueActive = false;
         cfg.CarrySupportEnabled = true;
@@ -1033,6 +1184,7 @@ public sealed partial class ArmyOperationsViewModel : BotControlViewModelBase, I
         if (targetAccounts.Count == 0)
             return "Belum ada akun terpilih untuk dijalankan.";
 
+        targetAccounts = OrderWithPreferredLeader(targetAccounts, a => a.Username);
         SyncPartyCboForAccounts(targetAccounts.Select(a => a.Username).ToList());
 
         // Fast path: 1 solo account running a single script without staged folder mode
@@ -1160,6 +1312,7 @@ public sealed partial class ArmyOperationsViewModel : BotControlViewModelBase, I
         if (squad.Count == 0)
             return "Belum ada akun in-game.";
 
+        squad = OrderWithPreferredLeader(squad, m => m.Username);
         SyncPartyCboForAccounts(squad.Select(m => m.Username).ToList());
 
         ArmyMemberTelemetry leader = squad[0];
@@ -1211,7 +1364,7 @@ public sealed partial class ArmyOperationsViewModel : BotControlViewModelBase, I
             }
             ArmyLiveIpcHelper.SaveConfig(cfg);
 
-            string partyMsg = $"[Seasonal Party] '{title}' ({chapters.Count} chapter bertahap) aktif pada {squad.Count} akun!";
+            string partyMsg = $"[Seasonal Party] '{title}' ({chapters.Count} chapter bertahap) aktif pada {squad.Count} akun (Leader: {leader.Username})!";
             MissionStatusText = partyMsg;
             LogWatchdog(partyMsg);
             ArmyLiveIpcHelper.AppendActivityLog(partyMsg);
@@ -1237,7 +1390,7 @@ public sealed partial class ArmyOperationsViewModel : BotControlViewModelBase, I
             ArmyLiveIpcHelper.SendTargetedCommand(m.Pid, "RunScript", new Dictionary<string, string> { ["path"] = fullScriptPath });
 
         string okMsg = $"[Quick Play] Menjalankan {Path.GetFileName(fullScriptPath)} pada {squad.Count} akun" +
-                       (scriptCfg.CarrySupportEnabled ? " (+Auto Party & Carry)." : ".");
+                       (scriptCfg.CarrySupportEnabled ? $" (+Auto Party & Carry, Leader: {leader.Username})." : ".");
         MissionStatusText = okMsg;
         LogWatchdog(okMsg);
         ArmyLiveIpcHelper.AppendActivityLog(okMsg);

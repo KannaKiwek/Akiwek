@@ -137,6 +137,12 @@ public partial class ScriptUpdaterViewModel : BotControlViewModelBase
         RefreshTargetSources();
         RebuildSeasonalEventDropdown();
 
+        _armyOps.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(ArmyOperationsViewModel.SelectedLeaderOption))
+                OnPropertyChanged(nameof(SelectedLeaderOption));
+        };
+
         StrongReferenceMessenger.Default.Register<ScriptUpdaterViewModel, UpdateScriptsMessage>(this, ReceiveUpdateScriptsMessage);
     }
 
@@ -151,6 +157,7 @@ public partial class ScriptUpdaterViewModel : BotControlViewModelBase
     ];
 
     public ObservableCollection<string> TargetSources { get; } = [];
+    public ObservableCollection<string> LeaderOptions => _armyOps.LeaderOptions;
     public ObservableCollection<SeasonalEventOption> FilteredSeasonalEvents { get; } = [];
     public ObservableCollection<QuickScriptRowViewModel> FilteredSeasonalScripts { get; } = [];
     public ObservableCollection<QuickScriptRowViewModel> FilteredLatestScripts { get; } = [];
@@ -204,6 +211,20 @@ public partial class ScriptUpdaterViewModel : BotControlViewModelBase
     private string _latestSearchText = string.Empty;
 
     public string SelectedEventHighlights => SelectedSeasonalEvent?.Highlights ?? string.Empty;
+
+    public string SelectedLeaderOption
+    {
+        get => _armyOps.SelectedLeaderOption;
+        set
+        {
+            if (!string.Equals(_armyOps.SelectedLeaderOption, value, StringComparison.Ordinal))
+            {
+                _armyOps.SelectedLeaderOption = value;
+                OnPropertyChanged();
+                ActionStatusText = _armyOps.MissionStatusText;
+            }
+        }
+    }
 
     public bool PrivatePartyRoomEnabled
     {
@@ -332,6 +353,7 @@ public partial class ScriptUpdaterViewModel : BotControlViewModelBase
     {
         base.OnActivated();
         RefreshTargetSources();
+        OnPropertyChanged(nameof(SelectedLeaderOption));
         OnPropertyChanged(nameof(PrivatePartyRoomEnabled));
         OnPropertyChanged(nameof(PrivatePartyRoomNumber));
         OnPropertyChanged(nameof(AutoClassEnhanceBeforeQuest));
@@ -385,6 +407,8 @@ public partial class ScriptUpdaterViewModel : BotControlViewModelBase
         }
 
         SelectedTargetSource = TargetSources.Contains(prev) ? prev : TargetSources[0];
+        _armyOps.RefreshLeaderOptions();
+        OnPropertyChanged(nameof(SelectedLeaderOption));
     }
 
     [RelayCommand]

@@ -3074,6 +3074,12 @@ public sealed class ArmyCoordinatorService : IArmyCoordinatorService
 
     private static string ResolveOptimalSkillMode(string className, string role, string? existingClass = null, string? existingMode = null)
     {
+        static string EnsureValidCboMode(string? candidate)
+            => !string.IsNullOrWhiteSpace(candidate)
+               && Enum.TryParse<Skua.Core.Models.Skills.ClassUseMode>(candidate.Trim(), ignoreCase: true, out var parsed)
+                ? parsed.ToString()
+                : "Base";
+
         Dictionary<string, List<string>> allModes = GetAdvancedSkillModes();
         allModes.TryGetValue(className, out List<string>? modes);
         if ((modes == null || modes.Count == 0) && string.Equals(className, "Lord Of Order", StringComparison.OrdinalIgnoreCase))
@@ -3084,10 +3090,10 @@ public sealed class ArmyCoordinatorService : IArmyCoordinatorService
             && string.Equals(className, existingClass, StringComparison.OrdinalIgnoreCase))
         {
             if (modes == null || modes.Count == 0)
-                return existingMode;
+                return EnsureValidCboMode(existingMode);
             string? preserved = modes.FirstOrDefault(m => string.Equals(m, existingMode, StringComparison.OrdinalIgnoreCase));
             if (!string.IsNullOrWhiteSpace(preserved))
-                return preserved;
+                return EnsureValidCboMode(preserved);
         }
 
         if (modes == null || modes.Count == 0)
@@ -3104,10 +3110,10 @@ public sealed class ArmyCoordinatorService : IArmyCoordinatorService
         {
             string? hit = modes.FirstOrDefault(m => string.Equals(m, p, StringComparison.OrdinalIgnoreCase));
             if (!string.IsNullOrWhiteSpace(hit))
-                return hit;
+                return EnsureValidCboMode(hit);
         }
 
-        return modes[0];
+        return EnsureValidCboMode(modes[0]);
     }
 
     private static List<string> BuildDefaultCboLines() =>

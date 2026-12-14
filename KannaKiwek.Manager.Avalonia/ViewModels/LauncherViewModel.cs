@@ -130,10 +130,12 @@ public partial class LauncherViewModel : BotControlViewModelBase, IDisposable
 
         return Task.Run(async () =>
         {
+            HashSet<int> closedPids = [];
             await Task.WhenAll(processes.Select(async procInfo =>
             {
                 try
                 {
+                    closedPids.Add(procInfo.Process.Id);
                     await ProcessCloser.CloseAsync(procInfo.Process, ProcessCloser.DefaultTimeout);
                     _dispatcherService.Invoke(() => SkuaProcesses.Remove(procInfo));
                 }
@@ -142,6 +144,25 @@ public partial class LauncherViewModel : BotControlViewModelBase, IDisposable
                     Trace.WriteLine($"Failed to stop process {procInfo.Process.Id}: {ex.Message}");
                 }
             }));
+
+            // Also cleanly close any live embedded/external KannaKiwek client tabs tracked by Army IPC
+            try
+            {
+                List<ArmyMemberTelemetry> liveTabs = ArmyLiveIpcHelper.ReadLiveMembers();
+                foreach (ArmyMemberTelemetry tab in liveTabs)
+                {
+                    if (tab.Pid <= 0 || tab.Pid == Environment.ProcessId || closedPids.Contains(tab.Pid))
+                        continue;
+                    try
+                    {
+                        using Process p = Process.GetProcessById(tab.Pid);
+                        if (!p.HasExited)
+                            await ProcessCloser.CloseAsync(p, ProcessCloser.DefaultTimeout);
+                    }
+                    catch { }
+                }
+            }
+            catch { }
         });
     }
 

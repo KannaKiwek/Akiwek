@@ -185,7 +185,22 @@ public partial class ArmyQueueViewModel : ObservableRecipient
         _usePrivatePartyRoom = partyCfg.PrivatePartyRoomEnabled;
         _privatePartyRoomNumber = ArmyLiveIpcHelper.EnsurePartyRoomNumber(partyCfg);
         _autoClassEnhanceBeforeQuest = partyCfg.AutoClassEnhanceBeforeQuest;
+        _accountManager.Accounts.CollectionChanged += (_, _) => Dispatcher.UIThread.Post(RefreshQueueLeaderOptions);
+        RefreshQueueLeaderOptions();
+        if (!string.IsNullOrWhiteSpace(partyCfg.LeaderUsername)
+            && QueueLeaderOptions.Any(o => string.Equals(o, partyCfg.LeaderUsername, StringComparison.OrdinalIgnoreCase)))
+        {
+            _selectedQueueLeader = QueueLeaderOptions.First(o => string.Equals(o, partyCfg.LeaderUsername, StringComparison.OrdinalIgnoreCase));
+        }
     }
+
+    public ObservableCollection<string> QueueLeaderOptions { get; } = [];
+
+    [ObservableProperty]
+    private string _selectedQueueLeader = ArmyOperationsViewModel.AutoLeaderLabel;
+
+    [ObservableProperty]
+    private bool _autoPartyInviteOnLaunch = true;
 
     [ObservableProperty]
     private bool _usePrivatePartyRoom = true;
@@ -196,15 +211,41 @@ public partial class ArmyQueueViewModel : ObservableRecipient
     [ObservableProperty]
     private bool _autoClassEnhanceBeforeQuest = true;
 
+    partial void OnSelectedQueueLeaderChanged(string value) => SaveQueuePartyConfig();
     partial void OnUsePrivatePartyRoomChanged(bool value) => SaveQueuePartyConfig();
     partial void OnPrivatePartyRoomNumberChanged(int value) => SaveQueuePartyConfig();
     partial void OnAutoClassEnhanceBeforeQuestChanged(bool value) => SaveQueuePartyConfig();
+
+    public void RefreshQueueLeaderOptions()
+    {
+        string prev = SelectedQueueLeader;
+        List<string> opts = [ArmyOperationsViewModel.AutoLeaderLabel];
+        HashSet<string> seen = new(StringComparer.OrdinalIgnoreCase) { ArmyOperationsViewModel.AutoLeaderLabel };
+
+        foreach (IAccountItemViewModel acc in _accountManager.Accounts)
+        {
+            if (!string.IsNullOrWhiteSpace(acc.Username) && seen.Add(acc.Username))
+                opts.Add(acc.Username);
+        }
+
+        QueueLeaderOptions.Clear();
+        foreach (string o in opts)
+            QueueLeaderOptions.Add(o);
+
+        SelectedQueueLeader = QueueLeaderOptions.FirstOrDefault(o => string.Equals(o, prev, StringComparison.OrdinalIgnoreCase))
+            ?? ArmyOperationsViewModel.AutoLeaderLabel;
+    }
 
     private void SaveQueuePartyConfig()
     {
         try
         {
             ArmySharedConfig cfg = ArmyLiveIpcHelper.LoadConfig();
+            if (!string.IsNullOrWhiteSpace(SelectedQueueLeader)
+                && !string.Equals(SelectedQueueLeader, ArmyOperationsViewModel.AutoLeaderLabel, StringComparison.OrdinalIgnoreCase))
+            {
+                cfg.LeaderUsername = SelectedQueueLeader.Trim();
+            }
             cfg.PrivatePartyRoomEnabled = UsePrivatePartyRoom;
             cfg.PrivatePartyRoomNumber = PrivatePartyRoomNumber >= 1000 ? PrivatePartyRoomNumber : ArmyLiveIpcHelper.GenerateRandomPartyRoomNumber();
             cfg.AutoClassEnhanceBeforeQuest = AutoClassEnhanceBeforeQuest;
@@ -846,15 +887,42 @@ public partial class ArmyQueueViewModel : ObservableRecipient
             List<Process> activeProcesses = new();
             Dictionary<int, ArmyQueueMemberViewModel> pidToMember = new();
 
-            // Sync Private Party Room & Pre-Quest Auto Class/Enhance CBO before launching this squad
+            // Order squad members so the chosen Leader launches first and receives Slot 0 (Main DPS / Party Owner)
+            List<ArmyQueueMemberViewModel> orderedMembers = currentStep.Members.ToList();
+            string preferredLeader = (!string.IsNullOrWhiteSpace(SelectedQueueLeader)
+                && !string.Equals(SelectedQueueLeader, ArmyOperationsViewModel.AutoLeaderLabel, StringComparison.OrdinalIgnoreCase))
+                ? SelectedQueueLeader.Trim()
+                : ArmyLiveIpcHelper.LoadConfig().LeaderUsername;
+
+            if (orderedMembers.Count > 1 && !string.IsNullOrWhiteSpace(preferredLeader))
+            {
+                int lIdx = orderedMembers.FindIndex(m => string.Equals(m.Username, preferredLeader, StringComparison.OrdinalIgnoreCase));
+                if (lIdx > 0)
+                {
+                    ArmyQueueMemberViewModel leaderVm = orderedMembers[lIdx];
+                    orderedMembers.RemoveAt(lIdx);
+                    orderedMembers.Insert(0, leaderVm);
+                }
+            }
+
+            string squadLeaderUsername = orderedMembers.FirstOrDefault()?.Username ?? string.Empty;
+
+            // Sync Leader, Private Party Room & Pre-Quest Auto Class/Enhance CBO before launching this squad
             SaveQueuePartyConfig();
             ArmySharedConfig squadPartyCfg = ArmyLiveIpcHelper.LoadConfig();
+            if (!string.IsNullOrWhiteSpace(squadLeaderUsername))
+            {
+                squadPartyCfg.LeaderUsername = squadLeaderUsername;
+                squadPartyCfg.LeaderServerName = _settingsService.Get("LastServer", "Twilly");
+                squadPartyCfg.PartyKeepAliveEnabled = AutoPartyInviteOnLaunch;
+                ArmyLiveIpcHelper.SaveConfig(squadPartyCfg);
+            }
             ArmyLiveIpcHelper.SyncPartyAndPreQuestCboForSquad(
-                currentStep.Members.Select(m => m.Username).ToList(),
+                orderedMembers.Select(m => m.Username).ToList(),
                 squadPartyCfg);
 
-            // 1. Launch all members of the squad with staggered delay
-            foreach (ArmyQueueMemberViewModel member in currentStep.Members)
+            // 1. Launch all members of the squad with staggered delay (Leader first)
+            foreach (ArmyQueueMemberViewModel member in orderedMembers)
             {
                 token.ThrowIfCancellationRequested();
 
@@ -893,10 +961,16 @@ public partial class ArmyQueueViewModel : ObservableRecipient
                     member.RuntimeStatus = "Launch Failed";
                 }
 
-                if (DelayBetweenLaunchesSeconds > 0 && member != currentStep.Members.Last())
+                if (DelayBetweenLaunchesSeconds > 0 && member != orderedMembers.Last())
                 {
                     await Task.Delay(DelayBetweenLaunchesSeconds * 1000, token);
                 }
+            }
+
+            if (AutoPartyInviteOnLaunch && orderedMembers.Count >= 2 && !string.IsNullOrWhiteSpace(squadLeaderUsername))
+            {
+                List<string> squadNames = orderedMembers.Select(m => m.Username).ToList();
+                _ = InviteQueueSquadOnceOnlineAsync(squadLeaderUsername, squadNames, token);
             }
 
             // 2. Monitor processes until all accounts finish naturally (no time limit)
@@ -988,6 +1062,39 @@ public partial class ArmyQueueViewModel : ObservableRecipient
         {
             _dialogService.ShowMessageBox("All scheduled Army Queue squads have completed their runs!", "Army Queue Finished");
         }
+    }
+
+    private static async Task InviteQueueSquadOnceOnlineAsync(string leaderUsername, List<string> squadUsernames, CancellationToken token)
+    {
+        try
+        {
+            DateTime start = DateTime.UtcNow;
+            HashSet<string> expected = squadUsernames.ToHashSet(StringComparer.OrdinalIgnoreCase);
+            while ((DateTime.UtcNow - start).TotalSeconds < 75 && !token.IsCancellationRequested)
+            {
+                List<ArmyMemberTelemetry> live = ArmyLiveIpcHelper.ReadLiveMembers()
+                    .Where(m => m.Playing && expected.Contains(m.Username))
+                    .ToList();
+
+                ArmyMemberTelemetry? leader = live.FirstOrDefault(m => string.Equals(m.Username, leaderUsername, StringComparison.OrdinalIgnoreCase));
+                if (leader != null && live.Count >= Math.Min(2, expected.Count))
+                {
+                    string targets = string.Join(",", live.Where(m => m.Pid != leader.Pid).Select(m => m.Username));
+                    if (!string.IsNullOrWhiteSpace(targets))
+                    {
+                        ArmyLiveIpcHelper.SendTargetedCommand(leader.Pid, "PartyInvite", new Dictionary<string, string>
+                        {
+                            ["targets"] = targets
+                        });
+                        ArmyLiveIpcHelper.AppendActivityLog($"[Army Queue] Leader {leader.Username} mengirim Party Invite ke {targets}.");
+                    }
+                    return;
+                }
+
+                await Task.Delay(2500, token);
+            }
+        }
+        catch { }
     }
 
     private Process? LaunchMemberProcess(IAccountItemViewModel acc, string scriptPath, string? optionsStorage = null)

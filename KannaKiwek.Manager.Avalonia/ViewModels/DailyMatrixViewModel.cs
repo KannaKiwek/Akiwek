@@ -207,7 +207,7 @@ public sealed partial class DailyMatrixViewModel : BotControlViewModelBase, IDis
 
         if (openAccountRuns.Count == 0 && offlineAccounts.Count == 0)
         {
-            _dialogService.ShowMessageBox("All selected quests are already completed (or script files were not found in Documents\\Skua\\Scripts).", "Daily Matrix");
+            _dialogService.ShowMessageBox($"All selected quests are already completed (or script files were not found in {ClientFileSources.SkuaScriptsDIR}).", "Daily Matrix");
             return;
         }
 
@@ -219,6 +219,17 @@ public sealed partial class DailyMatrixViewModel : BotControlViewModelBase, IDis
             {
                 try
                 {
+                    // Single missing daily: dispatch directly via reliable Army IPC (zero shared playlist file race)
+                    if (scripts.Count == 1)
+                    {
+                        ArmyLiveIpcHelper.SendTargetedCommand(pid, "RunScript", new Dictionary<string, string>
+                        {
+                            ["path"] = scripts[0]
+                        });
+                        dispatchedOpenCount++;
+                        continue;
+                    }
+
                     var items = scripts.Select(p => new ScriptSchedulerViewModel.SavedScriptItem
                     {
                         Id = Guid.NewGuid(),
@@ -230,7 +241,7 @@ public sealed partial class DailyMatrixViewModel : BotControlViewModelBase, IDis
                     if (PostMessageToProcessWindows(pid, WM_SKUA_ARMY_SCHEDULER))
                     {
                         dispatchedOpenCount++;
-                        await Task.Delay(550);
+                        await Task.Delay(1800);
                     }
                     else
                     {
@@ -315,6 +326,19 @@ public sealed partial class DailyMatrixViewModel : BotControlViewModelBase, IDis
     private static Dictionary<string, int> DiscoverActiveTabPids()
     {
         Dictionary<string, int> map = new(StringComparer.OrdinalIgnoreCase);
+
+        // 1. Live Army IPC telemetry (covers embedded TabbedHost children + standalone clients)
+        try
+        {
+            foreach (ArmyMemberTelemetry m in ArmyLiveIpcHelper.ReadLiveMembers())
+            {
+                if (m.Playing && m.Pid > 0 && !string.IsNullOrWhiteSpace(m.Username))
+                    map.TryAdd(m.Username.Trim(), m.Pid);
+            }
+        }
+        catch { }
+
+        // 2. Fallback: %TEMP%\VibeSkuaTabs\{pid}.txt
         try
         {
             string tabsDir = Path.Combine(Path.GetTempPath(), "VibeSkuaTabs");
@@ -335,7 +359,7 @@ public sealed partial class DailyMatrixViewModel : BotControlViewModelBase, IDis
 
                     string username = File.ReadAllText(file).Trim();
                     if (!string.IsNullOrWhiteSpace(username))
-                        map[username] = pid;
+                        map.TryAdd(username, pid);
                 }
                 catch
                 {

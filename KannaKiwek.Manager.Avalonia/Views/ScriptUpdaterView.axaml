@@ -87,6 +87,15 @@
                                   Height="28" />
                     </StackPanel>
 
+                    <StackPanel Orientation="Horizontal" Spacing="5" Margin="0,0,10,4" VerticalAlignment="Center">
+                        <TextBlock Text="Leader:" FontSize="11" FontWeight="SemiBold" VerticalAlignment="Center" />
+                        <ComboBox ItemsSource="{Binding LeaderOptions}"
+                                  SelectedItem="{Binding SelectedLeaderOption}"
+                                  Width="155"
+                                  Height="28"
+                                  ToolTip.Tip="Pilih akun yang menjadi Party Leader (pengirim invite party, patokan server/room &amp; follow leader)" />
+                    </StackPanel>
+
                     <CheckBox IsChecked="{Binding UseTabbedHost}"
                               Content="Tabbed Host"
                               FontSize="11"

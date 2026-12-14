@@ -1,7 +1,9 @@
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using CommunityToolkit.Mvvm.Messaging;
 using Skua.Core.Interfaces;
+using Skua.Core.Messaging;
 using Skua.Core.Models;
 using Skua.Core.Utils;
 using Skua.Manager.Avalonia.Services;
@@ -101,7 +103,10 @@ public sealed partial class EmpireVaultViewModel : BotControlViewModelBase, IDis
         try
         {
             Dictionary<string, AccountData>? accs = _settingsService.Get<Dictionary<string, AccountData>>("ManagedAccounts");
-            if (accs == null || !accs.TryGetValue(username, out AccountData? data))
+            KeyValuePair<string, AccountData> matched = accs != null
+                ? accs.FirstOrDefault(kv => string.Equals(kv.Key, username, StringComparison.OrdinalIgnoreCase))
+                : default;
+            if (string.IsNullOrWhiteSpace(matched.Key) || matched.Value == null)
             {
                 _dialogService.ShowMessageBox($"Account '{username}' is not in Managed Accounts.", "Launch Account");
                 return;
@@ -114,18 +119,18 @@ public sealed partial class EmpireVaultViewModel : BotControlViewModelBase, IDis
                 return;
             }
 
-            string password = data.Password ?? string.Empty;
-            if (password.StartsWith("enc:"))
-                password = CryptoUtils.Decrypt(password);
+            string actualUser = matched.Key;
+            AccountData data = matched.Value;
+            string password = CryptoUtils.Decrypt(data.Password ?? string.Empty);
 
             string lastServer = _settingsService.Get("LastServer", "Twilly");
             ProcessStartInfo psi = new()
             {
                 FileName = exe,
-                WorkingDirectory = Path.GetDirectoryName(exe) ?? AppContext.BaseDirectory
+                WorkingDirectory = SkuaExecutableLocator.WorkingDirectory
             };
             psi.ArgumentList.Add("-u");
-            psi.ArgumentList.Add(username);
+            psi.ArgumentList.Add(actualUser);
             psi.ArgumentList.Add("-p");
             psi.ArgumentList.Add(password);
             if (!string.IsNullOrWhiteSpace(lastServer))
@@ -143,7 +148,12 @@ public sealed partial class EmpireVaultViewModel : BotControlViewModelBase, IDis
                 }
             }
 
-            Process.Start(psi);
+            Process? proc = Process.Start(psi);
+            if (proc != null)
+            {
+                string display = !string.IsNullOrWhiteSpace(data.DisplayName) ? data.DisplayName : actualUser;
+                StrongReferenceMessenger.Default.Send(new AddProcessMessage(proc, display));
+            }
         }
         catch (Exception ex)
         {

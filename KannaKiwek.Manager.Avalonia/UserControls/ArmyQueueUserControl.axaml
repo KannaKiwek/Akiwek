@@ -255,6 +255,20 @@
                                           Content="Auto Class &amp; Enhance Sebelum Quest"
                                           FontSize="11"
                                           VerticalAlignment="Center"
+                                          Margin="0,0,12,2" />
+                                <StackPanel Orientation="Horizontal" Spacing="5" Margin="0,0,10,2" VerticalAlignment="Center">
+                                    <TextBlock Text="Leader:" FontSize="11" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                    <ComboBox ItemsSource="{Binding QueueLeaderOptions}"
+                                              SelectedItem="{Binding SelectedQueueLeader}"
+                                              Width="150"
+                                              Height="24"
+                                              FontSize="11"
+                                              ToolTip.Tip="Pilih akun yang jadi Party Leader pada squad ini" />
+                                </StackPanel>
+                                <CheckBox IsChecked="{Binding AutoPartyInviteOnLaunch}"
+                                          Content="Auto Invite Party"
+                                          FontSize="11"
+                                          VerticalAlignment="Center"
                                           Margin="0,0,0,2" />
                             </WrapPanel>
 

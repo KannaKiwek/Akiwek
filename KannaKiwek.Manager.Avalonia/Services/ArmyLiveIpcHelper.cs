@@ -1054,6 +1054,12 @@ public static partial class ArmyLiveIpcHelper
 
     private static string ResolveOptimalSkillMode(string className, string role, string? existingClass = null, string? existingMode = null)
     {
+        static string EnsureValidCboMode(string? candidate)
+            => !string.IsNullOrWhiteSpace(candidate)
+               && Enum.TryParse<Skua.Core.Models.Skills.ClassUseMode>(candidate.Trim(), ignoreCase: true, out var parsed)
+                ? parsed.ToString()
+                : "Base";
+
         Dictionary<string, List<string>> allModes = GetAdvancedSkillModes();
         allModes.TryGetValue(className, out List<string>? modes);
         if ((modes == null || modes.Count == 0) && string.Equals(className, "Lord Of Order", StringComparison.OrdinalIgnoreCase))
@@ -1064,10 +1070,10 @@ public static partial class ArmyLiveIpcHelper
             && string.Equals(className, existingClass, StringComparison.OrdinalIgnoreCase))
         {
             if (modes == null || modes.Count == 0)
-                return existingMode;
+                return EnsureValidCboMode(existingMode);
             string? preserved = modes.FirstOrDefault(m => string.Equals(m, existingMode, StringComparison.OrdinalIgnoreCase));
             if (!string.IsNullOrWhiteSpace(preserved))
-                return preserved;
+                return EnsureValidCboMode(preserved);
         }
 
         if (modes == null || modes.Count == 0)
@@ -1084,9 +1090,9 @@ public static partial class ArmyLiveIpcHelper
         {
             string? hit = modes.FirstOrDefault(m => string.Equals(m, p, StringComparison.OrdinalIgnoreCase));
             if (!string.IsNullOrWhiteSpace(hit))
-                return hit;
+                return EnsureValidCboMode(hit);
         }
 
-        return modes[0];
+        return EnsureValidCboMode(modes[0]);
     }
 }
