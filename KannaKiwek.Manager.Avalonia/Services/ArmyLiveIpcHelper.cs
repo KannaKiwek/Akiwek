@@ -1,4 +1,5 @@
 using Skua.Core.Models;
+using Skua.Core.Models.Native;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -223,11 +224,14 @@ public static partial class ArmyLiveIpcHelper
 
     public static ArmySharedConfig LoadConfig()
     {
+        if (KannaKiwekRustBridge.TryLoadConfig(ConfigPath, out ArmySharedConfig shmCfg))
+            return shmCfg;
         return WithLock(() => ReadJson<ArmySharedConfig>(ConfigPath) ?? new ArmySharedConfig());
     }
 
     public static void SaveConfig(ArmySharedConfig config)
     {
+        KannaKiwekRustBridge.TrySaveConfig(config);
         WithLock(() =>
         {
             Directory.CreateDirectory(LiveDir);
@@ -238,32 +242,42 @@ public static partial class ArmyLiveIpcHelper
     public static List<ArmyMemberTelemetry> ReadLiveMembers()
     {
         List<ArmyMemberTelemetry> list = [];
-        try
+        if (KannaKiwekRustBridge.TryReadLiveMembers(StaleThreshold, out List<ArmyMemberTelemetry> shmList))
         {
-            if (!Directory.Exists(LiveDir))
-                return list;
-
-            DateTime cutoff = DateTime.UtcNow - StaleThreshold;
-            foreach (string file in Directory.EnumerateFiles(LiveDir, "pid_*.json"))
-            {
-                ArmyMemberTelemetry? m = ReadJson<ArmyMemberTelemetry>(file);
-                if (m == null || m.LastHeartbeatUtc < cutoff)
-                    continue;
-                list.Add(m);
-            }
+            list = shmList;
         }
-        catch { }
+        else
+        {
+            try
+            {
+                if (!Directory.Exists(LiveDir))
+                    return list;
+
+                DateTime cutoff = DateTime.UtcNow - StaleThreshold;
+                foreach (string file in Directory.EnumerateFiles(LiveDir, "pid_*.json"))
+                {
+                    ArmyMemberTelemetry? m = ReadJson<ArmyMemberTelemetry>(file);
+                    if (m == null || m.LastHeartbeatUtc < cutoff)
+                        continue;
+                    list.Add(m);
+                }
+            }
+            catch { }
+        }
 
         return list.OrderBy(m => m.Username, StringComparer.OrdinalIgnoreCase).ThenBy(m => m.Pid).ToList();
     }
 
     public static List<AccountVaultSnapshot> ReadVaultSnapshots()
     {
-        List<AccountVaultSnapshot> result = [];
         string dir = Path.Combine(ClientFileSources.SkuaDIR, "vault_snapshots");
         if (!Directory.Exists(dir))
-            return result;
+            return [];
 
+        if (KannaKiwekRustBridge.TryLoadVaultSnapshots(dir, out List<AccountVaultSnapshot> fastSnaps))
+            return fastSnaps;
+
+        List<AccountVaultSnapshot> result = [];
         foreach (string file in Directory.EnumerateFiles(dir, "*.json"))
         {
             AccountVaultSnapshot? snap = ReadJson<AccountVaultSnapshot>(file);
@@ -275,11 +289,15 @@ public static partial class ArmyLiveIpcHelper
 
     public static void SendBroadcastCommand(string action, Dictionary<string, string>? parameters = null)
     {
+        if (KannaKiwekRustBridge.TrySendCommand(0, action, parameters))
+            return;
         SendEnvelope(BroadcastCmdPath, action, parameters);
     }
 
     public static void SendTargetedCommand(int pid, string action, Dictionary<string, string>? parameters = null)
     {
+        if (KannaKiwekRustBridge.TrySendCommand(pid, action, parameters))
+            return;
         SendEnvelope(TargetCmdPath(pid), action, parameters);
     }
 
@@ -288,11 +306,15 @@ public static partial class ArmyLiveIpcHelper
         if (string.IsNullOrWhiteSpace(message))
             return;
 
+        string formatted = $"[{DateTime.Now:HH:mm:ss}] {message.Trim()}";
+        if (KannaKiwekRustBridge.TryAppendActivityLog(formatted))
+            return;
+
         WithLock(() =>
         {
             Directory.CreateDirectory(LiveDir);
             List<string> logs = ReadJson<List<string>>(ActivityLogPath) ?? [];
-            logs.Add($"[{DateTime.Now:HH:mm:ss}] {message.Trim()}");
+            logs.Add(formatted);
             if (logs.Count > 80)
                 logs = logs.Skip(logs.Count - 80).ToList();
             WriteJsonAtomic(ActivityLogPath, logs);
@@ -301,6 +323,8 @@ public static partial class ArmyLiveIpcHelper
 
     public static List<string> ReadActivityLog()
     {
+        if (KannaKiwekRustBridge.TryReadActivityLogs(out List<string> shmLogs))
+            return shmLogs;
         return WithLock(() => ReadJson<List<string>>(ActivityLogPath) ?? []);
     }
 
@@ -492,6 +516,17 @@ public static partial class ArmyLiveIpcHelper
         string folderPath = Path.GetFullPath(Path.Combine(root, relativeFolder));
         if (!Directory.Exists(folderPath))
             return [];
+
+        string questFile = File.Exists(ClientFileSources.SkuaQuestsFile)
+            ? ClientFileSources.SkuaQuestsFile
+            : Path.Combine(AppContext.BaseDirectory, "QuestData.json");
+
+        if (KannaKiwekRustBridge.TryDiscoverChapters(root, relativeFolder, questFile, includeMember, out List<RustDiscoveredChapter> rustChapters))
+        {
+            return rustChapters
+                .Select(c => new ManagerChapterInfo(c.Name, c.RelativeScriptPath, c.FullScriptPath, c.CheckSlot, c.CheckValue))
+                .ToList();
+        }
 
         Dictionary<int, (int Slot, int Value)> lookup = GetQuestLookup();
 

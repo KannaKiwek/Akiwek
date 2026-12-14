@@ -7,6 +7,7 @@ using Skua.Core.Interfaces;
 using Skua.Core.Interfaces.ViewModels;
 using Skua.Core.Messaging;
 using Skua.Core.Models;
+using Skua.Core.Models.Native;
 using Skua.Manager.Avalonia.Services;
 using Skua.Shared.Avalonia.ViewModels;
 using System;
@@ -1864,7 +1865,12 @@ public sealed partial class ArmyOperationsViewModel : BotControlViewModelBase, I
         }
 
         string state = WatchdogEnabled ? "AKTIF" : "NONAKTIF";
-        WatchdogSummaryText = $"Supervisor {state} • {alive}/{total} tab aktif • Total RAM {totalRam:N0} MB";
+        string rustTag = KannaKiwekRustBridge.IsAvailable
+            ? (KannaKiwekRustBridge.TryGetStats(out _, out ulong reads, out ulong writes)
+                ? $"Rust Core ON ({reads + writes:N0} RAM ops) • "
+                : "Rust Core ON • ")
+            : string.Empty;
+        WatchdogSummaryText = $"{rustTag}Supervisor {state} • {alive}/{total} tab aktif • Total RAM {totalRam:N0} MB";
     }
 
     private void LogWatchdog(string message)

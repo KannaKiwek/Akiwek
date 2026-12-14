@@ -76,6 +76,9 @@
         <Content Include="Assemblies\coreload64.dll" Link="coreload64.dll">
           <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
         </Content>
+        <Content Include="..\KannaKiwek.Native.Rust\target\release\kannakiwek_rust.dll" Link="kannakiwek_rust.dll" Condition="Exists('..\KannaKiwek.Native.Rust\target\release\kannakiwek_rust.dll')">
+          <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+        </Content>
     </ItemGroup>
 
     <ItemGroup>

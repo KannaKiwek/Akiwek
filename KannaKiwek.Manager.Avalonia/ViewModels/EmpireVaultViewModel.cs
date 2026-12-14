@@ -5,6 +5,7 @@ using CommunityToolkit.Mvvm.Messaging;
 using Skua.Core.Interfaces;
 using Skua.Core.Messaging;
 using Skua.Core.Models;
+using Skua.Core.Models.Native;
 using Skua.Core.Utils;
 using Skua.Manager.Avalonia.Services;
 using Skua.Shared.Avalonia.ViewModels;
@@ -193,17 +194,24 @@ public sealed partial class EmpireVaultViewModel : BotControlViewModelBase, IDis
         string dir = Path.Combine(ClientFileSources.SkuaDIR, "vault_snapshots");
         if (Directory.Exists(dir))
         {
-            foreach (string file in Directory.GetFiles(dir, "*.json"))
+            if (KannaKiwekRustBridge.TryLoadVaultSnapshots(dir, out List<AccountVaultSnapshot> fastSnaps))
             {
-                try
+                _snapshots.AddRange(fastSnaps);
+            }
+            else
+            {
+                foreach (string file in Directory.GetFiles(dir, "*.json"))
                 {
-                    using FileStream fs = new(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-                    AccountVaultSnapshot? snap = JsonSerializer.Deserialize<AccountVaultSnapshot>(fs);
-                    if (snap != null && !string.IsNullOrWhiteSpace(snap.Username))
-                        _snapshots.Add(snap);
-                }
-                catch
-                {
+                    try
+                    {
+                        using FileStream fs = new(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                        AccountVaultSnapshot? snap = JsonSerializer.Deserialize<AccountVaultSnapshot>(fs);
+                        if (snap != null && !string.IsNullOrWhiteSpace(snap.Username))
+                            _snapshots.Add(snap);
+                    }
+                    catch
+                    {
+                    }
                 }
             }
         }
@@ -221,6 +229,7 @@ public sealed partial class EmpireVaultViewModel : BotControlViewModelBase, IDis
     {
         Results.Clear();
         Dictionary<string, AccountData>? managed = _settingsService.Get<Dictionary<string, AccountData>>("ManagedAccounts");
+        bool HasManagedAccount(string u) => managed != null && managed.Keys.Any(k => string.Equals(k, u, StringComparison.OrdinalIgnoreCase));
 
         string query = SearchQuery.Trim();
         bool overviewOnly = SelectedLocationIndex == 3 || string.IsNullOrEmpty(query);
@@ -250,7 +259,7 @@ public sealed partial class EmpireVaultViewModel : BotControlViewModelBase, IDis
                     ExtraText = $"Bag {s.InventoryUsed}/{s.InventorySpace} • Bank {s.BankCount}",
                     LastSyncText = FormatRelativeTime(s.LastUpdatedUtc),
                     IsAcTagged = s.Coins > 0,
-                    CanLaunch = managed?.ContainsKey(s.Username) == true
+                    CanLaunch = HasManagedAccount(s.Username)
                 });
             }
 
@@ -297,7 +306,7 @@ public sealed partial class EmpireVaultViewModel : BotControlViewModelBase, IDis
                     ExtraText = item.Coins ? "AC Tagged" : (item.Upgrade ? "Member" : "Normal"),
                     LastSyncText = FormatRelativeTime(s.LastUpdatedUtc),
                     IsAcTagged = item.Coins,
-                    CanLaunch = managed?.ContainsKey(s.Username) == true
+                    CanLaunch = HasManagedAccount(s.Username)
                 });
             }
         }
@@ -317,7 +326,7 @@ public sealed partial class EmpireVaultViewModel : BotControlViewModelBase, IDis
                     QuantityText = "0",
                     ExtraText = $"Bag {s.InventoryUsed}/{s.InventorySpace}",
                     LastSyncText = FormatRelativeTime(s.LastUpdatedUtc),
-                    CanLaunch = managed?.ContainsKey(s.Username) == true
+                    CanLaunch = HasManagedAccount(s.Username)
                 });
             }
         }

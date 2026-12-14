@@ -5,6 +5,7 @@ using System.Linq;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Skua.Core.Models;
+using Skua.Core.Models.Native;
 
 namespace Skua.Plugin.ArmyHub;
 
@@ -104,6 +105,17 @@ public static partial class ArmyChapterService
         string folderPath = Path.GetFullPath(Path.Combine(root, relativeFolder));
         if (!Directory.Exists(folderPath))
             return [];
+
+        string questFile = File.Exists(ClientFileSources.SkuaQuestsFile)
+            ? ClientFileSources.SkuaQuestsFile
+            : Path.Combine(AppContext.BaseDirectory, "QuestData.json");
+
+        if (KannaKiwekRustBridge.TryDiscoverChapters(root, relativeFolder, questFile, includeMember, out List<RustDiscoveredChapter> rustChapters))
+        {
+            return rustChapters
+                .Select(c => new ArmyChapterEntry(c.Name, c.RelativeScriptPath, c.FullScriptPath, c.CheckSlot, c.CheckValue, c.MatchedQuestsCount))
+                .ToList();
+        }
 
         IReadOnlyDictionary<int, QuestSlotInfo> lookup = GetQuestLookup();
 

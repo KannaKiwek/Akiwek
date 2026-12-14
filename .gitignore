@@ -421,3 +421,7 @@ skua_global_*.txt
 
 
 *.sln
+
+# Native Rust Core build artifacts
+KannaKiwek.Native.Rust/target/
+

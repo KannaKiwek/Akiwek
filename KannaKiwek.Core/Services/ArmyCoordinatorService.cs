@@ -13,6 +13,7 @@ using Skua.Core.Messaging;
 using Skua.Core.Models;
 using Skua.Core.Models.Items;
 using Skua.Core.Models.Monsters;
+using Skua.Core.Models.Native;
 using Skua.Core.Models.Shops;
 
 namespace Skua.Core.Services;
@@ -228,8 +229,12 @@ public sealed class ArmyCoordinatorService : IArmyCoordinatorService
                 return;
 
             Directory.CreateDirectory(LiveDir);
-            _lastBroadcastSeq = ReadCommandQueueLatestSeq(BroadcastCmdPath);
-            _lastTargetSeq = ReadCommandQueueLatestSeq(TargetCmdPath(Environment.ProcessId));
+            _lastBroadcastSeq = KannaKiwekRustBridge.TryGetCommandSeq(0, out long bSeq)
+                ? bSeq
+                : ReadCommandQueueLatestSeq(BroadcastCmdPath);
+            _lastTargetSeq = KannaKiwekRustBridge.TryGetCommandSeq(Environment.ProcessId, out long tSeq)
+                ? tSeq
+                : ReadCommandQueueLatestSeq(TargetCmdPath(Environment.ProcessId));
             _lastActivityUtc = DateTime.UtcNow;
 
             EnsurePartyAutoAcceptHooked();
@@ -256,6 +261,7 @@ public sealed class ArmyCoordinatorService : IArmyCoordinatorService
         _partyListenerHooked = false;
         try { cts?.Cancel(); } catch { }
         try { cts?.Dispose(); } catch { }
+        KannaKiwekRustBridge.TryRemoveTelemetry(Environment.ProcessId);
         try { if (File.Exists(SelfPidPath)) File.Delete(SelfPidPath); } catch { }
         try { if (File.Exists(TargetCmdPath(Environment.ProcessId))) File.Delete(TargetCmdPath(Environment.ProcessId)); } catch { }
     }
@@ -263,28 +269,35 @@ public sealed class ArmyCoordinatorService : IArmyCoordinatorService
     public List<ArmyMemberTelemetry> ReadLiveMembers()
     {
         List<ArmyMemberTelemetry> result = [];
-        try
+        if (KannaKiwekRustBridge.TryReadLiveMembers(StaleThreshold, out List<ArmyMemberTelemetry> shmMembers))
         {
-            if (!Directory.Exists(LiveDir))
-                return result;
-
-            DateTime cutoff = DateTime.UtcNow - StaleThreshold;
-            foreach (string file in Directory.EnumerateFiles(LiveDir, "pid_*.json"))
-            {
-                ArmyMemberTelemetry? entry = ReadJson<ArmyMemberTelemetry>(file);
-                if (entry == null)
-                    continue;
-
-                if (entry.LastHeartbeatUtc < cutoff)
-                {
-                    try { File.Delete(file); } catch { }
-                    continue;
-                }
-
-                result.Add(entry);
-            }
+            result = shmMembers;
         }
-        catch { }
+        else
+        {
+            try
+            {
+                if (!Directory.Exists(LiveDir))
+                    return result;
+
+                DateTime cutoff = DateTime.UtcNow - StaleThreshold;
+                foreach (string file in Directory.EnumerateFiles(LiveDir, "pid_*.json"))
+                {
+                    ArmyMemberTelemetry? entry = ReadJson<ArmyMemberTelemetry>(file);
+                    if (entry == null)
+                        continue;
+
+                    if (entry.LastHeartbeatUtc < cutoff)
+                    {
+                        try { File.Delete(file); } catch { }
+                        continue;
+                    }
+
+                    result.Add(entry);
+                }
+            }
+            catch { }
+        }
 
         _knownPeerUsernames = new HashSet<string>(
             result.Select(m => m.Username).Where(u => !string.IsNullOrWhiteSpace(u)),
@@ -300,11 +313,14 @@ public sealed class ArmyCoordinatorService : IArmyCoordinatorService
 
     public ArmySharedConfig LoadConfig()
     {
+        if (KannaKiwekRustBridge.TryLoadConfig(ConfigPath, out ArmySharedConfig shmCfg))
+            return shmCfg;
         return WithConfigLock(() => ReadJson<ArmySharedConfig>(ConfigPath) ?? new ArmySharedConfig());
     }
 
     public void SaveConfig(ArmySharedConfig config)
     {
+        KannaKiwekRustBridge.TrySaveConfig(config);
         WithConfigLock(() =>
         {
             Directory.CreateDirectory(LiveDir);
@@ -314,11 +330,15 @@ public sealed class ArmyCoordinatorService : IArmyCoordinatorService
 
     public void SendBroadcastCommand(string action, Dictionary<string, string>? parameters = null)
     {
+        if (KannaKiwekRustBridge.TrySendCommand(0, action, parameters))
+            return;
         SendEnvelope(BroadcastCmdPath, action, parameters);
     }
 
     public void SendTargetedCommand(int targetPid, string action, Dictionary<string, string>? parameters = null)
     {
+        if (KannaKiwekRustBridge.TrySendCommand(targetPid, action, parameters))
+            return;
         SendEnvelope(TargetCmdPath(targetPid), action, parameters);
     }
 
@@ -329,6 +349,8 @@ public sealed class ArmyCoordinatorService : IArmyCoordinatorService
 
     public List<string> ReadActivityLog()
     {
+        if (KannaKiwekRustBridge.TryReadActivityLogs(out List<string> shmLogs))
+            return shmLogs;
         return WithConfigLock(() => ReadJson<List<string>>(ActivityLogPath) ?? new List<string>());
     }
 
@@ -337,11 +359,15 @@ public sealed class ArmyCoordinatorService : IArmyCoordinatorService
         if (string.IsNullOrWhiteSpace(message))
             return;
 
+        string formatted = $"[{DateTime.Now:HH:mm:ss}] {message.Trim()}";
+        if (KannaKiwekRustBridge.TryAppendActivityLog(formatted))
+            return;
+
         WithConfigLock(() =>
         {
             Directory.CreateDirectory(LiveDir);
             List<string> list = ReadJson<List<string>>(ActivityLogPath) ?? new List<string>();
-            list.Add($"[{DateTime.Now:HH:mm:ss}] {message.Trim()}");
+            list.Add(formatted);
             if (list.Count > 60)
                 list = list.Skip(list.Count - 60).ToList();
             WriteJsonAtomic(ActivityLogPath, list);
@@ -490,8 +516,11 @@ public sealed class ArmyCoordinatorService : IArmyCoordinatorService
         }
 
         ArmyMemberTelemetry telemetry = BuildTelemetrySnapshot(bot, config, playing, relogging);
-        Directory.CreateDirectory(LiveDir);
-        WriteJsonAtomic(SelfPidPath, telemetry);
+        if (!KannaKiwekRustBridge.TryWriteTelemetry(Environment.ProcessId, telemetry))
+        {
+            Directory.CreateDirectory(LiveDir);
+            WriteJsonAtomic(SelfPidPath, telemetry);
+        }
 
         if (playing && IsLeaderTab(bot, config))
             EvaluateLeaderGroupAutomation(bot, config);
@@ -1940,25 +1969,60 @@ public sealed class ArmyCoordinatorService : IArmyCoordinatorService
 
     private void ProcessPendingCommands(IScriptInterface bot, CancellationToken token)
     {
-        ArmyCommandQueue broadcastQueue = ReadCommandQueue(BroadcastCmdPath);
-        foreach (ArmyCommandEnvelope cmd in broadcastQueue.Commands.Where(c => c.Seq > _lastBroadcastSeq).OrderBy(c => c.Seq))
+        // Fast O(1) sequence check in Rust Shared Memory: skip JSON deserialization completely when no new command arrived!
+        if (KannaKiwekRustBridge.TryGetCommandSeq(0, out long liveBSeq))
         {
-            _lastBroadcastSeq = cmd.Seq;
-            if ((DateTime.UtcNow - cmd.CreatedUtc) <= CommandExpiry)
-                DispatchCommand(bot, cmd, token);
+            if (liveBSeq > _lastBroadcastSeq && KannaKiwekRustBridge.TryReadCommandQueue(0, out ArmyCommandQueue shmBQueue))
+            {
+                foreach (ArmyCommandEnvelope cmd in shmBQueue.Commands.Where(c => c.Seq > _lastBroadcastSeq).OrderBy(c => c.Seq))
+                {
+                    _lastBroadcastSeq = cmd.Seq;
+                    if ((DateTime.UtcNow - cmd.CreatedUtc) <= CommandExpiry)
+                        DispatchCommand(bot, cmd, token);
+                }
+                if (shmBQueue.LastSeq > _lastBroadcastSeq)
+                    _lastBroadcastSeq = shmBQueue.LastSeq;
+            }
         }
-        if (broadcastQueue.LastSeq > _lastBroadcastSeq)
-            _lastBroadcastSeq = broadcastQueue.LastSeq;
+        else
+        {
+            ArmyCommandQueue broadcastQueue = ReadCommandQueue(BroadcastCmdPath);
+            foreach (ArmyCommandEnvelope cmd in broadcastQueue.Commands.Where(c => c.Seq > _lastBroadcastSeq).OrderBy(c => c.Seq))
+            {
+                _lastBroadcastSeq = cmd.Seq;
+                if ((DateTime.UtcNow - cmd.CreatedUtc) <= CommandExpiry)
+                    DispatchCommand(bot, cmd, token);
+            }
+            if (broadcastQueue.LastSeq > _lastBroadcastSeq)
+                _lastBroadcastSeq = broadcastQueue.LastSeq;
+        }
 
-        ArmyCommandQueue targetQueue = ReadCommandQueue(TargetCmdPath(Environment.ProcessId));
-        foreach (ArmyCommandEnvelope cmd in targetQueue.Commands.Where(c => c.Seq > _lastTargetSeq).OrderBy(c => c.Seq))
+        if (KannaKiwekRustBridge.TryGetCommandSeq(Environment.ProcessId, out long liveTSeq))
         {
-            _lastTargetSeq = cmd.Seq;
-            if ((DateTime.UtcNow - cmd.CreatedUtc) <= CommandExpiry)
-                DispatchCommand(bot, cmd, token);
+            if (liveTSeq > _lastTargetSeq && KannaKiwekRustBridge.TryReadCommandQueue(Environment.ProcessId, out ArmyCommandQueue shmTQueue))
+            {
+                foreach (ArmyCommandEnvelope cmd in shmTQueue.Commands.Where(c => c.Seq > _lastTargetSeq).OrderBy(c => c.Seq))
+                {
+                    _lastTargetSeq = cmd.Seq;
+                    if ((DateTime.UtcNow - cmd.CreatedUtc) <= CommandExpiry)
+                        DispatchCommand(bot, cmd, token);
+                }
+                if (shmTQueue.LastSeq > _lastTargetSeq)
+                    _lastTargetSeq = shmTQueue.LastSeq;
+            }
         }
-        if (targetQueue.LastSeq > _lastTargetSeq)
-            _lastTargetSeq = targetQueue.LastSeq;
+        else
+        {
+            ArmyCommandQueue targetQueue = ReadCommandQueue(TargetCmdPath(Environment.ProcessId));
+            foreach (ArmyCommandEnvelope cmd in targetQueue.Commands.Where(c => c.Seq > _lastTargetSeq).OrderBy(c => c.Seq))
+            {
+                _lastTargetSeq = cmd.Seq;
+                if ((DateTime.UtcNow - cmd.CreatedUtc) <= CommandExpiry)
+                    DispatchCommand(bot, cmd, token);
+            }
+            if (targetQueue.LastSeq > _lastTargetSeq)
+                _lastTargetSeq = targetQueue.LastSeq;
+        }
     }
 
     private void DispatchCommand(IScriptInterface bot, ArmyCommandEnvelope cmd, CancellationToken token)

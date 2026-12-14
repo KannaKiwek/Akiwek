@@ -41,6 +41,9 @@
     <None Update="app.manifest">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
+    <Content Include="..\KannaKiwek.Native.Rust\target\release\kannakiwek_rust.dll" Link="kannakiwek_rust.dll" Condition="Exists('..\KannaKiwek.Native.Rust\target\release\kannakiwek_rust.dll')">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
   </ItemGroup>
 
   <ItemGroup>
