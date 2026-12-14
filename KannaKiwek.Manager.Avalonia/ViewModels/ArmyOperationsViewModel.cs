@@ -94,6 +94,8 @@ public sealed partial class SupervisedTabRow : ObservableObject
     public bool IntentionallyStopped { get; set; }
     public bool IsRelaunching { get; set; }
     public int HighRamStrikes { get; set; }
+    public DateTime SpawnedUtc { get; set; } = DateTime.UtcNow;
+    public bool SeenLiveTelemetry { get; set; }
     public DateTime LastRelaunchUtc { get; set; } = DateTime.MinValue;
     public Queue<DateTime> RelaunchTimestamps { get; } = new();
 }
@@ -721,7 +723,7 @@ public sealed partial class ArmyOperationsViewModel : BotControlViewModelBase, I
                 return;
             }
 
-            await DispatchCurrentMissionToMembersAsync(onlineSquad, ct);
+            await DispatchCurrentMissionToMembersAsync(onlineSquad, ct, expectedUsers.ToList());
         }
         catch (OperationCanceledException)
         {
@@ -752,7 +754,10 @@ public sealed partial class ArmyOperationsViewModel : BotControlViewModelBase, I
         await DispatchCurrentMissionToMembersAsync(livePlaying, CancellationToken.None);
     }
 
-    private async Task DispatchCurrentMissionToMembersAsync(List<ArmyMemberTelemetry> squad, CancellationToken ct)
+    private async Task DispatchCurrentMissionToMembersAsync(
+        List<ArmyMemberTelemetry> squad,
+        CancellationToken ct,
+        IReadOnlyList<string>? expectedUsernames = null)
     {
         if (squad.Count == 0)
             return;
@@ -855,6 +860,12 @@ public sealed partial class ArmyOperationsViewModel : BotControlViewModelBase, I
             cfg.StagedQueueIndex = 0;
             cfg.StagedQueueDispatchedIndex = -1;
             cfg.StagedParticipantUsernames = squad.Select(m => m.Username).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            cfg.StagedExpectedUsernames = (expectedUsernames != null && expectedUsernames.Count > 0
+                ? expectedUsernames
+                : cfg.StagedParticipantUsernames)
+                .Where(u => !string.IsNullOrWhiteSpace(u))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
             cfg.StagedChapters = chapters.Select(c => new ArmyStagedChapterStep
             {
                 Name = c.Name,
@@ -1133,7 +1144,8 @@ public sealed partial class ArmyOperationsViewModel : BotControlViewModelBase, I
         if (readySquad.Count == 0)
             return "Timeout menunggu akun login in-game (120d).";
 
-        return await DispatchQuickPlayToLiveSquadAsync(title, fullScriptPath, seasonalFolderPath, readySquad, autoPartyAndCarry, ct);
+        return await DispatchQuickPlayToLiveSquadAsync(
+            title, fullScriptPath, seasonalFolderPath, readySquad, autoPartyAndCarry, ct, expected.ToList());
     }
 
     private async Task<string> DispatchQuickPlayToLiveSquadAsync(
@@ -1142,7 +1154,8 @@ public sealed partial class ArmyOperationsViewModel : BotControlViewModelBase, I
         string? seasonalFolderPath,
         List<ArmyMemberTelemetry> squad,
         bool autoPartyAndCarry,
-        CancellationToken ct)
+        CancellationToken ct,
+        IReadOnlyList<string>? expectedUsernames = null)
     {
         if (squad.Count == 0)
             return "Belum ada akun in-game.";
@@ -1177,6 +1190,12 @@ public sealed partial class ArmyOperationsViewModel : BotControlViewModelBase, I
             cfg.StagedQueueIndex = 0;
             cfg.StagedQueueDispatchedIndex = -1;
             cfg.StagedParticipantUsernames = squad.Select(m => m.Username).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            cfg.StagedExpectedUsernames = (expectedUsernames != null && expectedUsernames.Count > 0
+                ? expectedUsernames
+                : cfg.StagedParticipantUsernames)
+                .Where(u => !string.IsNullOrWhiteSpace(u))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
             cfg.StagedChapters = chapters.Select(c => new ArmyStagedChapterStep
             {
                 Name = c.Name,
@@ -1247,6 +1266,7 @@ public sealed partial class ArmyOperationsViewModel : BotControlViewModelBase, I
         cfg.StagedQueueActive = false;
         cfg.StagedChapters.Clear();
         cfg.StagedParticipantUsernames.Clear();
+        cfg.StagedExpectedUsernames.Clear();
         cfg.CarrySupportEnabled = false;
         cfg.CarryTargetUsernames.Clear();
         cfg.CarryNextScriptPath = string.Empty;
@@ -1321,13 +1341,30 @@ public sealed partial class ArmyOperationsViewModel : BotControlViewModelBase, I
             || string.Equals(a.DisplayName, msg.AccountName, StringComparison.OrdinalIgnoreCase));
 
         if (matchedAcc != null)
+        {
+            // In Tabbed Host mode, spawned --host-instance processes are short-lived Named-Pipe forwarders;
+            // do not overwrite an already-supervised row with the forwarder stub process.
+            if (!string.IsNullOrWhiteSpace(_activeHostInstanceId))
+            {
+                lock (_superviseLock)
+                {
+                    if (SupervisedTabs.Any(r => string.Equals(r.Username, matchedAcc.Username, StringComparison.OrdinalIgnoreCase)))
+                        return;
+                }
+            }
             EnrollSupervisedAccount(matchedAcc.Username, msg.Process.Id, msg.Process, _activeHostInstanceId, MissionServer);
+        }
     }
 
     private bool EnrollSupervisedAccount(string username, int pid, Process? proc, string hostId, string server)
     {
         if (string.IsNullOrWhiteSpace(username))
             return false;
+
+        // In Tabbed Host mode, never monitor the short-lived --host-instance forwarder/host stub Process directly;
+        // WatchdogTick will bind to the actual embedded child PID once live telemetry arrives.
+        bool isTabbedMode = !string.IsNullOrWhiteSpace(hostId);
+        Process? trackedProc = isTabbedMode ? null : proc;
 
         bool isNew = false;
         Dispatcher.UIThread.Post(() =>
@@ -1342,21 +1379,31 @@ public sealed partial class ArmyOperationsViewModel : BotControlViewModelBase, I
                     row = new SupervisedTabRow
                     {
                         Username = username,
-                        Pid = pid,
-                        OsProcess = proc,
+                        Pid = isTabbedMode ? 0 : pid,
+                        OsProcess = trackedProc,
                         HostInstanceId = hostId,
                         TargetServer = server,
-                        Status = "Running",
-                        Server = server
+                        Status = "Starting",
+                        Server = server,
+                        SpawnedUtc = DateTime.UtcNow,
+                        SeenLiveTelemetry = false
                     };
                     SupervisedTabs.Add(row);
                     isNew = true;
                 }
                 else
                 {
-                    row.Pid = pid;
-                    if (proc != null)
-                        row.OsProcess = proc;
+                    if (!isTabbedMode)
+                    {
+                        row.Pid = pid;
+                        if (trackedProc != null)
+                            row.OsProcess = trackedProc;
+                    }
+                    else if (!row.SeenLiveTelemetry)
+                    {
+                        row.OsProcess = null;
+                        row.SpawnedUtc = DateTime.UtcNow;
+                    }
                     if (!string.IsNullOrWhiteSpace(hostId))
                         row.HostInstanceId = hostId;
                     row.TargetServer = server;
@@ -1390,31 +1437,78 @@ public sealed partial class ArmyOperationsViewModel : BotControlViewModelBase, I
         {
             liveByUser.TryGetValue(row.Username, out ArmyMemberTelemetry? tel);
 
-            bool exited = false;
-            long ramMb = tel?.WorkingSetMb ?? 0;
-
-            try
+            // Rebind supervised row to actual live child PID (essential for Tabbed Host --embed children)
+            if (tel != null && tel.Pid > 0)
             {
-                if (row.OsProcess == null && row.Pid > 0)
+                row.SeenLiveTelemetry = true;
+                bool needRebind = row.Pid != tel.Pid || row.OsProcess == null;
+                if (!needRebind && row.OsProcess != null)
                 {
-                    try { row.OsProcess = Process.GetProcessById(row.Pid); } catch { }
+                    try { row.OsProcess.Refresh(); if (row.OsProcess.HasExited) needRebind = true; }
+                    catch { needRebind = true; }
                 }
-
-                if (row.OsProcess != null)
+                if (needRebind)
                 {
-                    row.OsProcess.Refresh();
-                    exited = row.OsProcess.HasExited;
-                    if (!exited)
-                        ramMb = row.OsProcess.WorkingSet64 / (1024 * 1024);
-                }
-                else if (tel == null)
-                {
-                    exited = true;
+                    int boundPid = tel.Pid;
+                    try { row.OsProcess = Process.GetProcessById(boundPid); }
+                    catch { row.OsProcess = null; }
+                    Dispatcher.UIThread.Post(() => row.Pid = boundPid);
                 }
             }
-            catch
+
+            bool exited = false;
+            long ramMb = tel?.WorkingSetMb ?? 0;
+            bool isTabbed = !string.IsNullOrWhiteSpace(row.HostInstanceId);
+            double sinceSpawnSec = (DateTime.UtcNow - row.SpawnedUtc).TotalSeconds;
+            bool freshHeartbeat = tel != null && (DateTime.UtcNow - tel.LastHeartbeatUtc).TotalSeconds < 18;
+            bool reloggingGrace = tel != null
+                && string.Equals(tel.Status, "Relogging", StringComparison.OrdinalIgnoreCase)
+                && (DateTime.UtcNow - tel.LastHeartbeatUtc).TotalSeconds < 40;
+
+            if (freshHeartbeat || reloggingGrace)
             {
-                exited = tel == null;
+                exited = false;
+                if (row.OsProcess != null)
+                {
+                    try
+                    {
+                        row.OsProcess.Refresh();
+                        if (!row.OsProcess.HasExited)
+                            ramMb = row.OsProcess.WorkingSet64 / (1024 * 1024);
+                    }
+                    catch { }
+                }
+            }
+            else if (!row.SeenLiveTelemetry && sinceSpawnSec < (isTabbed ? 75 : 25))
+            {
+                // Startup grace window while TabbedHost spawns embedded child & Flash loads
+                exited = false;
+            }
+            else
+            {
+                try
+                {
+                    if (row.OsProcess == null && row.Pid > 0)
+                    {
+                        try { row.OsProcess = Process.GetProcessById(row.Pid); } catch { }
+                    }
+
+                    if (row.OsProcess != null)
+                    {
+                        row.OsProcess.Refresh();
+                        exited = row.OsProcess.HasExited;
+                        if (!exited)
+                            ramMb = row.OsProcess.WorkingSet64 / (1024 * 1024);
+                    }
+                    else if (tel == null)
+                    {
+                        exited = true;
+                    }
+                }
+                catch
+                {
+                    exited = tel == null;
+                }
             }
 
             if (tel != null && !string.IsNullOrWhiteSpace(tel.LoadedScriptPath))
@@ -1506,6 +1600,26 @@ public sealed partial class ArmyOperationsViewModel : BotControlViewModelBase, I
             if (!WatchdogEnabled || row.IntentionallyStopped)
                 return;
 
+            // Final anti-duplicate guard: if the account already appeared live while waiting, rebind instead of spawning a duplicate!
+            ArmyMemberTelemetry? alreadyBack = ArmyLiveIpcHelper.ReadLiveMembers()
+                .Where(m => string.Equals(m.Username, row.Username, StringComparison.OrdinalIgnoreCase)
+                            && (DateTime.UtcNow - m.LastHeartbeatUtc).TotalSeconds < 20)
+                .OrderByDescending(m => m.LastHeartbeatUtc)
+                .FirstOrDefault();
+            if (alreadyBack != null)
+            {
+                row.SeenLiveTelemetry = true;
+                try { row.OsProcess = Process.GetProcessById(alreadyBack.Pid); } catch { row.OsProcess = null; }
+                Dispatcher.UIThread.Post(() =>
+                {
+                    row.Pid = alreadyBack.Pid;
+                    row.Status = alreadyBack.Status;
+                    row.Note = $"Rebound PID {alreadyBack.Pid}";
+                });
+                LogWatchdog($"[Watchdog] {row.Username} sudah aktif kembali (PID {alreadyBack.Pid}), batal relaunch ganda.");
+                return;
+            }
+
             string targetServer = !string.IsNullOrWhiteSpace(preferredServer) ? preferredServer : row.TargetServer;
             bool letCoordinatorDispatch = cfg.StagedQueueActive || cfg.CarrySupportEnabled;
             string? resumeScript = (!letCoordinatorDispatch && !string.IsNullOrWhiteSpace(row.LastKnownScriptPath) && File.Exists(row.LastKnownScriptPath))
@@ -1515,10 +1629,13 @@ public sealed partial class ArmyOperationsViewModel : BotControlViewModelBase, I
             Process? newProc = SpawnClientProcess(acc, targetServer, row.HostInstanceId, resumeScript);
             if (newProc != null)
             {
-                row.OsProcess = newProc;
+                bool isTabbed = !string.IsNullOrWhiteSpace(row.HostInstanceId);
+                row.SpawnedUtc = DateTime.UtcNow;
+                row.SeenLiveTelemetry = false;
+                row.OsProcess = isTabbed ? null : newProc;
                 Dispatcher.UIThread.Post(() =>
                 {
-                    row.Pid = newProc.Id;
+                    row.Pid = isTabbed ? 0 : newProc.Id;
                     row.RelaunchCount++;
                     row.Status = "Relaunched";
                     row.Note = $"Restarted {DateTime.Now:HH:mm:ss}";

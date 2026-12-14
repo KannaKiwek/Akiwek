@@ -37,6 +37,8 @@ public static partial class ArmyLiveIpcHelper
 
     private static readonly object _questLookupLock = new();
     private static Dictionary<int, (int Slot, int Value)>? _questLookup;
+    private static readonly object _advancedSkillModesLock = new();
+    private static Dictionary<string, List<string>>? _advancedSkillModes;
 
     private static readonly Dictionary<string, string> _classFarmScripts = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -193,8 +195,17 @@ public static partial class ArmyLiveIpcHelper
     [GeneratedRegex(@"Story\.(?:KillQuest|MapItemQuest|BuyQuest|ChainQuest|QuestProgression)\s*\(\s*(\d+)", RegexOptions.Compiled)]
     private static partial Regex PrimaryQuestRegex();
 
-    [GeneratedRegex(@"(?:Core\.isCompletedBefore|Core\.EnsureAccept|Bot\.Quests\.UpdateQuest)\s*\(\s*(\d+)", RegexOptions.Compiled)]
+    [GeneratedRegex(@"(?:Core\.isCompletedBefore|Core\.EnsureAccept|Core\.EnsureComplete|Bot\.Quests\.UpdateQuest|Bot\.Quests\.EnsureAccept|Bot\.Quests\.EnsureComplete)\s*\(\s*(\d+)", RegexOptions.Compiled)]
     private static partial Regex SecondaryQuestRegex();
+
+    [GeneratedRegex(@"(?:isCompletedBefore|QuestProgression)\s*\(\s*(\d+)\s*\)", RegexOptions.Compiled)]
+    private static partial Regex CompletionGateRegex();
+
+    [GeneratedRegex(@"(?:public|private|internal)\s+(?:static\s+)?void\s+([A-Za-z0-9_]+)\s*\(", RegexOptions.Compiled)]
+    private static partial Regex MethodDeclRegex();
+
+    [GeneratedRegex(@"\.([A-Za-z0-9_]+)\s*\(", RegexOptions.Compiled)]
+    private static partial Regex MemberCallRegex();
 
     [GeneratedRegex(@"(\d+)", RegexOptions.Compiled)]
     private static partial Regex SortNumberRegex();
@@ -483,24 +494,53 @@ public static partial class ArmyLiveIpcHelper
             return [];
 
         Dictionary<int, (int Slot, int Value)> lookup = GetQuestLookup();
-        List<ManagerChapterInfo> entries = [];
 
-        foreach (string f in Directory.GetFiles(folderPath, "*.cs", SearchOption.AllDirectories))
+        // Always index Core*.cs methods across the whole folder (and Story subfolder) so wrapper scripts resolve quest slots
+        Dictionary<string, (HashSet<int> Gates, HashSet<int> All)> coreMethodQuests = new(StringComparer.OrdinalIgnoreCase);
+        foreach (string coreFile in Directory.GetFiles(folderPath, "Core*.cs", SearchOption.AllDirectories))
+        {
+            string coreContent;
+            try { coreContent = File.ReadAllText(coreFile); }
+            catch { continue; }
+
+            MatchCollection decls = MethodDeclRegex().Matches(coreContent);
+            for (int i = 0; i < decls.Count; i++)
+            {
+                string mName = decls[i].Groups[1].Value;
+                if (string.Equals(mName, "ScriptMain", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(mName, "DoAll", StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                int start = decls[i].Index;
+                int end = (i + 1 < decls.Count) ? decls[i + 1].Index : coreContent.Length;
+                string body = coreContent.Substring(start, end - start);
+                var (gates, all) = ExtractQuestIdsAndGates(body);
+                if (gates.Count > 0 || all.Count > 0)
+                    coreMethodQuests[mName] = (gates, all);
+            }
+        }
+
+        // If this event folder has a dedicated Story\ subfolder with runnable chapters (e.g. Seasonal\Frostvale\Story),
+        // scope Play Party Semua Chapter to Story\ so root shops/class-farms/account-checkers are never mixed in.
+        string scanPath = folderPath;
+        string storySubDir = Path.Combine(folderPath, "Story");
+        if (Directory.Exists(storySubDir))
+        {
+            bool hasStoryScripts = Directory.GetFiles(storySubDir, "*.cs", SearchOption.AllDirectories)
+                .Any(f => !Path.GetFileName(f).StartsWith("Core", StringComparison.OrdinalIgnoreCase));
+            if (hasStoryScripts)
+                scanPath = storySubDir;
+        }
+
+        List<ManagerChapterInfo> entries = [];
+        foreach (string f in Directory.GetFiles(scanPath, "*.cs", SearchOption.AllDirectories))
         {
             string name = Path.GetFileName(f);
             string rel = Path.GetRelativePath(root, f);
-            if (name.StartsWith("Core", StringComparison.OrdinalIgnoreCase)
-                || name.Contains("Merge", StringComparison.OrdinalIgnoreCase)
-                || name.StartsWith("00DoAll", StringComparison.OrdinalIgnoreCase)
-                || name.StartsWith("0DoAll", StringComparison.OrdinalIgnoreCase)
-                || name.StartsWith("00Complete", StringComparison.OrdinalIgnoreCase)
-                || name.StartsWith("0Complete", StringComparison.OrdinalIgnoreCase)
-                || name.StartsWith("0All", StringComparison.OrdinalIgnoreCase)
-                || name.StartsWith("All", StringComparison.OrdinalIgnoreCase)
-                || name.StartsWith("00Seven", StringComparison.OrdinalIgnoreCase))
-            {
+            if (IsChapterFileExcluded(name))
                 continue;
-            }
 
             if (!includeMember && (rel.Contains("[mem]", StringComparison.OrdinalIgnoreCase)
                 || rel.Contains("[member]", StringComparison.OrdinalIgnoreCase)
@@ -514,21 +554,27 @@ public static partial class ArmyLiveIpcHelper
             try { content = File.ReadAllText(f); }
             catch { continue; }
 
-            HashSet<int> qIds = [];
-            foreach (Match m in PrimaryQuestRegex().Matches(content))
+            // Strictly block multi-account switchers / reloggers (e.g. CheckForDonatedACs / CoreArmyLite)
+            if (IsUnsafeMultiAccountScript(content))
+                continue;
+
+            var (gateIds, qIds) = ExtractQuestIdsAndGates(content);
+            foreach (Match mc in MemberCallRegex().Matches(content))
             {
-                if (int.TryParse(m.Groups[1].Value, out int q))
-                    qIds.Add(q);
-            }
-            foreach (Match m in SecondaryQuestRegex().Matches(content))
-            {
-                if (int.TryParse(m.Groups[1].Value, out int q))
-                    qIds.Add(q);
+                string called = mc.Groups[1].Value;
+                if (coreMethodQuests.TryGetValue(called, out var coreData))
+                {
+                    foreach (int g in coreData.Gates)
+                        gateIds.Add(g);
+                    foreach (int q in coreData.All)
+                        qIds.Add(q);
+                }
             }
 
             int bestSlot = 0;
             int bestVal = 0;
-            var grouped = qIds
+
+            var gateGroup = gateIds
                 .Where(lookup.ContainsKey)
                 .Select(q => lookup[q])
                 .GroupBy(x => x.Slot)
@@ -536,10 +582,18 @@ public static partial class ArmyLiveIpcHelper
                 .ThenByDescending(g => g.Max(x => x.Value))
                 .FirstOrDefault();
 
-            if (grouped != null)
+            var bestGroup = gateGroup ?? qIds
+                .Where(lookup.ContainsKey)
+                .Select(q => lookup[q])
+                .GroupBy(x => x.Slot)
+                .OrderByDescending(g => g.Count())
+                .ThenByDescending(g => g.Max(x => x.Value))
+                .FirstOrDefault();
+
+            if (bestGroup != null)
             {
-                bestSlot = grouped.Key;
-                bestVal = grouped.Max(x => x.Value);
+                bestSlot = bestGroup.Key;
+                bestVal = bestGroup.Max(x => x.Value);
             }
 
             entries.Add(new ManagerChapterInfo(Path.GetFileNameWithoutExtension(name), rel, f, bestSlot, bestVal));
@@ -549,6 +603,58 @@ public static partial class ArmyLiveIpcHelper
             .OrderBy(e => NaturalSortKey(Path.GetDirectoryName(e.RelativeScriptPath) ?? string.Empty))
             .ThenBy(e => NaturalSortKey(e.Name))
             .ToList();
+    }
+
+    private static (HashSet<int> Gates, HashSet<int> All) ExtractQuestIdsAndGates(string text)
+    {
+        HashSet<int> gates = [];
+        HashSet<int> all = [];
+
+        foreach (Match m in CompletionGateRegex().Matches(text))
+        {
+            if (int.TryParse(m.Groups[1].Value, out int q))
+            {
+                gates.Add(q);
+                all.Add(q);
+            }
+        }
+        foreach (Match m in PrimaryQuestRegex().Matches(text))
+        {
+            if (int.TryParse(m.Groups[1].Value, out int q))
+                all.Add(q);
+        }
+        foreach (Match m in SecondaryQuestRegex().Matches(text))
+        {
+            if (int.TryParse(m.Groups[1].Value, out int q))
+                all.Add(q);
+        }
+
+        return (gates, all);
+    }
+
+    private static bool IsChapterFileExcluded(string fileName)
+    {
+        return fileName.StartsWith("Core", StringComparison.OrdinalIgnoreCase)
+            || fileName.EndsWith("Template.cs", StringComparison.OrdinalIgnoreCase)
+            || fileName.EndsWith("Shop.cs", StringComparison.OrdinalIgnoreCase)
+            || fileName.EndsWith("Shops.cs", StringComparison.OrdinalIgnoreCase)
+            || fileName.EndsWith("Badges.cs", StringComparison.OrdinalIgnoreCase)
+            || fileName.Contains("Merge", StringComparison.OrdinalIgnoreCase)
+            || fileName.Contains("[Place Holder]", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(fileName, "CheckForDonatedACs.cs", StringComparison.OrdinalIgnoreCase)
+            || fileName.StartsWith("00DoAll", StringComparison.OrdinalIgnoreCase)
+            || fileName.StartsWith("0DoAll", StringComparison.OrdinalIgnoreCase)
+            || fileName.StartsWith("00Complete", StringComparison.OrdinalIgnoreCase)
+            || fileName.StartsWith("0Complete", StringComparison.OrdinalIgnoreCase)
+            || fileName.StartsWith("0All", StringComparison.OrdinalIgnoreCase)
+            || fileName.StartsWith("All", StringComparison.OrdinalIgnoreCase)
+            || fileName.StartsWith("00Seven", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static bool IsUnsafeMultiAccountScript(string content)
+    {
+        return content.Contains("CoreArmyLite", StringComparison.OrdinalIgnoreCase)
+            || content.Contains("doForAllAccountDetails", StringComparison.OrdinalIgnoreCase);
     }
 
     private static string NaturalSortKey(string input)
@@ -798,6 +904,13 @@ public static partial class ArmyLiveIpcHelper
                         "doExpBoost: False"
                     ];
 
+                string? GetKey(string key)
+                {
+                    string prefix = key + ":";
+                    int lineIdx = lines.FindIndex(l => l.StartsWith(prefix, StringComparison.OrdinalIgnoreCase));
+                    return lineIdx >= 0 ? lines[lineIdx][prefix.Length..].Trim() : null;
+                }
+
                 void SetKey(string key, string value)
                 {
                     string prefix = key + ":";
@@ -808,6 +921,15 @@ public static partial class ArmyLiveIpcHelper
                     else
                         lines.Add(formatted);
                 }
+
+                string? prevSoloClass = GetKey("SoloClassSelect");
+                string? prevSoloMode = GetKey("SoloModeSelect");
+                string? prevFarmClass = GetKey("FarmClassSelect");
+                string? prevFarmMode = GetKey("FarmModeSelect");
+                string? prevBossClass = GetKey("BossClassSelect");
+                string? prevBossMode = GetKey("BossModeSelect");
+                string? prevDodgeClass = GetKey("DodgeClassSelect");
+                string? prevDodgeMode = GetKey("DodgeModeSelect");
 
                 SetKey("PrivateRooms", cfg.PrivatePartyRoomEnabled ? "True" : "False");
                 SetKey("PrivateRoomNr", cfg.PrivatePartyRoomEnabled ? roomNr.ToString() : "0");
@@ -821,19 +943,19 @@ public static partial class ArmyLiveIpcHelper
                 if (!string.IsNullOrWhiteSpace(soloClass))
                 {
                     SetKey("SoloClassSelect", soloClass);
-                    SetKey("SoloModeSelect", "Base");
+                    SetKey("SoloModeSelect", ResolveOptimalSkillMode(soloClass, "Solo", prevSoloClass, prevSoloMode));
                     SetKey("BossClassSelect", soloClass);
-                    SetKey("BossModeSelect", "Base");
+                    SetKey("BossModeSelect", ResolveOptimalSkillMode(soloClass, "Boss", prevBossClass, prevBossMode));
                 }
                 if (!string.IsNullOrWhiteSpace(farmClass))
                 {
                     SetKey("FarmClassSelect", farmClass);
-                    SetKey("FarmModeSelect", "Base");
+                    SetKey("FarmModeSelect", ResolveOptimalSkillMode(farmClass, "Farm", prevFarmClass, prevFarmMode));
                 }
                 if (!string.IsNullOrWhiteSpace(dodgeClass))
                 {
                     SetKey("DodgeClassSelect", dodgeClass);
-                    SetKey("DodgeModeSelect", "Base");
+                    SetKey("DodgeModeSelect", ResolveOptimalSkillMode(dodgeClass, "Dodge", prevDodgeClass, prevDodgeMode));
                 }
 
                 string tmp = $"{path}.{Environment.ProcessId}.tmp";
@@ -877,5 +999,94 @@ public static partial class ArmyLiveIpcHelper
             return PickBestVaultClass(ownedClasses, ["ArchPaladin", "StoneCrusher", "Verus DoomKnight", "Lord of Order", "Lord Of Order"]);
 
         return null;
+    }
+
+    private static Dictionary<string, List<string>> GetAdvancedSkillModes()
+    {
+        lock (_advancedSkillModesLock)
+        {
+            if (_advancedSkillModes is { Count: > 0 })
+                return _advancedSkillModes;
+
+            Dictionary<string, List<string>> map = new(StringComparer.OrdinalIgnoreCase);
+            string[] candidates =
+            [
+                Path.Combine(ClientFileSources.SkuaDIR, "AdvancedSkills.json"),
+                Path.Combine(AppContext.BaseDirectory, "AdvancedSkills.json")
+            ];
+
+            foreach (string path in candidates)
+            {
+                if (!File.Exists(path))
+                    continue;
+                try
+                {
+                    using FileStream fs = File.OpenRead(path);
+                    using JsonDocument doc = JsonDocument.Parse(fs);
+                    if (doc.RootElement.ValueKind != JsonValueKind.Object)
+                        continue;
+
+                    foreach (JsonProperty clsProp in doc.RootElement.EnumerateObject())
+                    {
+                        if (clsProp.Value.ValueKind != JsonValueKind.Object)
+                            continue;
+                        List<string> modes = [];
+                        foreach (JsonProperty modeProp in clsProp.Value.EnumerateObject())
+                        {
+                            if (!string.IsNullOrWhiteSpace(modeProp.Name))
+                                modes.Add(modeProp.Name);
+                        }
+                        if (modes.Count > 0)
+                            map[clsProp.Name] = modes;
+                    }
+
+                    if (map.Count > 0)
+                        break;
+                }
+                catch { }
+            }
+
+            if (map.Count > 0)
+                _advancedSkillModes = map;
+            return map;
+        }
+    }
+
+    private static string ResolveOptimalSkillMode(string className, string role, string? existingClass = null, string? existingMode = null)
+    {
+        Dictionary<string, List<string>> allModes = GetAdvancedSkillModes();
+        allModes.TryGetValue(className, out List<string>? modes);
+        if ((modes == null || modes.Count == 0) && string.Equals(className, "Lord Of Order", StringComparison.OrdinalIgnoreCase))
+            allModes.TryGetValue("Lord of Order", out modes);
+
+        if (!string.IsNullOrWhiteSpace(existingClass)
+            && !string.IsNullOrWhiteSpace(existingMode)
+            && string.Equals(className, existingClass, StringComparison.OrdinalIgnoreCase))
+        {
+            if (modes == null || modes.Count == 0)
+                return existingMode;
+            string? preserved = modes.FirstOrDefault(m => string.Equals(m, existingMode, StringComparison.OrdinalIgnoreCase));
+            if (!string.IsNullOrWhiteSpace(preserved))
+                return preserved;
+        }
+
+        if (modes == null || modes.Count == 0)
+            return "Base";
+
+        string[] prefs = role switch
+        {
+            "Farm" => ["Farm", "Atk", "Base"],
+            "Dodge" => ["Dodge", "Def", "Solo", "Base"],
+            _ => ["Solo", "Atk", "Base"]
+        };
+
+        foreach (string p in prefs)
+        {
+            string? hit = modes.FirstOrDefault(m => string.Equals(m, p, StringComparison.OrdinalIgnoreCase));
+            if (!string.IsNullOrWhiteSpace(hit))
+                return hit;
+        }
+
+        return modes[0];
     }
 }

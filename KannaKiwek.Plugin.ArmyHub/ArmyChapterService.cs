@@ -41,6 +41,9 @@ public static partial class ArmyChapterService
     [GeneratedRegex(@"\.([A-Za-z0-9_]+)\s*\(", RegexOptions.Compiled)]
     private static partial Regex MemberCallRegex();
 
+    [GeneratedRegex(@"(?:isCompletedBefore|QuestProgression)\s*\(\s*(\d+)\s*\)", RegexOptions.Compiled)]
+    private static partial Regex CompletionGateRegex();
+
     [GeneratedRegex(@"(\d+)", RegexOptions.Compiled)]
     private static partial Regex SortNumberRegex();
 
@@ -103,24 +106,35 @@ public static partial class ArmyChapterService
             return [];
 
         IReadOnlyDictionary<int, QuestSlotInfo> lookup = GetQuestLookup();
-        string[] files = Directory.GetFiles(folderPath, "*.cs", SearchOption.AllDirectories);
 
+        // Always index Core*.cs from the entire folderPath
         List<(string FullPath, string FileName, string Content)> coreFiles = [];
+        foreach (string f in Directory.GetFiles(folderPath, "Core*.cs", SearchOption.AllDirectories))
+        {
+            try { coreFiles.Add((f, Path.GetFileName(f), File.ReadAllText(f))); }
+            catch { }
+        }
+
+        // Scope chapter discovery to Story\ subfolder when present (e.g. Seasonal\Frostvale\Story)
+        string scanPath = folderPath;
+        string storySubDir = Path.Combine(folderPath, "Story");
+        if (Directory.Exists(storySubDir))
+        {
+            bool hasStoryScripts = Directory.GetFiles(storySubDir, "*.cs", SearchOption.AllDirectories)
+                .Any(f => !Path.GetFileName(f).StartsWith("Core", StringComparison.OrdinalIgnoreCase));
+            if (hasStoryScripts)
+                scanPath = storySubDir;
+        }
+
+        string[] files = Directory.GetFiles(scanPath, "*.cs", SearchOption.AllDirectories);
         List<(string FullPath, string FileName, string RelPath, string Content)> chapterFiles = [];
 
         foreach (string f in files)
         {
             string name = Path.GetFileName(f);
             string rel = Path.GetRelativePath(root, f);
-            string content;
-            try { content = File.ReadAllText(f); }
-            catch { continue; }
-
             if (name.StartsWith("Core", StringComparison.OrdinalIgnoreCase))
-            {
-                coreFiles.Add((f, name, content));
                 continue;
-            }
 
             if (IsWrapperExcluded(name))
                 continue;
@@ -128,35 +142,56 @@ public static partial class ArmyChapterService
             if (!includeMember && IsMemberOnlyPath(rel))
                 continue;
 
+            string content;
+            try { content = File.ReadAllText(f); }
+            catch { continue; }
+
+            if (content.Contains("CoreArmyLite", StringComparison.OrdinalIgnoreCase)
+                || content.Contains("doForAllAccountDetails", StringComparison.OrdinalIgnoreCase))
+                continue;
+
             chapterFiles.Add((f, name, rel, content));
         }
 
-        // Index Core methods -> quest IDs
-        Dictionary<string, HashSet<int>> coreMethodQuests = new(StringComparer.OrdinalIgnoreCase);
+        // Index Core methods -> (gate quest IDs, all quest IDs)
+        Dictionary<string, (HashSet<int> Gates, HashSet<int> All)> coreMethodQuests = new(StringComparer.OrdinalIgnoreCase);
         foreach (var (_, _, content) in coreFiles)
         {
             var decls = MethodDeclRegex().Matches(content);
             for (int i = 0; i < decls.Count; i++)
             {
                 string mName = decls[i].Groups[1].Value;
+                if (string.Equals(mName, "ScriptMain", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(mName, "DoAll", StringComparison.OrdinalIgnoreCase))
+                    continue;
+
                 int start = decls[i].Index;
                 int end = (i + 1 < decls.Count) ? decls[i + 1].Index : content.Length;
                 string body = content.Substring(start, end - start);
+                HashSet<int> gates = ExtractGateQuestIds(body);
                 HashSet<int> qIds = ExtractQuestIds(body);
-                if (qIds.Count > 0)
-                    coreMethodQuests[mName] = qIds;
+                foreach (int g in gates)
+                    qIds.Add(g);
+                if (qIds.Count > 0 || gates.Count > 0)
+                    coreMethodQuests[mName] = (gates, qIds);
             }
         }
 
         List<ArmyChapterEntry> entries = [];
         foreach (var (fullPath, fileName, relPath, content) in chapterFiles)
         {
+            HashSet<int> gateIds = ExtractGateQuestIds(content);
             HashSet<int> qIds = ExtractQuestIds(content);
+            foreach (int g in gateIds)
+                qIds.Add(g);
+
             foreach (Match mc in MemberCallRegex().Matches(content))
             {
                 if (coreMethodQuests.TryGetValue(mc.Groups[1].Value, out var coreQ))
                 {
-                    foreach (int q in coreQ)
+                    foreach (int g in coreQ.Gates)
+                        gateIds.Add(g);
+                    foreach (int q in coreQ.All)
                         qIds.Add(q);
                 }
             }
@@ -165,7 +200,14 @@ public static partial class ArmyChapterService
             int bestVal = 0;
             int matchedCount = 0;
 
-            var bySlot = qIds
+            var bySlot = gateIds
+                .Where(lookup.ContainsKey)
+                .Select(q => lookup[q])
+                .GroupBy(info => info.Slot)
+                .OrderByDescending(g => g.Count())
+                .ThenByDescending(g => g.Max(x => x.Value))
+                .FirstOrDefault()
+                ?? qIds
                 .Where(lookup.ContainsKey)
                 .Select(q => lookup[q])
                 .GroupBy(info => info.Slot)
@@ -198,10 +240,26 @@ public static partial class ArmyChapterService
             || relativePath.Contains("(mem)", StringComparison.OrdinalIgnoreCase);
     }
 
+    private static HashSet<int> ExtractGateQuestIds(string text)
+    {
+        HashSet<int> ids = [];
+        foreach (Match m in CompletionGateRegex().Matches(text))
+        {
+            if (int.TryParse(m.Groups[1].Value, out int q))
+                ids.Add(q);
+        }
+        return ids;
+    }
+
     private static bool IsWrapperExcluded(string fileName)
     {
         if (fileName.Contains("Merge", StringComparison.OrdinalIgnoreCase)
-            || fileName.Contains("[Place Holder]", StringComparison.OrdinalIgnoreCase))
+            || fileName.Contains("[Place Holder]", StringComparison.OrdinalIgnoreCase)
+            || fileName.EndsWith("Shop.cs", StringComparison.OrdinalIgnoreCase)
+            || fileName.EndsWith("Shops.cs", StringComparison.OrdinalIgnoreCase)
+            || fileName.EndsWith("Badges.cs", StringComparison.OrdinalIgnoreCase)
+            || fileName.EndsWith("Template.cs", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(fileName, "CheckForDonatedACs.cs", StringComparison.OrdinalIgnoreCase))
             return true;
 
         return fileName.StartsWith("00DoAll", StringComparison.OrdinalIgnoreCase)

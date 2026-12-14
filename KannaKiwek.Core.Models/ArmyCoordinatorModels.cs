@@ -282,6 +282,9 @@ public sealed class ArmySharedConfig
     [JsonPropertyName("StagedParticipantUsernames")]
     public List<string> StagedParticipantUsernames { get; set; } = new();
 
+    [JsonPropertyName("StagedExpectedUsernames")]
+    public List<string> StagedExpectedUsernames { get; set; } = new();
+
     [JsonPropertyName("PrivatePartyRoomEnabled")]
     public bool PrivatePartyRoomEnabled { get; set; } = true;
 

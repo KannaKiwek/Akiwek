@@ -157,9 +157,16 @@ public sealed class ArmyCoordinatorService : IArmyCoordinatorService
     private DateTime _lastServerSyncUtc = DateTime.MinValue;
     private int _serverSyncInFlight;
     private int _preQuestPrepInFlight;
+    private string _lastPreQuestSignature = string.Empty;
+    private DateTime _lastPreQuestCompletedUtc = DateTime.MinValue;
+    private string? _cachedPreQuestFarmClass;
+    private string? _cachedPreQuestSoloClass;
     private DateTime _lastPartyKeepAliveUtc = DateTime.MinValue;
     private DateTime _lastIdleFollowMoveUtc = DateTime.MinValue;
     private int _idleFollowMoveInFlight;
+
+    private static readonly object _advancedSkillModesLock = new();
+    private static Dictionary<string, List<string>>? _advancedSkillModes;
 
     private static readonly string[] FarmClassPriority =
     [
@@ -1225,8 +1232,13 @@ public sealed class ArmyCoordinatorService : IArmyCoordinatorService
         if (members.Count == 0)
             return;
 
+        string selfUser = (bot.Player.Username ?? string.Empty).Trim();
+        bool isConfiguredLeader = string.IsNullOrWhiteSpace(config.LeaderUsername)
+            || string.Equals(selfUser, config.LeaderUsername, StringComparison.OrdinalIgnoreCase);
+
         string curLeaderServer = ResolveCurrentServerName(bot);
-        if (!string.IsNullOrWhiteSpace(curLeaderServer)
+        if (isConfiguredLeader
+            && !string.IsNullOrWhiteSpace(curLeaderServer)
             && !string.Equals(config.LeaderServerName, curLeaderServer, StringComparison.OrdinalIgnoreCase))
         {
             config.LeaderServerName = curLeaderServer;
@@ -1418,10 +1430,34 @@ public sealed class ArmyCoordinatorService : IArmyCoordinatorService
             return;
         }
 
+        // Auto-rejoin any expected squad account that finished logging in or relogging
+        if (config.StagedExpectedUsernames.Count > 0)
+        {
+            List<string> rejoined = [];
+            foreach (ArmyMemberTelemetry m in members)
+            {
+                if (config.StagedExpectedUsernames.Contains(m.Username, StringComparer.OrdinalIgnoreCase)
+                    && !config.StagedParticipantUsernames.Contains(m.Username, StringComparer.OrdinalIgnoreCase))
+                {
+                    config.StagedParticipantUsernames.Add(m.Username);
+                    rejoined.Add(m.Username);
+                }
+            }
+
+            if (rejoined.Count > 0)
+            {
+                SaveConfig(config);
+                AppendActivityLog($"[Party Bertahap] {string.Join(", ", rejoined)} bergabung ke antrian party.");
+            }
+        }
+
         List<string> expectedParticipants = config.StagedParticipantUsernames
             .Where(u => !string.IsNullOrWhiteSpace(u))
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToList();
+
+        if (expectedParticipants.Count == 0 && config.StagedExpectedUsernames.Count > 0)
+            return;
 
         List<ArmyMemberTelemetry> participants = expectedParticipants.Count > 0
             ? members.Where(m => expectedParticipants.Contains(m.Username, StringComparer.OrdinalIgnoreCase)).ToList()
@@ -1452,7 +1488,7 @@ public sealed class ArmyCoordinatorService : IArmyCoordinatorService
                     return;
                 }
 
-                if ((DateTime.UtcNow - _stagedParticipantsWaitSinceUtc).TotalSeconds < 45)
+                if ((DateTime.UtcNow - _stagedParticipantsWaitSinceUtc).TotalSeconds < 90)
                     return;
 
                 config.StagedParticipantUsernames = expectedParticipants
@@ -1460,7 +1496,10 @@ public sealed class ArmyCoordinatorService : IArmyCoordinatorService
                     .ToList();
                 SaveConfig(config);
                 _stagedParticipantsWaitSinceUtc = DateTime.MinValue;
-                AppendActivityLog($"[Party Bertahap] Melepas {string.Join(", ", missingPlaying)} dari antrian karena offline >45 detik.");
+                AppendActivityLog($"[Party Bertahap] Melepas sementara {string.Join(", ", missingPlaying)} dari antrian karena offline >90 detik (otomatis gabung lagi saat online).");
+
+                if (config.StagedParticipantUsernames.Count == 0 && config.StagedExpectedUsernames.Count > 0)
+                    return;
 
                 participants = config.StagedParticipantUsernames.Count > 0
                     ? members.Where(m => config.StagedParticipantUsernames.Contains(m.Username, StringComparer.OrdinalIgnoreCase)).ToList()
@@ -1497,6 +1536,7 @@ public sealed class ArmyCoordinatorService : IArmyCoordinatorService
                 config.StagedQueueIndex = 0;
                 config.StagedChapters.Clear();
                 config.StagedParticipantUsernames.Clear();
+                config.StagedExpectedUsernames.Clear();
                 config.CarrySupportEnabled = false;
                 config.CarryTargetUsernames.Clear();
                 config.CarryActiveFocusUsername = string.Empty;
@@ -1551,6 +1591,7 @@ public sealed class ArmyCoordinatorService : IArmyCoordinatorService
             config.StagedQueueActive = false;
             config.StagedQueueDispatchedIndex = -1;
             config.StagedParticipantUsernames.Clear();
+            config.StagedExpectedUsernames.Clear();
             SaveConfig(config);
             return;
         }
@@ -1569,7 +1610,7 @@ public sealed class ArmyCoordinatorService : IArmyCoordinatorService
             return;
         }
 
-        if ((DateTime.UtcNow - _stagedStepDispatchedUtc).TotalSeconds >= 20)
+        if ((DateTime.UtcNow - _stagedStepDispatchedUtc).TotalSeconds >= 45)
         {
             bool anyRunnerActive = participants.Any(m =>
                 config.CarryTargetUsernames.Contains(m.Username, StringComparer.OrdinalIgnoreCase) && m.ScriptRunning);
@@ -1866,14 +1907,29 @@ public sealed class ArmyCoordinatorService : IArmyCoordinatorService
     {
         try
         {
-            string self = bot.Player.Username ?? string.Empty;
-            if (!string.IsNullOrWhiteSpace(config.LeaderUsername)
-                && string.Equals(self, config.LeaderUsername, StringComparison.OrdinalIgnoreCase))
+            string self = (bot.Player.Username ?? string.Empty).Trim();
+            List<ArmyMemberTelemetry> allLive = ReadLiveMembers();
+            List<ArmyMemberTelemetry> playing = allLive.Where(m => m.Playing).ToList();
+
+            if (!string.IsNullOrWhiteSpace(config.LeaderUsername))
             {
-                return true;
+                if (string.Equals(self, config.LeaderUsername, StringComparison.OrdinalIgnoreCase))
+                {
+                    List<ArmyMemberTelemetry> myTabs = playing
+                        .Where(m => string.Equals(m.Username, config.LeaderUsername, StringComparison.OrdinalIgnoreCase))
+                        .ToList();
+                    return myTabs.Count == 0
+                        || myTabs.OrderByDescending(m => m.LastHeartbeatUtc).ThenBy(m => m.Pid).First().Pid == Environment.ProcessId;
+                }
+
+                // Configured leader is someone else: do NOT fall through to PID fallback while that leader is still alive!
+                bool leaderAlive = allLive.Any(m =>
+                    string.Equals(m.Username, config.LeaderUsername, StringComparison.OrdinalIgnoreCase)
+                    && (m.Playing || (DateTime.UtcNow - m.LastHeartbeatUtc).TotalSeconds < 25));
+                if (leaderAlive)
+                    return false;
             }
 
-            List<ArmyMemberTelemetry> playing = ReadLiveMembers().Where(m => m.Playing).ToList();
             return playing.Count > 0 && playing.Min(m => m.Pid) == Environment.ProcessId;
         }
         catch
@@ -2481,20 +2537,57 @@ public sealed class ArmyCoordinatorService : IArmyCoordinatorService
                 return;
             }
 
-            // 2. Load bank once so all owned classes & boost weapons are visible
-            try
-            {
-                if (!bot.Bank.Loaded)
-                    bot.Bank.Load(true);
-            }
-            catch { }
-
             bool isMember = false;
             int playerLevel = 1;
             try
             {
                 isMember = bot.Player.IsMember;
                 playerLevel = Math.Max(1, bot.Player.Level);
+            }
+            catch { }
+
+            bool isBossScript = !string.IsNullOrWhiteSpace(scriptPath)
+                && (scriptPath.Contains("Ultra", StringComparison.OrdinalIgnoreCase)
+                    || scriptPath.Contains("Boss", StringComparison.OrdinalIgnoreCase));
+
+            // Fast-path between chapters: reuse verified class & enhancement state for 20 minutes on same account/level/room
+            string prepSig = $"{user}|{playerLevel}|{partyRoom}|{config.PrivatePartyRoomEnabled}|{config.PartySynergyClassesEnabled}";
+            if (!string.IsNullOrWhiteSpace(_cachedPreQuestFarmClass)
+                && string.Equals(prepSig, _lastPreQuestSignature, StringComparison.OrdinalIgnoreCase)
+                && (DateTime.UtcNow - _lastPreQuestCompletedUtc).TotalMinutes < 20)
+            {
+                string? quickClass = isBossScript
+                    ? (_cachedPreQuestSoloClass ?? _cachedPreQuestFarmClass)
+                    : (_cachedPreQuestFarmClass ?? _cachedPreQuestSoloClass);
+                if (!string.IsNullOrWhiteSpace(quickClass))
+                {
+                    try
+                    {
+                        if (!string.Equals(bot.Player.CurrentClass?.Name, quickClass, StringComparison.OrdinalIgnoreCase)
+                            && bot.Inventory.Contains(quickClass, 1))
+                        {
+                            bot.Inventory.EquipItem(quickClass);
+                            Thread.Sleep(250);
+                        }
+                        string quickMode = ResolveOptimalSkillMode(quickClass, isBossScript ? "Solo" : "Farm");
+                        bot.Skills.LoadAdvanced(quickClass, quickMode, autoEquip: true);
+                    }
+                    catch { }
+                }
+                return;
+            }
+
+            // 2. Load bank once and wait briefly for Flash Bank.Items to populate so owned classes & boost weapons are visible
+            try
+            {
+                if (!bot.Bank.Loaded)
+                    bot.Bank.Load(true);
+                int bankWait = 0;
+                while (bot.Bank.Items.Count == 0 && bankWait < 10)
+                {
+                    Thread.Sleep(250);
+                    bankWait++;
+                }
             }
             catch { }
 
@@ -2542,7 +2635,10 @@ public sealed class ArmyCoordinatorService : IArmyCoordinatorService
                 try
                 {
                     if (!bot.Inventory.Contains(needed, 1) && bot.Bank.Loaded && bot.Bank.Contains(needed, 1))
+                    {
                         bot.Bank.EnsureToInventory(needed, false);
+                        Thread.Sleep(200);
+                    }
                 }
                 catch { }
             }
@@ -2583,9 +2679,6 @@ public sealed class ArmyCoordinatorService : IArmyCoordinatorService
             EnsureSlotEquipped(bot, ItemCategory.Cape);
 
             // 5. Smart-Enhance both FarmClass and SoloClass + equipped Weapon/Helm/Cape to playerLevel
-            bool isBossScript = !string.IsNullOrWhiteSpace(scriptPath)
-                && (scriptPath.Contains("Ultra", StringComparison.OrdinalIgnoreCase)
-                    || scriptPath.Contains("Boss", StringComparison.OrdinalIgnoreCase));
             string? activeClass = isBossScript ? (soloClass ?? farmClass) : (farmClass ?? soloClass);
 
             int enhancedCount = 0;
@@ -2607,10 +2700,16 @@ public sealed class ArmyCoordinatorService : IArmyCoordinatorService
                         bot.Inventory.EquipItem(activeClass);
                         Thread.Sleep(350);
                     }
-                    bot.Skills.LoadAdvanced(activeClass, "Base", autoEquip: true);
+                    string activeMode = ResolveOptimalSkillMode(activeClass, isBossScript ? "Solo" : "Farm");
+                    bot.Skills.LoadAdvanced(activeClass, activeMode, autoEquip: true);
                 }
                 catch { }
             }
+
+            _lastPreQuestSignature = prepSig;
+            _lastPreQuestCompletedUtc = DateTime.UtcNow;
+            _cachedPreQuestFarmClass = farmClass;
+            _cachedPreQuestSoloClass = soloClass;
 
             string roomTag = config.PrivatePartyRoomEnabled ? $"Private #{partyRoom}" : "Public";
             string enhSummary = enhancedCount > 0 ? $" (+{enhancedCount} item di-enhance Lv{playerLevel})" : $" (Enhance Lv{playerLevel} OK)";
@@ -2858,6 +2957,13 @@ public sealed class ArmyCoordinatorService : IArmyCoordinatorService
                 ? File.ReadAllLines(path).ToList()
                 : BuildDefaultCboLines();
 
+            string? GetKey(string key)
+            {
+                string prefix = key + ":";
+                int idx = lines.FindIndex(l => l.StartsWith(prefix, StringComparison.OrdinalIgnoreCase));
+                return idx >= 0 ? lines[idx][prefix.Length..].Trim() : null;
+            }
+
             void SetKey(string key, string value)
             {
                 string prefix = key + ":";
@@ -2868,6 +2974,15 @@ public sealed class ArmyCoordinatorService : IArmyCoordinatorService
                 else
                     lines.Add(formatted);
             }
+
+            string? prevSoloClass = GetKey("SoloClassSelect");
+            string? prevSoloMode = GetKey("SoloModeSelect");
+            string? prevFarmClass = GetKey("FarmClassSelect");
+            string? prevFarmMode = GetKey("FarmModeSelect");
+            string? prevBossClass = GetKey("BossClassSelect");
+            string? prevBossMode = GetKey("BossModeSelect");
+            string? prevDodgeClass = GetKey("DodgeClassSelect");
+            string? prevDodgeMode = GetKey("DodgeModeSelect");
 
             SetKey("PrivateRooms", config.PrivatePartyRoomEnabled ? "True" : "False");
             SetKey("PrivateRoomNr", config.PrivatePartyRoomEnabled ? partyRoom.ToString() : "0");
@@ -2881,22 +2996,22 @@ public sealed class ArmyCoordinatorService : IArmyCoordinatorService
             if (!string.IsNullOrWhiteSpace(soloClass))
             {
                 SetKey("SoloClassSelect", soloClass);
-                SetKey("SoloModeSelect", "Base");
+                SetKey("SoloModeSelect", ResolveOptimalSkillMode(soloClass, "Solo", prevSoloClass, prevSoloMode));
             }
             if (!string.IsNullOrWhiteSpace(farmClass))
             {
                 SetKey("FarmClassSelect", farmClass);
-                SetKey("FarmModeSelect", "Base");
+                SetKey("FarmModeSelect", ResolveOptimalSkillMode(farmClass, "Farm", prevFarmClass, prevFarmMode));
             }
             if (!string.IsNullOrWhiteSpace(bossClass))
             {
                 SetKey("BossClassSelect", bossClass);
-                SetKey("BossModeSelect", "Base");
+                SetKey("BossModeSelect", ResolveOptimalSkillMode(bossClass, "Boss", prevBossClass, prevBossMode));
             }
             if (!string.IsNullOrWhiteSpace(dodgeClass))
             {
                 SetKey("DodgeClassSelect", dodgeClass);
-                SetKey("DodgeModeSelect", "Base");
+                SetKey("DodgeModeSelect", ResolveOptimalSkillMode(dodgeClass, "Dodge", prevDodgeClass, prevDodgeMode));
             }
 
             string tmp = $"{path}.{Environment.ProcessId}.tmp";
@@ -2904,6 +3019,95 @@ public sealed class ArmyCoordinatorService : IArmyCoordinatorService
             File.Move(tmp, path, overwrite: true);
         }
         catch { }
+    }
+
+    private static Dictionary<string, List<string>> GetAdvancedSkillModes()
+    {
+        lock (_advancedSkillModesLock)
+        {
+            if (_advancedSkillModes is { Count: > 0 })
+                return _advancedSkillModes;
+
+            Dictionary<string, List<string>> map = new(StringComparer.OrdinalIgnoreCase);
+            string[] candidates =
+            [
+                Path.Combine(ClientFileSources.SkuaDIR, "AdvancedSkills.json"),
+                Path.Combine(AppContext.BaseDirectory, "AdvancedSkills.json")
+            ];
+
+            foreach (string path in candidates)
+            {
+                if (!File.Exists(path))
+                    continue;
+                try
+                {
+                    using FileStream fs = File.OpenRead(path);
+                    using JsonDocument doc = JsonDocument.Parse(fs);
+                    if (doc.RootElement.ValueKind != JsonValueKind.Object)
+                        continue;
+
+                    foreach (JsonProperty clsProp in doc.RootElement.EnumerateObject())
+                    {
+                        if (clsProp.Value.ValueKind != JsonValueKind.Object)
+                            continue;
+                        List<string> modes = [];
+                        foreach (JsonProperty modeProp in clsProp.Value.EnumerateObject())
+                        {
+                            if (!string.IsNullOrWhiteSpace(modeProp.Name))
+                                modes.Add(modeProp.Name);
+                        }
+                        if (modes.Count > 0)
+                            map[clsProp.Name] = modes;
+                    }
+
+                    if (map.Count > 0)
+                        break;
+                }
+                catch { }
+            }
+
+            if (map.Count > 0)
+                _advancedSkillModes = map;
+            return map;
+        }
+    }
+
+    private static string ResolveOptimalSkillMode(string className, string role, string? existingClass = null, string? existingMode = null)
+    {
+        Dictionary<string, List<string>> allModes = GetAdvancedSkillModes();
+        allModes.TryGetValue(className, out List<string>? modes);
+        if ((modes == null || modes.Count == 0) && string.Equals(className, "Lord Of Order", StringComparison.OrdinalIgnoreCase))
+            allModes.TryGetValue("Lord of Order", out modes);
+
+        if (!string.IsNullOrWhiteSpace(existingClass)
+            && !string.IsNullOrWhiteSpace(existingMode)
+            && string.Equals(className, existingClass, StringComparison.OrdinalIgnoreCase))
+        {
+            if (modes == null || modes.Count == 0)
+                return existingMode;
+            string? preserved = modes.FirstOrDefault(m => string.Equals(m, existingMode, StringComparison.OrdinalIgnoreCase));
+            if (!string.IsNullOrWhiteSpace(preserved))
+                return preserved;
+        }
+
+        if (modes == null || modes.Count == 0)
+            return "Base";
+
+        string[] prefs = role switch
+        {
+            "Farm" => ["Farm", "Atk", "Base"],
+            "Dodge" => ["Dodge", "Def", "Solo", "Base"],
+            _ => ["Solo", "Atk", "Base"]
+        };
+
+        foreach (string p in prefs)
+        {
+            string? hit = modes.FirstOrDefault(m => string.Equals(m, p, StringComparison.OrdinalIgnoreCase));
+            if (!string.IsNullOrWhiteSpace(hit))
+                return hit;
+        }
+
+        return modes[0];
     }
 
     private static List<string> BuildDefaultCboLines() =>

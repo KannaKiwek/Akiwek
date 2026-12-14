@@ -728,6 +728,7 @@ public partial class ArmyHubWindow : Window
         cfg.StagedQueueName = string.Empty;
         cfg.StagedChapters.Clear();
         cfg.StagedParticipantUsernames.Clear();
+        cfg.StagedExpectedUsernames.Clear();
         cfg.CarrySupportEnabled = false;
         cfg.CarryTargetUsernames.Clear();
         cfg.CarryActiveFocusUsername = string.Empty;
@@ -766,6 +767,7 @@ public partial class ArmyHubWindow : Window
                 cfg.StagedQueueName = string.Empty;
                 cfg.StagedChapters.Clear();
                 cfg.StagedParticipantUsernames.Clear();
+                cfg.StagedExpectedUsernames.Clear();
                 cfg.CarrySupportEnabled = false;
                 cfg.CarryTargetUsernames.Clear();
                 cfg.CarryActiveFocusUsername = string.Empty;
@@ -1229,6 +1231,7 @@ public partial class ArmyHubWindow : Window
         cfg.StagedQueueName = string.Empty;
         cfg.StagedChapters.Clear();
         cfg.StagedParticipantUsernames.Clear();
+        cfg.StagedExpectedUsernames.Clear();
         cfg.CarrySupportEnabled = false;
         cfg.CarryTargetUsernames.Clear();
         cfg.CarryActiveFocusUsername = string.Empty;
@@ -1517,6 +1520,7 @@ public partial class ArmyHubWindow : Window
             .Where(u => !string.IsNullOrWhiteSpace(u))
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToList();
+        cfg.StagedExpectedUsernames = cfg.StagedParticipantUsernames.ToList();
         cfg.StagedChapters = chapters.Select(c => new ArmyStagedChapterStep
         {
             Name = c.Name,
