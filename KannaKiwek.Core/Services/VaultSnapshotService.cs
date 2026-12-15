@@ -55,6 +55,8 @@ public sealed class VaultSnapshotService : IVaultSnapshotService
             this, (int)MessageChannels.GameEvents, (r, _) => r.ScheduleVaultCapture(1500));
         StrongReferenceMessenger.Default.Register<VaultSnapshotService, ItemAddedToBankMessage, int>(
             this, (int)MessageChannels.GameEvents, (r, _) => r.ScheduleVaultCapture(500));
+        StrongReferenceMessenger.Default.Register<VaultSnapshotService, ItemBoughtMessage, int>(
+            this, (int)MessageChannels.GameEvents, (r, _) => r.ScheduleVaultCapture(600));
         StrongReferenceMessenger.Default.Register<VaultSnapshotService, QuestTurninMessage, int>(
             this, (int)MessageChannels.GameEvents, (r, _) => r.OnQuestTurnIn());
         StrongReferenceMessenger.Default.Register<VaultSnapshotService, ScriptStoppedMessage, int>(
@@ -129,7 +131,7 @@ public sealed class VaultSnapshotService : IVaultSnapshotService
 
     private async Task BackgroundLoopAsync(CancellationToken token)
     {
-        using PeriodicTimer timer = new(TimeSpan.FromSeconds(15));
+        using PeriodicTimer timer = new(TimeSpan.FromSeconds(10));
         try
         {
             while (await timer.WaitForNextTickAsync(token).ConfigureAwait(false))
@@ -138,14 +140,14 @@ public sealed class VaultSnapshotService : IVaultSnapshotService
                 {
                     IScriptPlayer player = _lazyPlayer.Value;
                     IFlashUtil flash = _lazyFlash.Value;
-                    if (!player.Playing || !flash.IsWorldLoaded || player.Level <= 0)
+                    if ((!player.LoggedIn && !player.Playing) || !flash.IsWorldLoaded || player.Level <= 0)
                         continue;
 
                     string username = player.Username ?? string.Empty;
                     if (string.IsNullOrWhiteSpace(username) || username == "loginInfo.strUsername")
                         continue;
 
-                    if ((DateTime.UtcNow - _lastVaultWriteUtc).TotalSeconds >= 45)
+                    if ((DateTime.UtcNow - _lastVaultWriteUtc).TotalSeconds >= 20)
                         CaptureVaultNow();
 
                     bool userChanged = !string.Equals(_lastCheckedUser, username, StringComparison.OrdinalIgnoreCase);
@@ -170,7 +172,7 @@ public sealed class VaultSnapshotService : IVaultSnapshotService
         {
             IScriptPlayer player = _lazyPlayer.Value;
             IFlashUtil flash = _lazyFlash.Value;
-            if (!player.Playing || !flash.IsWorldLoaded || player.Level <= 0)
+            if ((!player.LoggedIn && !player.Playing) || !flash.IsWorldLoaded || player.Level <= 0)
                 return;
 
             string username = player.Username ?? string.Empty;
@@ -257,7 +259,7 @@ public sealed class VaultSnapshotService : IVaultSnapshotService
         {
             IScriptPlayer player = _lazyPlayer.Value;
             IFlashUtil flash = _lazyFlash.Value;
-            if (!player.Playing || !flash.IsWorldLoaded || player.Level <= 0)
+            if ((!player.LoggedIn && !player.Playing) || !flash.IsWorldLoaded || player.Level <= 0)
                 return;
 
             string username = player.Username ?? string.Empty;

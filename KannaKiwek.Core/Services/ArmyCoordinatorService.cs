@@ -93,7 +93,31 @@ public sealed class ArmyCoordinatorService : IArmyCoordinatorService
         "Fate Tonic",
         "Sage Tonic",
         "Felicitous Philtre",
-        "Scroll of Life Steal"
+        "Scroll of Life Steal",
+        // Live Roadmap & TempInv farm reagents (synced over Zero-Disk Rust SHM)
+        "Exalted Node",
+        "Exalted Relic Piece",
+        "Exalted Artillery Shard",
+        "Exalted Forgemetal",
+        "Ezrajal Insignia",
+        "Warden Insignia",
+        "Engineer Insignia",
+        "Champion Drakath Insignia",
+        "Roentgenium of Nulgath",
+        "Elders' Blood",
+        "Tainted Gem",
+        "Dark Crystal Shard",
+        "Diamond of Nulgath",
+        "Totem of Nulgath",
+        "Gem of Nulgath",
+        "Blood Gem of the Archfiend",
+        "Exalted Crown",
+        "Spellscroll",
+        "Conquest Wreath",
+        "Legion Token",
+        "Fragment of the Queen",
+        "Fragment of Mount Doomskull",
+        "Void Aura"
     ];
 
     private static readonly int[] BuiltInTrackedSlots =
@@ -130,6 +154,16 @@ public sealed class ArmyCoordinatorService : IArmyCoordinatorService
         "Dual Necrotic Sword of Doom",
         "Necrotic Sword of Doom",
         "Exalted Apotheosis",
+        "Apostate Alpha",
+        "Thaumaturgus Alpha",
+        "Apostate Omega",
+        "Thaumaturgus Omega",
+        "Apostate Ultima",
+        "Thaumaturgus Ultima",
+        "Exalted Penultima",
+        "Exalted Unity",
+        "Void Crystal A",
+        "Void Crystal B",
         "Sin of the Abyss",
         "Hollowborn Oblivion Blade",
         "Necrotic Blade of the Underworld",
@@ -151,6 +185,16 @@ public sealed class ArmyCoordinatorService : IArmyCoordinatorService
         "Dual Necrotic Sword of Doom",
         "Necrotic Sword of Doom",
         "Exalted Apotheosis",
+        "Apostate Alpha",
+        "Thaumaturgus Alpha",
+        "Apostate Omega",
+        "Thaumaturgus Omega",
+        "Apostate Ultima",
+        "Thaumaturgus Ultima",
+        "Exalted Penultima",
+        "Exalted Unity",
+        "Void Crystal A",
+        "Void Crystal B",
         "Sin of the Abyss",
         "Hollowborn Oblivion Blade",
         "Necrotic Blade of the Underworld",
@@ -168,6 +212,7 @@ public sealed class ArmyCoordinatorService : IArmyCoordinatorService
     private readonly Dictionary<int, int> _cachedSlotValues = new();
     private List<string> _cachedOwnedItems = [];
     private Dictionary<string, int> _cachedConsumables = new(StringComparer.OrdinalIgnoreCase);
+    private Dictionary<string, int> _cachedBankQuantities = new(StringComparer.OrdinalIgnoreCase);
     private DateTime _ultraClassStageDispatchedUtc = DateTime.MinValue;
     private DateTime _ultraClassStageAllIdleSinceUtc = DateTime.MinValue;
     private DateTime _coordinatorVaultCacheUtc = DateTime.MinValue;
@@ -664,6 +709,7 @@ public sealed class ArmyCoordinatorService : IArmyCoordinatorService
             else if (_tickCount % 2 == 0)
             {
                 RefreshActiveGoalSlot(bot, config);
+                RefreshFastBagAndTempTelemetry(bot);
             }
 
             EvaluateAutoServerSync(bot, config);
@@ -754,6 +800,45 @@ public sealed class ArmyCoordinatorService : IArmyCoordinatorService
         catch { }
     }
 
+    private void RefreshFastBagAndTempTelemetry(IScriptInterface bot)
+    {
+        try
+        {
+            Dictionary<string, int> updated = new(_cachedConsumables, StringComparer.OrdinalIgnoreCase);
+            foreach (string item in TrackedConsumableNames)
+            {
+                int bagQty = 0;
+                int tempQty = 0;
+                try { bagQty = bot.Inventory.GetQuantity(item); } catch { }
+                try { tempQty = bot.TempInv.GetQuantity(item); } catch { }
+                _cachedBankQuantities.TryGetValue(item, out int bankQty);
+                int total = bagQty + tempQty + bankQty;
+                if (total > 0 || updated.ContainsKey(item))
+                    updated[item] = total;
+            }
+            _cachedConsumables = updated;
+
+            // Detect newly acquired/crafted BuiltInTrackedItems in Bag immediately (e.g. Exalted Apotheosis tiers)
+            List<string> owned = _cachedOwnedItems;
+            HashSet<string>? ownedSet = null;
+            foreach (string keyItem in BuiltInTrackedItems)
+            {
+                try
+                {
+                    if (bot.Inventory.Contains(keyItem, 1))
+                    {
+                        ownedSet ??= new HashSet<string>(owned, StringComparer.OrdinalIgnoreCase);
+                        ownedSet.Add(keyItem);
+                    }
+                }
+                catch { }
+            }
+            if (ownedSet != null && ownedSet.Count > owned.Count)
+                _cachedOwnedItems = [.. ownedSet];
+        }
+        catch { }
+    }
+
     private void RefreshSlowInventoryAndSlots(IScriptInterface bot, ArmySharedConfig config)
     {
         if (!_prunedBloatedSlotsThisSession && config.ExtraTrackedSlots.Count > 45)
@@ -801,6 +886,7 @@ public sealed class ArmyCoordinatorService : IArmyCoordinatorService
         }
 
         Dictionary<string, int> consumables = new(StringComparer.OrdinalIgnoreCase);
+        Dictionary<string, int> bankQtys = new(_cachedBankQuantities, StringComparer.OrdinalIgnoreCase);
         bool bankLoaded = false;
         try
         {
@@ -820,12 +906,22 @@ public sealed class ArmyCoordinatorService : IArmyCoordinatorService
             try
             {
                 qty += bot.Inventory.GetQuantity(item);
+                try { qty += bot.TempInv.GetQuantity(item); } catch { }
                 if (bankLoaded)
-                    qty += bot.Bank.GetQuantity(item);
+                {
+                    int bq = bot.Bank.GetQuantity(item);
+                    bankQtys[item] = bq;
+                    qty += bq;
+                }
+                else if (bankQtys.TryGetValue(item, out int cachedBq))
+                {
+                    qty += cachedBq;
+                }
             }
             catch { }
             consumables[item] = qty;
         }
+        _cachedBankQuantities = bankQtys;
         _cachedConsumables = consumables;
 
         HashSet<int> slots = new(BuiltInTrackedSlots);

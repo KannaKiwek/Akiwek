@@ -33,15 +33,24 @@ public sealed record RoadmapGoalSpec(
     public override string ToString() => Name;
 }
 
-public sealed class RoadmapAccountRow
+public sealed partial class RoadmapAccountRow : ObservableObject
 {
-    public string Username { get; set; } = string.Empty;
-    public int Level { get; set; }
-    public int ProgressPercent { get; set; }
-    public string StatusBadge { get; set; } = "FARMING";
-    public bool IsReady { get; set; }
-    public string MissingSummary { get; set; } = string.Empty;
-    public string RecommendedScriptRelPath { get; set; } = string.Empty;
+    [ObservableProperty] private string _username = string.Empty;
+    [ObservableProperty] private int _level;
+    [ObservableProperty] private int _progressPercent;
+    [ObservableProperty] private string _statusBadge = "FARMING";
+    [ObservableProperty] private bool _isReady;
+    [ObservableProperty] private string _missingSummary = string.Empty;
+    [ObservableProperty] private string _recommendedScriptRelPath = string.Empty;
+
+    [ObservableProperty] private string _liveBadge = "OFFLINE";
+    [ObservableProperty] private string _liveBadgeBackground = "#1F2937";
+    [ObservableProperty] private string _liveBadgeForeground = "#9CA3AF";
+    [ObservableProperty] private string _liveActivityText = "Offline / tidak aktif";
+    [ObservableProperty] private string _liveMetaText = "-";
+
+    partial void OnRecommendedScriptRelPathChanged(string value) => OnPropertyChanged(nameof(RecommendedScriptLabel));
+
     public string RecommendedScriptLabel => string.IsNullOrWhiteSpace(RecommendedScriptRelPath)
         ? "-"
         : Path.GetFileName(RecommendedScriptRelPath);
@@ -83,14 +92,14 @@ public sealed class SessionBaselineFile
     public Dictionary<string, SessionAccountBaseline> Accounts { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 }
 
-public sealed class SessionRecapAccountRow
+public sealed partial class SessionRecapAccountRow : ObservableObject
 {
-    public string Username { get; set; } = string.Empty;
-    public string LiveStatus { get; set; } = "Offline";
-    public string LevelDeltaText { get; set; } = "Lv.0";
-    public string GoldDeltaText { get; set; } = "+0g";
-    public string GainsSummary { get; set; } = "Belum ada perubahan item tercatat.";
-    public bool HasGains { get; set; }
+    [ObservableProperty] private string _username = string.Empty;
+    [ObservableProperty] private string _liveStatus = "Offline";
+    [ObservableProperty] private string _levelDeltaText = "Lv.0";
+    [ObservableProperty] private string _goldDeltaText = "+0g";
+    [ObservableProperty] private string _gainsSummary = "Belum ada perubahan item tercatat.";
+    [ObservableProperty] private bool _hasGains;
 }
 
 /// <summary>
@@ -126,6 +135,10 @@ public sealed partial class ProgressionRecapViewModel : BotControlViewModelBase,
         ["Ezrajal Insignia"] = 24,
         ["Warden Insignia"] = 24,
         ["Engineer Insignia"] = 16,
+        ["Exalted Node"] = 300,
+        ["Exalted Relic Piece"] = 40,
+        ["Exalted Artillery Shard"] = 40,
+        ["Exalted Forgemetal"] = 40,
         ["Champion Drakath Insignia"] = 20,
         ["Tainted Gem"] = 1000,
         ["Dark Crystal Shard"] = 1000,
@@ -141,6 +154,9 @@ public sealed partial class ProgressionRecapViewModel : BotControlViewModelBase,
         "StoneCrusher", "Chaos Avenger", "Verus DoomKnight", "King's Echo", "LightCaster",
         "Dragon of Time", "Arcana Invoker", "Blaze Binder", "Shaman",
         "Necrotic Sword of Doom", "Exalted Apotheosis", "Burning Blade of Abezeth",
+        "Apostate Alpha", "Thaumaturgus Alpha", "Apostate Omega", "Thaumaturgus Omega",
+        "Apostate Ultima", "Thaumaturgus Ultima", "Exalted Penultima", "Exalted Unity",
+        "Void Crystal A", "Void Crystal B",
         "Blinding Light of Destiny", "Polly Roger", "Cape of Awe", "Awescended"
     };
 
@@ -212,7 +228,7 @@ public sealed partial class ProgressionRecapViewModel : BotControlViewModelBase,
         LoadOrCreateBaseline();
         RefreshAll();
 
-        _refreshTimer = new Timer(_ => Dispatcher.UIThread.Post(RefreshAll), null, 6000, 6000);
+        _refreshTimer = new Timer(_ => Dispatcher.UIThread.Post(RefreshAll), null, 2500, 2500);
     }
 
     public RoadmapGoalSpec[] Goals { get; }
@@ -227,6 +243,12 @@ public sealed partial class ProgressionRecapViewModel : BotControlViewModelBase,
 
     [ObservableProperty]
     private string _roadmapActionStatus = string.Empty;
+
+    [ObservableProperty]
+    private string _liveOnlineSummaryText = "Memantau aktivitas live akun...";
+
+    [ObservableProperty]
+    private string _latestActivityFeedText = "Belum ada aktivitas live tercatat.";
 
     [ObservableProperty]
     private string _sessionDurationText = "0m";
@@ -391,6 +413,7 @@ public sealed partial class ProgressionRecapViewModel : BotControlViewModelBase,
             liveByUser.TryGetValue(user, out ArmyMemberTelemetry? tel);
 
             int level = Math.Max(snap?.Level ?? 0, tel?.Level ?? 0);
+            var (liveBadge, liveBg, liveFg, liveAct, liveMeta) = BuildLiveTelemetryColumn(tel);
 
             int GetQty(string itemName)
             {
@@ -445,7 +468,12 @@ public sealed partial class ProgressionRecapViewModel : BotControlViewModelBase,
                     MissingSummary = allOwned
                         ? $"Lengkap {ownedCount}/{mandatory.Length} Class Meta Ultra (Siap jadi Carry Helper!)"
                         : $"Kurang ({ownedCount}/{mandatory.Length}): {string.Join(" • ", missingClasses)}",
-                    RecommendedScriptRelPath = allOwned ? string.Empty : firstMissingScript
+                    RecommendedScriptRelPath = allOwned ? string.Empty : firstMissingScript,
+                    LiveBadge = liveBadge,
+                    LiveBadgeBackground = liveBg,
+                    LiveBadgeForeground = liveFg,
+                    LiveActivityText = liveAct,
+                    LiveMetaText = liveMeta
                 });
             }
             else if (SelectedGoal.IsUltraCoreReadiness)
@@ -485,8 +513,93 @@ public sealed partial class ProgressionRecapViewModel : BotControlViewModelBase,
                     MissingSummary = ready
                         ? $"Siap tempur Ultra F2P (Enrage x{enrage})"
                         : $"Kurang: {string.Join(" • ", missingParts)}",
-                    RecommendedScriptRelPath = ready ? string.Empty : recScript
+                    RecommendedScriptRelPath = ready ? string.Empty : recScript,
+                    LiveBadge = liveBadge,
+                    LiveBadgeBackground = liveBg,
+                    LiveBadgeForeground = liveFg,
+                    LiveActivityText = liveAct,
+                    LiveMetaText = liveMeta
                 });
+            }
+            else if (string.Equals(SelectedGoal.Id, "apotheosis", StringComparison.OrdinalIgnoreCase))
+            {
+                bool ownsGoal = GetQty("Exalted Apotheosis") > 0;
+                if (ownsGoal)
+                {
+                    rows.Add(new RoadmapAccountRow
+                    {
+                        Username = user,
+                        Level = level,
+                        ProgressPercent = 100,
+                        IsReady = true,
+                        StatusBadge = "OWNED",
+                        MissingSummary = "Sudah memiliki Exalted Apotheosis (+51% All • Siap Carry Helper)",
+                        RecommendedScriptRelPath = string.Empty,
+                        LiveBadge = liveBadge,
+                        LiveBadgeBackground = liveBg,
+                        LiveBadgeForeground = liveFg,
+                        LiveActivityText = liveAct,
+                        LiveMetaText = liveMeta
+                    });
+                }
+                else
+                {
+                    int apostateTier = GetQty("Exalted Penultima") > 0 ? 4
+                        : GetQty("Apostate Ultima") > 0 ? 3
+                        : GetQty("Apostate Omega") > 0 ? 2
+                        : GetQty("Apostate Alpha") > 0 ? 1 : 0;
+                    int thaumTier = GetQty("Exalted Unity") > 0 ? 4
+                        : GetQty("Thaumaturgus Ultima") > 0 ? 3
+                        : GetQty("Thaumaturgus Omega") > 0 ? 2
+                        : GetQty("Thaumaturgus Alpha") > 0 ? 1 : 0;
+
+                    string apostateName = apostateTier switch { 4 => "Penultima", 3 => "Ultima", 2 => "Omega", 1 => "Alpha", _ => "Belum" };
+                    string thaumName = thaumTier switch { 4 => "Unity", 3 => "Ultima", 2 => "Omega", 1 => "Alpha", _ => "Belum" };
+
+                    int node = GetQty("Exalted Node");
+                    int shard = GetQty("Exalted Artillery Shard");
+                    int relic = GetQty("Exalted Relic Piece");
+                    int metal = GetQty("Exalted Forgemetal");
+                    int ezr = GetQty("Ezrajal Insignia");
+                    int wrd = GetQty("Warden Insignia");
+                    int eng = GetQty("Engineer Insignia");
+
+                    double lvScore = Math.Clamp(level / 80.0, 0, 1) * 10.0;
+                    double tierScore = ((apostateTier + thaumTier) / 8.0) * 45.0;
+                    double activeDropScore = (Math.Clamp(node / 300.0, 0, 1) * 4.0)
+                        + (Math.Clamp((shard + relic + metal) / 30.0, 0, 1) * 4.0);
+                    double insigniaScore = ((Math.Clamp(ezr / 24.0, 0, 1)
+                        + Math.Clamp(wrd / 24.0, 0, 1)
+                        + Math.Clamp(eng / 16.0, 0, 1)) / 3.0) * 37.0;
+                    int pct = Math.Clamp((int)Math.Round(lvScore + tierScore + activeDropScore + insigniaScore), 0, 95);
+
+                    List<string> summaryLines =
+                    [
+                        $"Tier Weapon: Apostate T{apostateTier}/4 ({apostateName}) • Thaum T{thaumTier}/4 ({thaumName})",
+                        $"Drop Live: Node {node}/300 • Shard {shard} • Relic {relic} • Metal {metal}",
+                        $"Insignia: Ezr {ezr}/24 • Wrd {wrd}/24 • Eng {eng}/16"
+                    ];
+
+                    string statusBadge = apostateTier == 4 && thaumTier == 4
+                        ? "SIAP ULTRA"
+                        : (apostateTier + thaumTier > 0 ? $"TIER {apostateTier + thaumTier}/8" : "BELUM PUNYA");
+
+                    rows.Add(new RoadmapAccountRow
+                    {
+                        Username = user,
+                        Level = level,
+                        ProgressPercent = pct,
+                        IsReady = false,
+                        StatusBadge = statusBadge,
+                        MissingSummary = string.Join(" | ", summaryLines),
+                        RecommendedScriptRelPath = SelectedGoal.DefaultScriptRelPath,
+                        LiveBadge = liveBadge,
+                        LiveBadgeBackground = liveBg,
+                        LiveBadgeForeground = liveFg,
+                        LiveActivityText = liveAct,
+                        LiveMetaText = liveMeta
+                    });
+                }
             }
             else
             {
@@ -504,7 +617,12 @@ public sealed partial class ProgressionRecapViewModel : BotControlViewModelBase,
                         IsReady = true,
                         StatusBadge = "OWNED",
                         MissingSummary = $"Sudah memiliki {SelectedGoal.GoalItemName} (siap jadi Carry Helper)",
-                        RecommendedScriptRelPath = string.Empty
+                        RecommendedScriptRelPath = string.Empty,
+                        LiveBadge = liveBadge,
+                        LiveBadgeBackground = liveBg,
+                        LiveBadgeForeground = liveFg,
+                        LiveActivityText = liveAct,
+                        LiveMetaText = liveMeta
                     });
                 }
                 else
@@ -543,7 +661,12 @@ public sealed partial class ProgressionRecapViewModel : BotControlViewModelBase,
                         IsReady = false,
                         StatusBadge = pct >= 60 ? "HAMPIR JADI" : "BELUM PUNYA",
                         MissingSummary = notes.Count > 0 ? string.Join(" • ", notes) : $"Belum memiliki {SelectedGoal.GoalItemName}",
-                        RecommendedScriptRelPath = SelectedGoal.DefaultScriptRelPath
+                        RecommendedScriptRelPath = SelectedGoal.DefaultScriptRelPath,
+                        LiveBadge = liveBadge,
+                        LiveBadgeBackground = liveBg,
+                        LiveBadgeForeground = liveFg,
+                        LiveActivityText = liveAct,
+                        LiveMetaText = liveMeta
                     });
                 }
             }
@@ -556,13 +679,77 @@ public sealed partial class ProgressionRecapViewModel : BotControlViewModelBase,
             .ThenBy(r => r.Username, StringComparer.OrdinalIgnoreCase)
             .ToList();
 
-        RoadmapRows.Clear();
-        foreach (RoadmapAccountRow r in ordered)
-            RoadmapRows.Add(r);
+        SyncRoadmapRowsInPlace(ordered);
 
         int readyCount = ordered.Count(r => r.IsReady);
         int missingCount = ordered.Count - readyCount;
+        int onlineCount = liveByUser.Values.Count(m => m.Playing);
+        string activeServer = liveByUser.Values.FirstOrDefault(m => m.Playing && !string.IsNullOrWhiteSpace(m.ServerName))?.ServerName ?? "-";
         RoadmapSummaryText = $"{readyCount}/{ordered.Count} akun siap • {missingCount} akun perlu farm '{SelectedGoal.Name}'";
+        LiveOnlineSummaryText = $"LIVE HEADLESS MONITOR: {onlineCount}/{ordered.Count} akun online ({activeServer}) • Update otomatis tiap 2.5d ({DateTime.Now:HH:mm:ss})";
+
+        List<string> recentLogs = ArmyLiveIpcHelper.ReadActivityLog();
+        LatestActivityFeedText = recentLogs.Count > 0
+            ? string.Join("\n", recentLogs.TakeLast(3))
+            : "Belum ada log aktivitas tim yang tercatat.";
+    }
+
+    private void SyncRoadmapRowsInPlace(List<RoadmapAccountRow> ordered)
+    {
+        if (RoadmapRows.Count == ordered.Count
+            && RoadmapRows.Select(r => r.Username).SequenceEqual(ordered.Select(r => r.Username), StringComparer.OrdinalIgnoreCase))
+        {
+            for (int i = 0; i < ordered.Count; i++)
+            {
+                RoadmapAccountRow dst = RoadmapRows[i];
+                RoadmapAccountRow src = ordered[i];
+                dst.Level = src.Level;
+                dst.ProgressPercent = src.ProgressPercent;
+                dst.StatusBadge = src.StatusBadge;
+                dst.IsReady = src.IsReady;
+                dst.MissingSummary = src.MissingSummary;
+                dst.RecommendedScriptRelPath = src.RecommendedScriptRelPath;
+                dst.LiveBadge = src.LiveBadge;
+                dst.LiveBadgeBackground = src.LiveBadgeBackground;
+                dst.LiveBadgeForeground = src.LiveBadgeForeground;
+                dst.LiveActivityText = src.LiveActivityText;
+                dst.LiveMetaText = src.LiveMetaText;
+            }
+            return;
+        }
+
+        RoadmapRows.Clear();
+        foreach (RoadmapAccountRow r in ordered)
+            RoadmapRows.Add(r);
+    }
+
+    private static (string Badge, string Bg, string Fg, string Activity, string Meta) BuildLiveTelemetryColumn(ArmyMemberTelemetry? tel)
+    {
+        if (tel == null || !tel.Playing)
+            return ("OFFLINE", "#1F2937", "#9CA3AF", "Offline / belum login", "-");
+
+        string mapText = string.IsNullOrWhiteSpace(tel.FullMapName) ? tel.MapName : tel.FullMapName;
+        string cellText = string.IsNullOrWhiteSpace(tel.Cell) ? string.Empty : $" [{tel.Cell}]";
+        string clsText = string.IsNullOrWhiteSpace(tel.ClassName) ? string.Empty : $" • {tel.ClassName}";
+        string srvText = string.IsNullOrWhiteSpace(tel.ServerName) ? string.Empty : $" • {tel.ServerName}";
+        string meta = string.IsNullOrWhiteSpace(mapText)
+            ? $"{tel.ClassName}{srvText}".Trim(' ', '•')
+            : $"/{mapText}{cellText}{clsText}{srvText}";
+
+        string activity = !string.IsNullOrWhiteSpace(tel.CurrentActivity)
+            ? tel.CurrentActivity
+            : (string.IsNullOrWhiteSpace(tel.LoadedScriptName) ? tel.Status : $"{tel.Status}: {tel.LoadedScriptName}");
+
+        if (!tel.Alive)
+            return ("DEAD", "#78350F", "#FCD34D", activity, meta);
+        if (tel.SupportModeActive || string.Equals(tel.Status, "Supporting", StringComparison.OrdinalIgnoreCase))
+            return ("CARRY", "#164E63", "#67E8F9", activity, meta);
+        if (string.Equals(tel.Status, "Relogging", StringComparison.OrdinalIgnoreCase))
+            return ("RELOG", "#78350F", "#FCD34D", activity, meta);
+        if (tel.InCombat || tel.ScriptRunning || string.Equals(tel.Status, "Farming", StringComparison.OrdinalIgnoreCase))
+            return ("FARMING", "#14532D", "#86EFAC", activity, meta);
+
+        return ("IDLE", "#1E293B", "#CBD5E1", activity, meta);
     }
 
     private void RebuildSessionRecap(List<AccountVaultSnapshot> vaults, List<ArmyMemberTelemetry> live)
@@ -655,8 +842,10 @@ public sealed partial class ProgressionRecapViewModel : BotControlViewModelBase,
                 ? $"+{FormatCompact(goldDelta)}g (+{FormatCompact((long)(goldDelta / hours))}/j)"
                 : "+0g";
 
-            string liveLabel = tel != null
-                ? (tel.Playing ? (string.IsNullOrWhiteSpace(tel.LoadedScriptName) ? tel.Status : $"{tel.Status}: {tel.LoadedScriptName}") : "Offline")
+            string liveLabel = tel != null && tel.Playing
+                ? (!string.IsNullOrWhiteSpace(tel.CurrentActivity)
+                    ? $"{tel.CurrentActivity} ({(string.IsNullOrWhiteSpace(tel.FullMapName) ? tel.MapName : $"/{tel.FullMapName}")})"
+                    : (string.IsNullOrWhiteSpace(tel.LoadedScriptName) ? tel.Status : $"{tel.Status}: {tel.LoadedScriptName}"))
                 : "Offline";
 
             rows.Add(new SessionRecapAccountRow
@@ -672,14 +861,29 @@ public sealed partial class ProgressionRecapViewModel : BotControlViewModelBase,
             });
         }
 
-        RecapRows.Clear();
-        foreach (SessionRecapAccountRow r in rows)
-            RecapRows.Add(r);
+        if (RecapRows.Count == rows.Count
+            && RecapRows.Select(r => r.Username).SequenceEqual(rows.Select(r => r.Username), StringComparer.OrdinalIgnoreCase))
+        {
+            for (int i = 0; i < rows.Count; i++)
+            {
+                RecapRows[i].LiveStatus = rows[i].LiveStatus;
+                RecapRows[i].LevelDeltaText = rows[i].LevelDeltaText;
+                RecapRows[i].GoldDeltaText = rows[i].GoldDeltaText;
+                RecapRows[i].HasGains = rows[i].HasGains;
+                RecapRows[i].GainsSummary = rows[i].GainsSummary;
+            }
+        }
+        else
+        {
+            RecapRows.Clear();
+            foreach (SessionRecapAccountRow r in rows)
+                RecapRows.Add(r);
+        }
 
         TotalGoldGainText = $"+{FormatCompact(grandGoldDelta)}g ({FormatCompact((long)(grandGoldDelta / hours))}/j)";
         TotalItemGainText = $"+{grandItemDelta:N0} item";
         TotalUnlocksText = $"{grandUnlocks} unlock baru";
-        RecapFootnoteText = $"Baseline sejak {_baseline.StartedUtc.ToLocalTime():dd/MM HH:mm:ss} • Auto-refresh tiap 6 detik.";
+        RecapFootnoteText = $"Baseline sejak {_baseline.StartedUtc.ToLocalTime():dd/MM HH:mm:ss} • Auto-refresh tiap 2.5 detik (Headless Ready).";
     }
 
     private void LoadOrCreateBaseline()
