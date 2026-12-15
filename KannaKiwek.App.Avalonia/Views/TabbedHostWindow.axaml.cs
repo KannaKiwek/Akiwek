@@ -999,6 +999,24 @@ public partial class TabbedHostWindow : Window
         var tabsToClose = _tabs.Values.ToList();
         _tabs.Clear();
 
+        try
+        {
+            List<string> closingUsers = new();
+            List<int> closingPids = new();
+            foreach (var info in tabsToClose)
+            {
+                if (!string.IsNullOrWhiteSpace(info.Username))
+                    closingUsers.Add(info.Username);
+                string? loggedIn = GetProcessLoggedInUsername(info);
+                if (!string.IsNullOrWhiteSpace(loggedIn))
+                    closingUsers.Add(loggedIn);
+                if (info.Process != null && info.Process.Id > 0)
+                    closingPids.Add(info.Process.Id);
+            }
+            Skua.Core.Services.ArmyCoordinatorService.RecordIntentionalUserClose(closingUsers, closingPids, closedEntireHost: true);
+        }
+        catch { }
+
         foreach (var info in tabsToClose)
         {
             try
@@ -1010,6 +1028,7 @@ public partial class TabbedHostWindow : Window
                     info.Process.Kill();
                     info.Process.WaitForExit(500);
                 }
+                Skua.Core.Models.Native.KannaKiwekRustBridge.TryRemoveTelemetry(info.Process.Id);
                 try { File.Delete(Path.Combine(Path.GetTempPath(), "VibeSkuaTabs", $"{info.Process.Id}.txt")); } catch { }
                 try { File.Delete(Path.Combine(Path.GetTempPath(), "VibeSkuaTabs", $"{info.Process.Id}.location.json")); } catch { }
                 try { File.Delete(Path.Combine(Path.GetTempPath(), "VibeSkuaTabs", $"{info.Process.Id}.remote.txt")); } catch { }
@@ -3716,13 +3735,32 @@ public partial class TabbedHostWindow : Window
 
     #region Tab Management
 
-    private void CloseTab(TabItem tab)
+    private void CloseTab(TabItem tab, bool isUserAction = false)
     {
         if (!_tabs.ContainsKey(tab) && !InstancesTabControl.Items.Contains(tab))
             return;
 
         if (_tabs.TryGetValue(tab, out TabInfo? info))
         {
+            if (isUserAction)
+            {
+                try
+                {
+                    List<string> closingUsers = new();
+                    if (!string.IsNullOrWhiteSpace(info.Username))
+                        closingUsers.Add(info.Username);
+                    string? loggedIn = GetProcessLoggedInUsername(info);
+                    if (!string.IsNullOrWhiteSpace(loggedIn))
+                        closingUsers.Add(loggedIn);
+                    int closedPid = info.Process?.Id ?? 0;
+                    Skua.Core.Services.ArmyCoordinatorService.RecordIntentionalUserClose(
+                        closingUsers,
+                        closedPid > 0 ? new[] { closedPid } : null,
+                        closedEntireHost: false);
+                }
+                catch { }
+            }
+
             CompleteTabLaunch(info, false);
             _tabs.Remove(tab);
             Task.Run(() =>
@@ -3735,6 +3773,7 @@ public partial class TabbedHostWindow : Window
                         info.Process.Kill();
                     if (info.Process != null)
                     {
+                        Skua.Core.Models.Native.KannaKiwekRustBridge.TryRemoveTelemetry(info.Process.Id);
                         try { File.Delete(Path.Combine(Path.GetTempPath(), "VibeSkuaTabs", $"{info.Process.Id}.txt")); } catch { }
                         try { File.Delete(Path.Combine(Path.GetTempPath(), "VibeSkuaTabs", $"{info.Process.Id}.location.json")); } catch { }
                         try { File.Delete(Path.Combine(Path.GetTempPath(), "VibeSkuaTabs", $"{info.Process.Id}.remote.txt")); } catch { }
@@ -4145,31 +4184,31 @@ public partial class TabbedHostWindow : Window
 
         closeBtn.PointerPressed += (s, ev) =>
         {
-            CloseTab(newTab);
+            CloseTab(newTab, isUserAction: true);
             ev.Handled = true;
         };
 
         headerPanel.PointerReleased += (s, ev) =>
         {
             if (ev.InitialPressMouseButton == MouseButton.Middle)
-                CloseTab(newTab);
+                CloseTab(newTab, isUserAction: true);
         };
 
         ContextMenu ctx = new ContextMenu();
         MenuItem closeItem = new MenuItem { Header = "Close Tab" };
-        closeItem.Click += (s, ev) => CloseTab(newTab);
+        closeItem.Click += (s, ev) => CloseTab(newTab, isUserAction: true);
         MenuItem closeOthersItem = new MenuItem { Header = "Close Other Tabs" };
         closeOthersItem.Click += (s, ev) =>
         {
             var toRemove = InstancesTabControl.Items.OfType<TabItem>().Where(t => t != newTab && t.Header is StackPanel).ToList();
-            foreach (var tab in toRemove) CloseTab(tab);
+            foreach (var tab in toRemove) CloseTab(tab, isUserAction: true);
         };
         MenuItem closeRightItem = new MenuItem { Header = "Close Tabs to the Right" };
         closeRightItem.Click += (s, ev) =>
         {
             int idx = InstancesTabControl.Items.IndexOf(newTab);
             var toRemove = InstancesTabControl.Items.OfType<TabItem>().Where((t, i) => i > idx && t.Header is StackPanel).ToList();
-            foreach (var tab in toRemove) CloseTab(tab);
+            foreach (var tab in toRemove) CloseTab(tab, isUserAction: true);
         };
         ctx.Items.Add(closeItem);
         ctx.Items.Add(closeOthersItem);
@@ -4584,7 +4623,7 @@ public partial class TabbedHostWindow : Window
             {
                 if (kvp.Value?.Process != null && kvp.Value.Process.Id == pid)
                 {
-                    CloseTab(kvp.Key);
+                    CloseTab(kvp.Key, isUserAction: true);
                     return true;
                 }
             }

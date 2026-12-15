@@ -148,7 +148,7 @@ public partial class ScriptUpdaterViewModel : BotControlViewModelBase
 
     public string[] AvailableServers { get; } =
     [
-        "Artix", "Yorumi", "Gravelyn", "Galanoth", "Safiria", "Twilly", "Swordhaven", "Espada", "Sir Ver"
+        "Artix", "Yokai (SEA)", "Yorumi", "Gravelyn", "Twilly", "Twig", "Galanoth", "Alteon", "Safiria", "Swordhaven", "Sepulchure", "Espada", "Sir Ver"
     ];
 
     public string[] LatestCategories { get; } =

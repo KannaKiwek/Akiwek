@@ -632,6 +632,22 @@ public partial class MainWindow : Window
     {
         App.DisposeTrayIcon();
         _tabTitleSyncTimer?.Stop();
+        try
+        {
+            string[] cmdArgs = Environment.GetCommandLineArgs();
+            bool isStandalone = HotKeys.HostHwnd == IntPtr.Zero
+                && !cmdArgs.Contains("--embed", StringComparer.OrdinalIgnoreCase)
+                && !cmdArgs.Contains("--exit-on-script-stop", StringComparer.OrdinalIgnoreCase);
+            if (isStandalone)
+            {
+                string? currentUser = Ioc.Default.GetService<IScriptPlayer>()?.Username;
+                Skua.Core.Services.ArmyCoordinatorService.RecordIntentionalUserClose(
+                    !string.IsNullOrWhiteSpace(currentUser) ? new[] { currentUser! } : null,
+                    new[] { Environment.ProcessId },
+                    closedEntireHost: false);
+            }
+        }
+        catch { }
         try { Ioc.Default.GetService<Skua.Core.Interfaces.Services.IMemoryGuardService>()?.Stop(); } catch { }
         try { Ioc.Default.GetService<Skua.Core.Interfaces.Services.IVaultSnapshotService>()?.Stop(); } catch { }
         try { Ioc.Default.GetService<Skua.Core.Interfaces.Services.IArmyCoordinatorService>()?.Stop(); } catch { }

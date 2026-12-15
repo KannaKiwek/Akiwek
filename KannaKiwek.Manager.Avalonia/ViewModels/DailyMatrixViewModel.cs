@@ -219,36 +219,22 @@ public sealed partial class DailyMatrixViewModel : BotControlViewModelBase, IDis
             {
                 try
                 {
-                    // Single missing daily: dispatch directly via reliable Army IPC (zero shared playlist file race)
+                    // Dispatch directly via per-PID Army IPC (eliminates shared playlist file race across tabs)
                     if (scripts.Count == 1)
                     {
                         ArmyLiveIpcHelper.SendTargetedCommand(pid, "RunScript", new Dictionary<string, string>
                         {
                             ["path"] = scripts[0]
                         });
-                        dispatchedOpenCount++;
-                        continue;
-                    }
-
-                    var items = scripts.Select(p => new ScriptSchedulerViewModel.SavedScriptItem
-                    {
-                        Id = Guid.NewGuid(),
-                        Name = Path.GetFileName(p),
-                        Path = p
-                    }).ToList();
-
-                    File.WriteAllText(tempPlaylistFile, JsonSerializer.Serialize(items));
-                    if (PostMessageToProcessWindows(pid, WM_SKUA_ARMY_SCHEDULER))
-                    {
-                        dispatchedOpenCount++;
-                        await Task.Delay(1800);
                     }
                     else
                     {
-                        offlineAccounts.Add(username);
-                        foreach (string s in scripts)
-                            offlineScriptPaths.Add(s);
+                        ArmyLiveIpcHelper.SendTargetedCommand(pid, "RunScriptPlaylist", new Dictionary<string, string>
+                        {
+                            ["paths"] = string.Join("|", scripts)
+                        });
                     }
+                    dispatchedOpenCount++;
                 }
                 catch
                 {

@@ -1143,7 +1143,7 @@ public partial class ArmyQueueViewModel : ObservableRecipient
             Process? process = Process.Start(psi);
             if (process != null)
             {
-                StrongReferenceMessenger.Default.Send(new AddProcessMessage(process, acc.DisplayOrUsername));
+                StrongReferenceMessenger.Default.Send(new AddProcessMessage(process, acc.DisplayOrUsername, suppressWatchdog: true));
             }
 
             return process;

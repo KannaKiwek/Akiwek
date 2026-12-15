@@ -124,6 +124,10 @@ public partial class LauncherViewModel : BotControlViewModelBase, IDisposable
 
     public Task KillAllSkuaProcesses()
     {
+        // Disarm Watchdog & Queue before closing any KannaKiwek client to prevent mid-shutdown relaunches.
+        try { CommunityToolkit.Mvvm.DependencyInjection.Ioc.Default.GetService<ArmyOperationsViewModel>()?.DisarmForIntentionalShutdown(); } catch { }
+        try { CommunityToolkit.Mvvm.DependencyInjection.Ioc.Default.GetService<ArmyQueueViewModel>()?.StopQueueDirect(); } catch { }
+
         // Snapshot on the caller's (UI) thread: IDispatcherService.Invoke only posts, so reading the
         // collection through it from the background task returned an empty list and closed nothing.
         List<ProcessInfo> processes = SkuaProcesses.ToList();
@@ -157,9 +161,33 @@ public partial class LauncherViewModel : BotControlViewModelBase, IDisposable
                     {
                         using Process p = Process.GetProcessById(tab.Pid);
                         if (!p.HasExited)
+                        {
+                            closedPids.Add(tab.Pid);
+                            await ProcessCloser.CloseAsync(p, ProcessCloser.DefaultTimeout);
+                        }
+                    }
+                    catch { }
+                }
+            }
+            catch { }
+
+            // Also close any remaining KannaKiwek processes (such as the parent TabbedHostWindow shell)
+            try
+            {
+                foreach (Process p in Process.GetProcessesByName("KannaKiwek"))
+                {
+                    try
+                    {
+                        if (p.Id == Environment.ProcessId || closedPids.Contains(p.Id))
+                            continue;
+                        if (!p.HasExited)
                             await ProcessCloser.CloseAsync(p, ProcessCloser.DefaultTimeout);
                     }
                     catch { }
+                    finally
+                    {
+                        try { p.Dispose(); } catch { }
+                    }
                 }
             }
             catch { }

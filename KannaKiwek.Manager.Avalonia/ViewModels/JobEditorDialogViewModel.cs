@@ -323,14 +323,19 @@ public partial class JobEditorDialogViewModel : ObservableObject
 
     public List<string> AvailableServers { get; } = new()
     {
-        "Twilly",
         "Artix",
-        "Galanoth",
+        "Yokai (SEA)",
         "Yorumi",
-        "Safiria",
-        "Espada",
         "Gravelyn",
-        "Swordhaven"
+        "Twilly",
+        "Twig",
+        "Galanoth",
+        "Alteon",
+        "Safiria",
+        "Swordhaven",
+        "Sepulchure",
+        "Espada",
+        "Sir Ver"
     };
 
     public ObservableCollection<string> AvailableAccounts { get; }

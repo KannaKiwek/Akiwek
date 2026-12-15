@@ -175,6 +175,7 @@ public sealed class ArmyCoordinatorService : IArmyCoordinatorService
 
     private readonly SemaphoreSlim _commandGate = new(1, 1);
     private CancellationTokenSource? _cts;
+    private CancellationTokenSource? _playlistCts;
     private Task? _loopTask;
     private bool _isRunning;
     private bool _partyListenerHooked;
@@ -321,11 +322,22 @@ public sealed class ArmyCoordinatorService : IArmyCoordinatorService
 
         try { StrongReferenceMessenger.Default.UnregisterAll(this, (int)MessageChannels.GameEvents); } catch { }
         _partyListenerHooked = false;
+        CancelActivePlaylist();
         try { cts?.Cancel(); } catch { }
         try { cts?.Dispose(); } catch { }
         KannaKiwekRustBridge.TryRemoveTelemetry(Environment.ProcessId);
         try { if (File.Exists(SelfPidPath)) File.Delete(SelfPidPath); } catch { }
         try { if (File.Exists(TargetCmdPath(Environment.ProcessId))) File.Delete(TargetCmdPath(Environment.ProcessId)); } catch { }
+    }
+
+    private void CancelActivePlaylist()
+    {
+        CancellationTokenSource? prev = Interlocked.Exchange(ref _playlistCts, null);
+        if (prev != null)
+        {
+            try { prev.Cancel(); } catch { }
+            try { prev.Dispose(); } catch { }
+        }
     }
 
     public List<ArmyMemberTelemetry> ReadLiveMembers()
@@ -388,6 +400,79 @@ public sealed class ArmyCoordinatorService : IArmyCoordinatorService
             Directory.CreateDirectory(LiveDir);
             WriteJsonAtomic(ConfigPath, config);
         });
+    }
+
+    public static void RecordIntentionalUserClose(
+        IEnumerable<string>? usernames,
+        IEnumerable<int>? pids,
+        bool closedEntireHost)
+    {
+        try
+        {
+            using Mutex mutex = new(false, @"Local\KannaKiwek.ArmyCoordinator.ConfigLock");
+            bool acquired = false;
+            try
+            {
+                try { acquired = mutex.WaitOne(1500); }
+                catch (AbandonedMutexException) { acquired = true; }
+
+                ArmySharedConfig cfg = KannaKiwekRustBridge.TryLoadConfig(ConfigPath, out ArmySharedConfig shmCfg)
+                    ? shmCfg
+                    : (ReadJson<ArmySharedConfig>(ConfigPath) ?? new ArmySharedConfig());
+
+                DateTime now = DateTime.UtcNow;
+                if (closedEntireHost)
+                    cfg.AllClientsClosedByUserUtc = now;
+
+                cfg.IntentionallyClosedUsernamesUtc ??= new Dictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase);
+                cfg.IntentionallyClosedPids ??= new List<int>();
+
+                if (usernames != null)
+                {
+                    foreach (string rawUser in usernames)
+                    {
+                        string u = (rawUser ?? string.Empty).Trim();
+                        if (!string.IsNullOrWhiteSpace(u))
+                            cfg.IntentionallyClosedUsernamesUtc[u] = now;
+                    }
+                }
+
+                // Prune closed-username entries older than 30 minutes
+                foreach (string staleKey in cfg.IntentionallyClosedUsernamesUtc
+                    .Where(kv => (now - kv.Value).TotalMinutes > 30)
+                    .Select(kv => kv.Key)
+                    .ToList())
+                {
+                    cfg.IntentionallyClosedUsernamesUtc.Remove(staleKey);
+                }
+
+                if (pids != null)
+                {
+                    foreach (int pid in pids)
+                    {
+                        if (pid <= 0)
+                            continue;
+                        cfg.IntentionallyClosedPids.Remove(pid);
+                        cfg.IntentionallyClosedPids.Add(pid);
+                    }
+                }
+
+                if (cfg.IntentionallyClosedPids.Count > 32)
+                    cfg.IntentionallyClosedPids = cfg.IntentionallyClosedPids.Skip(cfg.IntentionallyClosedPids.Count - 32).ToList();
+
+                KannaKiwekRustBridge.TrySaveConfig(cfg);
+                Directory.CreateDirectory(LiveDir);
+                WriteJsonAtomic(ConfigPath, cfg);
+            }
+            finally
+            {
+                if (acquired)
+                {
+                    try { mutex.ReleaseMutex(); } catch { }
+                }
+            }
+        }
+        catch { }
     }
 
     public void SendBroadcastCommand(string action, Dictionary<string, string>? parameters = null)
@@ -1594,13 +1679,8 @@ public sealed class ArmyCoordinatorService : IArmyCoordinatorService
         if (members.Count == 0)
             return;
 
-        string selfUser = (bot.Player.Username ?? string.Empty).Trim();
-        bool isConfiguredLeader = string.IsNullOrWhiteSpace(config.LeaderUsername)
-            || string.Equals(selfUser, config.LeaderUsername, StringComparison.OrdinalIgnoreCase);
-
         string curLeaderServer = ResolveCurrentServerName(bot);
-        if (isConfiguredLeader
-            && !string.IsNullOrWhiteSpace(curLeaderServer)
+        if (!string.IsNullOrWhiteSpace(curLeaderServer)
             && !string.Equals(config.LeaderServerName, curLeaderServer, StringComparison.OrdinalIgnoreCase))
         {
             config.LeaderServerName = curLeaderServer;
@@ -2522,6 +2602,7 @@ public sealed class ArmyCoordinatorService : IArmyCoordinatorService
                 {
                     if (!bot.Player.Playing)
                         break;
+                    CancelActivePlaylist();
                     SetCommandActivity("Parkir di luar party & room Ultra...");
                     if (bot.Manager.ScriptRunning)
                     {
@@ -2628,6 +2709,7 @@ public sealed class ArmyCoordinatorService : IArmyCoordinatorService
                 }
                 case "RunScript":
                 {
+                    CancelActivePlaylist();
                     string path = p.GetValueOrDefault("path", string.Empty);
                     if (!string.IsNullOrWhiteSpace(path) && File.Exists(path))
                     {
@@ -2644,8 +2726,76 @@ public sealed class ArmyCoordinatorService : IArmyCoordinatorService
                     }
                     break;
                 }
+                case "RunScriptPlaylist":
+                {
+                    CancelActivePlaylist();
+                    string rawPaths = p.GetValueOrDefault("paths", string.Empty);
+                    List<string> scripts = rawPaths
+                        .Split('|', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                        .Where(File.Exists)
+                        .Distinct(StringComparer.OrdinalIgnoreCase)
+                        .ToList();
+
+                    if (scripts.Count == 0)
+                        break;
+
+                    CancellationTokenSource playlistCts = CancellationTokenSource.CreateLinkedTokenSource(token);
+                    CancellationTokenSource? prevCts = Interlocked.Exchange(ref _playlistCts, playlistCts);
+                    try { prevCts?.Cancel(); prevCts?.Dispose(); } catch { }
+
+                    CancellationToken plToken = playlistCts.Token;
+                    _ = Task.Run(async () =>
+                    {
+                        try
+                        {
+                            AppendActivityLog($"[{user}] Menjalankan playlist ({scripts.Count} script)...");
+                            for (int i = 0; i < scripts.Count && !plToken.IsCancellationRequested; i++)
+                            {
+                                string scriptPath = scripts[i];
+                                string scriptFile = Path.GetFileName(scriptPath);
+                                SetCommandActivity($"Playlist {i + 1}/{scripts.Count}: {scriptFile}");
+                                AppendActivityLog($"[{user}] Playlist {i + 1}/{scripts.Count}: {scriptFile}");
+
+                                if (bot.Manager.ScriptRunning)
+                                {
+                                    await bot.Manager.StopScript();
+                                    await Task.Delay(350, plToken);
+                                }
+
+                                bot.Manager.SetLoadedScript(scriptPath);
+                                await bot.Manager.StartScript();
+
+                                // Wait until script actually starts or finishes quickly
+                                int startWait = 0;
+                                while (!plToken.IsCancellationRequested && !bot.Manager.ScriptRunning && startWait < 12)
+                                {
+                                    await Task.Delay(250, plToken);
+                                    startWait++;
+                                }
+
+                                while (!plToken.IsCancellationRequested && bot.Manager.ScriptRunning)
+                                {
+                                    await Task.Delay(750, plToken);
+                                }
+
+                                if (i + 1 < scripts.Count && !plToken.IsCancellationRequested)
+                                    await Task.Delay(500, plToken);
+                            }
+
+                            if (!plToken.IsCancellationRequested)
+                                AppendActivityLog($"[{user}] Playlist selesai ({scripts.Count}/{scripts.Count} script).");
+                        }
+                        catch (OperationCanceledException) { }
+                        catch (Exception ex)
+                        {
+                            AppendActivityLog($"[{user}] Playlist error: {ex.Message}");
+                        }
+                    }, plToken);
+                    break;
+                }
                 case "StopScript":
                 {
+                    CancelActivePlaylist();
                     SetCommandActivity("Menghentikan script...");
                     _carryModeActive = false;
                     _carryTargetUsername = string.Empty;

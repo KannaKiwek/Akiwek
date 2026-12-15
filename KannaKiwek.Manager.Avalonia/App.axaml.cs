@@ -339,6 +339,10 @@ public partial class App : Application
 
     private async void TrayExit_Click(object? sender, EventArgs e)
     {
+        try { Ioc.Default.GetService<ArmyOperationsViewModel>()?.DisarmForIntentionalShutdown(); } catch { }
+        try { Ioc.Default.GetService<ArmyQueueViewModel>()?.StopQueueDirect(); } catch { }
+        try { Ioc.Default.GetService<Skua.Manager.Avalonia.Services.ISchedulerService>()?.Pause(); } catch { }
+
         LauncherViewModel launcher = Ioc.Default.GetRequiredService<LauncherViewModel>();
         // Wait for the clients to close themselves (or be killed) before the manager exits.
         await launcher.KillAllSkuaProcesses();

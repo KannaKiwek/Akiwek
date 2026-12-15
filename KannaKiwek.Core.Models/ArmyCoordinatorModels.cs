@@ -300,6 +300,15 @@ public sealed class ArmySharedConfig
     [JsonPropertyName("UltraClassExpectedUsernames")]
     public List<string> UltraClassExpectedUsernames { get; set; } = new();
 
+    [JsonPropertyName("AllClientsClosedByUserUtc")]
+    public DateTime AllClientsClosedByUserUtc { get; set; }
+
+    [JsonPropertyName("IntentionallyClosedUsernamesUtc")]
+    public Dictionary<string, DateTime> IntentionallyClosedUsernamesUtc { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
+    [JsonPropertyName("IntentionallyClosedPids")]
+    public List<int> IntentionallyClosedPids { get; set; } = new();
+
     [JsonPropertyName("StagedQueueActive")]
     public bool StagedQueueActive { get; set; }
 

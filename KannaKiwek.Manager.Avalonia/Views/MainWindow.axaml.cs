@@ -123,6 +123,10 @@ public partial class MainWindow : Window
     {
         try
         {
+            try { Ioc.Default.GetService<ArmyOperationsViewModel>()?.DisarmForIntentionalShutdown(); } catch { }
+            try { Ioc.Default.GetService<ArmyQueueViewModel>()?.StopQueueDirect(); } catch { }
+            try { Ioc.Default.GetService<Skua.Manager.Avalonia.Services.ISchedulerService>()?.Pause(); } catch { }
+
             LauncherViewModel? launcher = Ioc.Default.GetService<LauncherViewModel>();
             if (launcher != null)
                 await launcher.KillAllSkuaProcesses();

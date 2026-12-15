@@ -135,6 +135,10 @@ public sealed partial class ArmyOperationsViewModel : BotControlViewModelBase, I
         _maxRamMb = _settingsService.Get("ManagerWatchdogMaxRamMb", 750);
         _maxRelaunchesPerHour = _settingsService.Get("ManagerWatchdogMaxRelaunchesPerHour", 5);
 
+        string savedServer = _settingsService.Get("LastServer", "Artix") ?? "Artix";
+        if (AvailableServers.Any(s => string.Equals(s, savedServer, StringComparison.OrdinalIgnoreCase)))
+            _missionServer = AvailableServers.First(s => string.Equals(s, savedServer, StringComparison.OrdinalIgnoreCase));
+
         ArmySharedConfig sharedCfg = ArmyLiveIpcHelper.LoadConfig();
         _privatePartyRoomEnabled = sharedCfg.PrivatePartyRoomEnabled;
         _privatePartyRoomNumber = ArmyLiveIpcHelper.EnsurePartyRoomNumber(sharedCfg);
@@ -161,7 +165,7 @@ public sealed partial class ArmyOperationsViewModel : BotControlViewModelBase, I
 
     public string[] AvailableServers { get; } =
     [
-        "Artix", "Yorumi", "Gravelyn", "Galanoth", "Safiria", "Twilly", "Swordhaven", "Espada", "Sir Ver"
+        "Artix", "Yokai (SEA)", "Yorumi", "Gravelyn", "Twilly", "Twig", "Galanoth", "Alteon", "Safiria", "Swordhaven", "Sepulchure", "Espada", "Sir Ver"
     ];
 
     public string[] MissionKinds { get; } = ["Ultra", "StagedStory", "ScriptCarry"];
@@ -1778,20 +1782,31 @@ public sealed partial class ArmyOperationsViewModel : BotControlViewModelBase, I
         UpdateWatchdogSummary();
     }
 
+    public void DisarmForIntentionalShutdown(bool disableWatchdogToggle = false)
+    {
+        if (disableWatchdogToggle)
+            WatchdogEnabled = false;
+        try { _missionCts?.Cancel(); } catch { }
+        lock (_superviseLock)
+        {
+            foreach (SupervisedTabRow r in SupervisedTabs)
+                r.IntentionallyStopped = true;
+        }
+    }
+
     [RelayCommand]
     private async Task DisarmAndCloseAllAsync()
     {
-        WatchdogEnabled = false;
+        DisarmForIntentionalShutdown(disableWatchdogToggle: true);
         List<SupervisedTabRow> snapshot;
         lock (_superviseLock)
         {
             snapshot = SupervisedTabs.ToList();
-            foreach (SupervisedTabRow r in snapshot)
-                r.IntentionallyStopped = true;
         }
 
         await Task.Run(async () =>
         {
+            HashSet<int> closedPids = [];
             foreach (SupervisedTabRow r in snapshot)
             {
                 try
@@ -1800,10 +1815,36 @@ public sealed partial class ArmyOperationsViewModel : BotControlViewModelBase, I
                     if (p == null && r.Pid > 0)
                         try { p = Process.GetProcessById(r.Pid); } catch { }
                     if (p != null && !p.HasExited)
+                    {
+                        closedPids.Add(p.Id);
                         await ProcessCloser.CloseAsync(p, ProcessCloser.DefaultTimeout);
+                    }
+                    if (r.Pid > 0)
+                        Skua.Core.Models.Native.KannaKiwekRustBridge.TryRemoveTelemetry(r.Pid);
                 }
                 catch { }
             }
+
+            // Close any remaining KannaKiwek processes (including parent TabbedHostWindow shell)
+            try
+            {
+                foreach (Process p in Process.GetProcessesByName("KannaKiwek"))
+                {
+                    try
+                    {
+                        if (p.Id == Environment.ProcessId || closedPids.Contains(p.Id))
+                            continue;
+                        if (!p.HasExited)
+                            await ProcessCloser.CloseAsync(p, ProcessCloser.DefaultTimeout);
+                    }
+                    catch { }
+                    finally
+                    {
+                        try { p.Dispose(); } catch { }
+                    }
+                }
+            }
+            catch { }
         });
 
         Dispatcher.UIThread.Post(() =>
@@ -1817,7 +1858,7 @@ public sealed partial class ArmyOperationsViewModel : BotControlViewModelBase, I
 
     private void OnExternalProcessAdded(AddProcessMessage msg)
     {
-        if (msg.Process == null || string.IsNullOrWhiteSpace(msg.AccountName))
+        if (msg.SuppressWatchdog || msg.Process == null || string.IsNullOrWhiteSpace(msg.AccountName))
             return;
 
         IAccountItemViewModel? matchedAcc = _accountManager.Accounts.FirstOrDefault(a =>
@@ -1826,17 +1867,19 @@ public sealed partial class ArmyOperationsViewModel : BotControlViewModelBase, I
 
         if (matchedAcc != null)
         {
-            // In Tabbed Host mode, spawned --host-instance processes are short-lived Named-Pipe forwarders;
-            // do not overwrite an already-supervised row with the forwarder stub process.
-            if (!string.IsNullOrWhiteSpace(_activeHostInstanceId))
+            // Do not overwrite an actively supervised live row with a newly spawned Named-Pipe forwarder stub.
+            lock (_superviseLock)
             {
-                lock (_superviseLock)
-                {
-                    if (SupervisedTabs.Any(r => string.Equals(r.Username, matchedAcc.Username, StringComparison.OrdinalIgnoreCase)))
-                        return;
-                }
+                SupervisedTabRow? existing = SupervisedTabs.FirstOrDefault(r =>
+                    string.Equals(r.Username, matchedAcc.Username, StringComparison.OrdinalIgnoreCase));
+                if (existing != null && existing.SeenLiveTelemetry && !existing.IntentionallyStopped)
+                    return;
             }
-            EnrollSupervisedAccount(matchedAcc.Username, msg.Process.Id, msg.Process, _activeHostInstanceId, MissionServer);
+
+            // KannaKiwek.exe without --embed always launches via TabbedHostWindow / Named-Pipe forwarder
+            // (which exits in ~0.2s when forwarding to an existing host). Pass pid=0, proc=null so
+            // WatchdogTick binds to the real embedded child PID once live telemetry arrives.
+            EnrollSupervisedAccount(matchedAcc.Username, 0, null, _activeHostInstanceId, MissionServer);
         }
     }
 
@@ -1845,10 +1888,10 @@ public sealed partial class ArmyOperationsViewModel : BotControlViewModelBase, I
         if (string.IsNullOrWhiteSpace(username))
             return false;
 
-        // In Tabbed Host mode, never monitor the short-lived --host-instance forwarder/host stub Process directly;
-        // WatchdogTick will bind to the actual embedded child PID once live telemetry arrives.
-        bool isTabbedMode = !string.IsNullOrWhiteSpace(hostId);
-        Process? trackedProc = isTabbedMode ? null : proc;
+        // Only bind an OS Process directly when called from explicit live-telemetry sync (EnrollLiveTabs).
+        // All freshly spawned KannaKiwek.exe processes are pipe-capable and bind once telemetry arrives.
+        bool hasVerifiedLivePid = pid > 0 && proc != null;
+        Process? trackedProc = hasVerifiedLivePid ? proc : null;
 
         bool isNew = false;
         Dispatcher.UIThread.Post(() =>
@@ -1863,30 +1906,32 @@ public sealed partial class ArmyOperationsViewModel : BotControlViewModelBase, I
                     row = new SupervisedTabRow
                     {
                         Username = username,
-                        Pid = isTabbedMode ? 0 : pid,
+                        Pid = hasVerifiedLivePid ? pid : 0,
                         OsProcess = trackedProc,
                         HostInstanceId = hostId,
                         TargetServer = server,
-                        Status = "Starting",
+                        Status = hasVerifiedLivePid ? "Live" : "Starting",
                         Server = server,
                         SpawnedUtc = DateTime.UtcNow,
-                        SeenLiveTelemetry = false
+                        SeenLiveTelemetry = hasVerifiedLivePid
                     };
                     SupervisedTabs.Add(row);
                     isNew = true;
                 }
                 else
                 {
-                    if (!isTabbedMode)
+                    if (hasVerifiedLivePid)
                     {
                         row.Pid = pid;
-                        if (trackedProc != null)
-                            row.OsProcess = trackedProc;
+                        row.OsProcess = trackedProc;
+                        row.SeenLiveTelemetry = true;
                     }
-                    else if (!row.SeenLiveTelemetry)
+                    else
                     {
+                        row.Pid = 0;
                         row.OsProcess = null;
                         row.SpawnedUtc = DateTime.UtcNow;
+                        row.SeenLiveTelemetry = false;
                     }
                     if (!string.IsNullOrWhiteSpace(hostId))
                         row.HostInstanceId = hostId;
@@ -1963,7 +2008,7 @@ public sealed partial class ArmyOperationsViewModel : BotControlViewModelBase, I
                     catch { }
                 }
             }
-            else if (!row.SeenLiveTelemetry && sinceSpawnSec < (isTabbed ? 75 : 25))
+            else if (!row.SeenLiveTelemetry && sinceSpawnSec < 75)
             {
                 // Startup grace window while TabbedHost spawns embedded child & Flash loads
                 exited = false;
@@ -2014,6 +2059,25 @@ public sealed partial class ArmyOperationsViewModel : BotControlViewModelBase, I
 
             if (!WatchdogEnabled || row.IntentionallyStopped || row.IsRelaunching)
                 continue;
+
+            bool closedWholeHost = cfg.AllClientsClosedByUserUtc > row.SpawnedUtc.AddSeconds(-2);
+            bool closedUser = cfg.IntentionallyClosedUsernamesUtc != null
+                && cfg.IntentionallyClosedUsernamesUtc.TryGetValue(row.Username, out DateTime closedUserUtc)
+                && closedUserUtc > row.SpawnedUtc.AddSeconds(-2);
+            bool closedPid = row.Pid > 0
+                && cfg.IntentionallyClosedPids != null
+                && cfg.IntentionallyClosedPids.Contains(row.Pid);
+            if (exited && (closedWholeHost || closedUser || closedPid))
+            {
+                row.IntentionallyStopped = true;
+                Dispatcher.UIThread.Post(() =>
+                {
+                    row.Status = "Closed by User";
+                    row.Note = "Ditutup manual oleh user";
+                });
+                LogWatchdog($"[Watchdog] {row.Username} ditutup manual oleh user — auto-relaunch dilewati.");
+                continue;
+            }
 
             // 1. RAM Budget Guard (3 consecutive strikes = 9s above MaxRamMb)
             if (!exited && MaxRamMb >= 350 && ramMb > MaxRamMb && !string.Equals(tel?.Status, "Relogging", StringComparison.OrdinalIgnoreCase))
@@ -2075,9 +2139,20 @@ public sealed partial class ArmyOperationsViewModel : BotControlViewModelBase, I
         try
         {
             LogWatchdog($"[Watchdog] {row.Username}: {reason} → auto-relaunch...");
-            if (closeFirst && row.OsProcess != null && !row.OsProcess.HasExited)
+            if (closeFirst)
             {
-                try { await ProcessCloser.CloseAsync(row.OsProcess, ProcessCloser.DefaultTimeout); } catch { }
+                int oldPid = row.Pid;
+                Process? targetProc = row.OsProcess;
+                if ((targetProc == null || targetProc.HasExited) && oldPid > 0)
+                {
+                    try { targetProc = Process.GetProcessById(oldPid); } catch { targetProc = null; }
+                }
+                if (targetProc != null && !targetProc.HasExited)
+                {
+                    try { await ProcessCloser.CloseAsync(targetProc, ProcessCloser.DefaultTimeout); } catch { }
+                }
+                if (oldPid > 0)
+                    Skua.Core.Models.Native.KannaKiwekRustBridge.TryRemoveTelemetry(oldPid);
             }
 
             await Task.Delay(3000);
@@ -2113,13 +2188,12 @@ public sealed partial class ArmyOperationsViewModel : BotControlViewModelBase, I
             Process? newProc = SpawnClientProcess(acc, targetServer, row.HostInstanceId, resumeScript);
             if (newProc != null)
             {
-                bool isTabbed = !string.IsNullOrWhiteSpace(row.HostInstanceId);
                 row.SpawnedUtc = DateTime.UtcNow;
                 row.SeenLiveTelemetry = false;
-                row.OsProcess = isTabbed ? null : newProc;
+                row.OsProcess = null;
                 Dispatcher.UIThread.Post(() =>
                 {
-                    row.Pid = isTabbed ? 0 : newProc.Id;
+                    row.Pid = 0;
                     row.RelaunchCount++;
                     row.Status = "Relaunched";
                     row.Note = $"Restarted {DateTime.Now:HH:mm:ss}";
