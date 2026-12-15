@@ -25,7 +25,7 @@ namespace Skua.Core.Services;
 public sealed class ArmyCoordinatorService : IArmyCoordinatorService
 {
     private static readonly JsonSerializerOptions _jsonOptions = new() { WriteIndented = false };
-    private static readonly TimeSpan StaleThreshold = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan StaleThreshold = TimeSpan.FromSeconds(75);
     private static readonly TimeSpan CommandExpiry = TimeSpan.FromSeconds(30);
 
     private static readonly HashSet<string> PrepSafeMaps = new(StringComparer.OrdinalIgnoreCase)
@@ -223,6 +223,9 @@ public sealed class ArmyCoordinatorService : IArmyCoordinatorService
     private DateTime _lastPartyKeepAliveUtc = DateTime.MinValue;
     private DateTime _lastPartyPacketUtc = DateTime.MinValue;
     private DateTime _lastWrongPartyLeaveUtc = DateTime.MinValue;
+    private DateTime _lastWrongPartyCheckUtc = DateTime.MinValue;
+    private int _wrongPartyConfirmCount;
+    private ArmyMemberTelemetry? _lastTelemetrySnapshot;
     private readonly object _partyStateLock = new();
     private readonly HashSet<string> _packetPartyMembers = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, (DateTime LastInviteUtc, int Attempts)> _peerInviteHistory = new(StringComparer.OrdinalIgnoreCase);
@@ -606,26 +609,45 @@ public sealed class ArmyCoordinatorService : IArmyCoordinatorService
         }
     }
 
+    private static bool IsPlayerInGame(IScriptInterface bot)
+    {
+        try
+        {
+            if (bot.Servers.IsReloginInProgress || bot.Servers.IsLogoutInProgress)
+                return false;
+            return bot.Flash.IsWorldLoaded && (bot.Player.LoggedIn || bot.Player.Playing);
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
     private void Tick(CancellationToken token)
     {
         _tickCount++;
         IScriptInterface bot = _lazyBot.Value;
         ArmySharedConfig config = LoadConfig();
 
+        // Keep SHM heartbeat fresh BEFORE slow commands or Flash COM scans so peer tabs never see false timeouts
+        if (_lastTelemetrySnapshot != null)
+        {
+            _lastTelemetrySnapshot.LastHeartbeatUtc = DateTime.UtcNow;
+            KannaKiwekRustBridge.TryWriteTelemetry(Environment.ProcessId, _lastTelemetrySnapshot);
+        }
+
         ProcessPendingCommands(bot, token);
 
-        bool playing = false;
-        bool worldLoaded = false;
+        bool inGame = false;
         bool relogging = false;
         try
         {
-            playing = bot.Player.Playing;
-            worldLoaded = bot.Flash.IsWorldLoaded;
             relogging = bot.Servers.IsReloginInProgress || bot.Servers.IsLogoutInProgress;
+            inGame = !relogging && bot.Flash.IsWorldLoaded && (bot.Player.LoggedIn || bot.Player.Playing);
         }
         catch { }
 
-        if (playing && worldLoaded && !relogging)
+        if (inGame)
         {
             if (!_partyOnSentThisSession)
             {
@@ -660,6 +682,7 @@ public sealed class ArmyCoordinatorService : IArmyCoordinatorService
             _bankLoadedOnce = false;
             _lastCarryAssistLoggedKey = string.Empty;
             _partyOnSentThisSession = false;
+            _wrongPartyConfirmCount = 0;
             lock (_partyStateLock)
             {
                 _packetPartyMembers.Clear();
@@ -667,14 +690,15 @@ public sealed class ArmyCoordinatorService : IArmyCoordinatorService
             }
         }
 
-        ArmyMemberTelemetry telemetry = BuildTelemetrySnapshot(bot, config, playing, relogging);
+        ArmyMemberTelemetry telemetry = BuildTelemetrySnapshot(bot, config, inGame, relogging);
+        _lastTelemetrySnapshot = telemetry;
         if (!KannaKiwekRustBridge.TryWriteTelemetry(Environment.ProcessId, telemetry))
         {
             Directory.CreateDirectory(LiveDir);
             WriteJsonAtomic(SelfPidPath, telemetry);
         }
 
-        if (playing && IsLeaderTab(bot, config))
+        if (inGame && IsLeaderTab(bot, config))
             EvaluateLeaderGroupAutomation(bot, config);
     }
 
@@ -781,7 +805,7 @@ public sealed class ArmyCoordinatorService : IArmyCoordinatorService
         try
         {
             bankLoaded = bot.Bank.Loaded;
-            if (!bankLoaded && !_bankLoadedOnce)
+            if (!bankLoaded && !_bankLoadedOnce && !bot.Player.InCombat && !bot.Manager.ScriptRunning)
             {
                 _bankLoadedOnce = true;
                 try { bot.Bank.Load(true); } catch { }
@@ -2418,34 +2442,44 @@ public sealed class ArmyCoordinatorService : IArmyCoordinatorService
         return qty;
     }
 
+    private static ArmyMemberTelemetry? ResolveEffectiveLeader(List<ArmyMemberTelemetry> allLive, ArmySharedConfig config)
+    {
+        if (allLive.Count == 0)
+            return null;
+
+        if (!string.IsNullOrWhiteSpace(config.LeaderUsername))
+        {
+            ArmyMemberTelemetry? configured = allLive
+                .Where(m => string.Equals(m.Username, config.LeaderUsername, StringComparison.OrdinalIgnoreCase)
+                            && (m.Playing || (DateTime.UtcNow - m.LastHeartbeatUtc).TotalSeconds < 65))
+                .OrderByDescending(m => m.Playing)
+                .ThenByDescending(m => m.LastHeartbeatUtc)
+                .ThenBy(m => m.Pid)
+                .FirstOrDefault();
+            if (configured != null)
+                return configured;
+        }
+
+        return allLive
+            .Where(m => m.Playing)
+            .OrderBy(m => m.Pid)
+            .FirstOrDefault();
+    }
+
     private bool IsLeaderTab(IScriptInterface bot, ArmySharedConfig config)
     {
         try
         {
             string self = (bot.Player.Username ?? string.Empty).Trim();
             List<ArmyMemberTelemetry> allLive = ReadLiveMembers();
-            List<ArmyMemberTelemetry> playing = allLive.Where(m => m.Playing).ToList();
-
-            if (!string.IsNullOrWhiteSpace(config.LeaderUsername))
+            if (allLive.Count == 0)
             {
-                if (string.Equals(self, config.LeaderUsername, StringComparison.OrdinalIgnoreCase))
-                {
-                    List<ArmyMemberTelemetry> myTabs = playing
-                        .Where(m => string.Equals(m.Username, config.LeaderUsername, StringComparison.OrdinalIgnoreCase))
-                        .ToList();
-                    return myTabs.Count == 0
-                        || myTabs.OrderByDescending(m => m.LastHeartbeatUtc).ThenBy(m => m.Pid).First().Pid == Environment.ProcessId;
-                }
-
-                // Configured leader is someone else: do NOT fall through to PID fallback while that leader is still alive!
-                bool leaderAlive = allLive.Any(m =>
-                    string.Equals(m.Username, config.LeaderUsername, StringComparison.OrdinalIgnoreCase)
-                    && (m.Playing || (DateTime.UtcNow - m.LastHeartbeatUtc).TotalSeconds < 25));
-                if (leaderAlive)
-                    return false;
+                return !string.IsNullOrWhiteSpace(config.LeaderUsername)
+                    && string.Equals(self, config.LeaderUsername, StringComparison.OrdinalIgnoreCase);
             }
 
-            return playing.Count > 0 && playing.Min(m => m.Pid) == Environment.ProcessId;
+            ArmyMemberTelemetry? effective = ResolveEffectiveLeader(allLive, config);
+            return effective != null && effective.Pid == Environment.ProcessId;
         }
         catch
         {
@@ -2600,7 +2634,7 @@ public sealed class ArmyCoordinatorService : IArmyCoordinatorService
                 }
                 case "ParkForUltra":
                 {
-                    if (!bot.Player.Playing)
+                    if (!IsPlayerInGame(bot))
                         break;
                     CancelActivePlaylist();
                     SetCommandActivity("Parkir di luar party & room Ultra...");
@@ -2616,6 +2650,9 @@ public sealed class ArmyCoordinatorService : IArmyCoordinatorService
                         lock (_partyStateLock) { _packetPartyMembers.Clear(); }
                         await Task.Delay(600, token);
                     }
+                    // Wait briefly if currently dead/respawning before joining park map
+                    for (int w = 0; w < 22 && !bot.Player.Alive && !token.IsCancellationRequested; w++)
+                        await Task.Delay(500, token);
                     string parkMap = p.GetValueOrDefault("parkMap", "battleon");
                     if (UltraFourManMaps.Contains(bot.Map.Name ?? string.Empty)
                         || (!string.IsNullOrWhiteSpace(parkMap) && !PrepSafeMaps.Contains(bot.Map.Name ?? string.Empty)))
@@ -2627,7 +2664,7 @@ public sealed class ArmyCoordinatorService : IArmyCoordinatorService
                 }
                 case "PartyInvite":
                 {
-                    if (!bot.Player.Playing)
+                    if (!IsPlayerInGame(bot))
                         break;
                     string targets = p.GetValueOrDefault("targets", string.Empty);
                     string selfUser = (bot.Player.Username ?? string.Empty).Trim();
@@ -3121,7 +3158,8 @@ public sealed class ArmyCoordinatorService : IArmyCoordinatorService
         try
         {
             DateTime now = DateTime.UtcNow;
-            List<ArmyMemberTelemetry> peers = ReadLiveMembers().Where(m => m.Playing).ToList();
+            List<ArmyMemberTelemetry> allLive = ReadLiveMembers();
+            List<ArmyMemberTelemetry> peers = allLive.Where(m => m.Playing).ToList();
             if (peers.Count < 2)
                 return;
 
@@ -3164,14 +3202,21 @@ public sealed class ArmyCoordinatorService : IArmyCoordinatorService
                         _peerInviteHistory.Remove(m);
                 }
 
-                // If newly chosen Leader is still a non-owner member in an old leader's party, leave first
+                // If newly chosen Leader is still a non-owner member in an old leader's party, leave first —
+                // UNLESS that party belongs to the configured Leader who is still present in allLive.
                 if (myPartyId > 0 && !string.IsNullOrWhiteSpace(myPartyOwner)
                     && !string.Equals(myPartyOwner, self, StringComparison.OrdinalIgnoreCase))
                 {
-                    try { bot.Send.Packet("%xt%zm%gp%1%pl%"); } catch { }
-                    _lastPartyPacketUtc = now;
-                    lock (_partyStateLock) { _packetPartyMembers.Clear(); }
-                    return;
+                    bool ownerIsConfiguredLeaderStillLive = !string.IsNullOrWhiteSpace(config.LeaderUsername)
+                        && string.Equals(myPartyOwner, config.LeaderUsername, StringComparison.OrdinalIgnoreCase)
+                        && allLive.Any(m => string.Equals(m.Username, config.LeaderUsername, StringComparison.OrdinalIgnoreCase));
+                    if (!ownerIsConfiguredLeaderStillLive)
+                    {
+                        try { bot.Send.Packet("%xt%zm%gp%1%pl%"); } catch { }
+                        _lastPartyPacketUtc = now;
+                        lock (_partyStateLock) { _packetPartyMembers.Clear(); }
+                        return;
+                    }
                 }
 
                 // When an Ultra 4-man squad is active, remove any 5th+ non-squad member from our party
@@ -3256,28 +3301,40 @@ public sealed class ArmyCoordinatorService : IArmyCoordinatorService
                 return;
             }
 
-            // 1c. Non-Leader: if stuck inside an old/wrong party that doesn't include current Leader, auto-leave once
-            ArmyMemberTelemetry? leader = (!string.IsNullOrWhiteSpace(config.LeaderUsername)
-                ? peers.FirstOrDefault(m => string.Equals(m.Username, config.LeaderUsername, StringComparison.OrdinalIgnoreCase))
-                : null) ?? peers.OrderBy(m => m.Pid).FirstOrDefault();
+            // 1c. Non-Leader: if stuck inside an old/wrong party that doesn't include current Leader,
+            //     confirm across 2 consecutive checks (>=10s apart) with a readable partyOwner before leaving.
+            ArmyMemberTelemetry? leader = ResolveEffectiveLeader(allLive, config);
 
-            if (config.PartyKeepAliveEnabled && leader != null && !string.IsNullOrWhiteSpace(leader.Username)
-                && (now - _lastWrongPartyLeaveUtc).TotalSeconds >= 15)
+            if (config.PartyKeepAliveEnabled && leader != null && !string.IsNullOrWhiteSpace(leader.Username))
             {
                 int myPartyId = GetCurrentPartyId(bot);
-                if (myPartyId > 0)
+                if (myPartyId <= 0)
+                {
+                    _wrongPartyConfirmCount = 0;
+                }
+                else
                 {
                     string myPartyOwner = GetCurrentPartyOwner(bot);
                     HashSet<string> inMyParty = GetCurrentPartyMembers(bot);
-                    bool leaderInMyParty = inMyParty.Contains(leader.Username)
-                        || string.Equals(myPartyOwner, leader.Username, StringComparison.OrdinalIgnoreCase);
+                    bool leaderInMyParty = string.Equals(myPartyOwner, leader.Username, StringComparison.OrdinalIgnoreCase)
+                        || inMyParty.Contains(leader.Username);
 
-                    if (!leaderInMyParty)
+                    if (leaderInMyParty || string.IsNullOrWhiteSpace(myPartyOwner))
                     {
-                        _lastWrongPartyLeaveUtc = now;
-                        lock (_partyStateLock) { _packetPartyMembers.Clear(); }
-                        try { bot.Send.Packet("%xt%zm%gp%1%pl%"); } catch { }
-                        AppendActivityLog($"[{self}] Keluar otomatis dari party lama agar bisa masuk party Leader {leader.Username}.");
+                        _wrongPartyConfirmCount = 0;
+                    }
+                    else if ((now - _lastWrongPartyCheckUtc).TotalSeconds >= 10)
+                    {
+                        _lastWrongPartyCheckUtc = now;
+                        _wrongPartyConfirmCount++;
+                        if (_wrongPartyConfirmCount >= 2 && (now - _lastWrongPartyLeaveUtc).TotalSeconds >= 20)
+                        {
+                            _wrongPartyConfirmCount = 0;
+                            _lastWrongPartyLeaveUtc = now;
+                            lock (_partyStateLock) { _packetPartyMembers.Clear(); }
+                            try { bot.Send.Packet("%xt%zm%gp%1%pl%"); } catch { }
+                            AppendActivityLog($"[{self}] Keluar otomatis dari party lama ({myPartyOwner}) agar bisa masuk party Leader {leader.Username}.");
+                        }
                     }
                 }
             }

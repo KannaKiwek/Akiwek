@@ -33,7 +33,7 @@ public sealed record ManagerUltraPresetSpec(
 public static partial class ArmyLiveIpcHelper
 {
     private static readonly JsonSerializerOptions _jsonOptions = new() { WriteIndented = false };
-    private static readonly TimeSpan StaleThreshold = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan StaleThreshold = TimeSpan.FromSeconds(75);
     private static readonly Mutex _configMutex = new(false, @"Local\KannaKiwek.ArmyCoordinator.ConfigLock");
 
     private static readonly object _questLookupLock = new();
