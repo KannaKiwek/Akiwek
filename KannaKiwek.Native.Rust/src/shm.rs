@@ -12,15 +12,15 @@ use windows_sys::Win32::System::Threading::{
     PROCESS_QUERY_LIMITED_INFORMATION,
 };
 
-const SHM_MAGIC: u64 = 0x4B4B_5255_5354_5632; // "KKRUSTV2"
-const SHM_VERSION: u32 = 2;
+const SHM_MAGIC: u64 = 0x4B4B_5255_5354_5633; // "KKRUSTV3"
+const SHM_VERSION: u32 = 3;
 const STILL_ACTIVE: u32 = 259;
 
 const MAX_MEMBERS: usize = 24;
-const MAX_MEMBER_JSON: usize = 16384;
-const MAX_CONFIG_JSON: usize = 65536;
-const MAX_BROADCAST_JSON: usize = 32768;
-const MAX_TARGET_CMD_JSON: usize = 16384;
+const MAX_MEMBER_JSON: usize = 32768;
+const MAX_CONFIG_JSON: usize = 524288;
+const MAX_BROADCAST_JSON: usize = 65536;
+const MAX_TARGET_CMD_JSON: usize = 65536;
 const MAX_LOG_ENTRIES: usize = 80;
 const MAX_LOG_LINE: usize = 512;
 const MAX_TAB_USER: usize = 64;
@@ -134,7 +134,7 @@ fn init_shm() -> Option<ShmHandle> {
         let size = std::mem::size_of::<ArmyShmRegion>();
         let size_high = ((size as u64) >> 32) as u32;
         let size_low = (size as u64 & 0xFFFF_FFFF) as u32;
-        let map_name = to_wide_null("Local\\KannaKiwek.RustArmyBus.v2");
+        let map_name = to_wide_null("Local\\KannaKiwek.RustArmyBus.v3");
 
         let mapping = CreateFileMappingW(
             INVALID_HANDLE_VALUE,
@@ -308,7 +308,15 @@ pub fn read_config() -> Option<Vec<u8>> {
 }
 
 pub fn write_config(json: &[u8]) -> bool {
-    if json.is_empty() || json.len() > MAX_CONFIG_JSON {
+    if json.is_empty() {
+        return false;
+    }
+    if json.len() > MAX_CONFIG_JSON {
+        let _ = with_shm(|reg| {
+            reg.config_seeded = 0;
+            reg.config_len = 0;
+            reg.total_writes = reg.total_writes.saturating_add(1);
+        });
         return false;
     }
     with_shm(|reg| {

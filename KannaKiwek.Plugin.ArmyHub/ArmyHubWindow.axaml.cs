@@ -760,6 +760,8 @@ public partial class ArmyHubWindow : Window
             if (cfg.CarrySupportEnabled
                 || cfg.CarryTargetUsernames.Count > 0
                 || cfg.StagedQueueActive
+                || cfg.UltraClassQueueActive
+                || cfg.ActiveUltraSquadUsernames.Count > 0
                 || cfg.ReadyCheckActive
                 || cfg.SharedGoalEnabled)
             {
@@ -770,6 +772,11 @@ public partial class ArmyHubWindow : Window
                 cfg.StagedChapters.Clear();
                 cfg.StagedParticipantUsernames.Clear();
                 cfg.StagedExpectedUsernames.Clear();
+                cfg.UltraClassQueueActive = false;
+                cfg.UltraClassQueueDispatchedIndex = -1;
+                cfg.UltraClassSteps.Clear();
+                cfg.ActiveUltraSquadUsernames.Clear();
+                cfg.ActiveUltraPresetId = string.Empty;
                 cfg.CarrySupportEnabled = false;
                 cfg.CarryTargetUsernames.Clear();
                 cfg.CarryActiveFocusUsername = string.Empty;
@@ -1633,6 +1640,10 @@ public partial class ArmyHubWindow : Window
         cfg.StagedQueueName = row.Name;
         cfg.StagedQueueIndex = 0;
         cfg.StagedQueueDispatchedIndex = -1;
+        cfg.UltraClassQueueActive = false;
+        cfg.UltraClassQueueDispatchedIndex = -1;
+        cfg.ActiveUltraSquadUsernames.Clear();
+        cfg.ActiveUltraPresetId = string.Empty;
         cfg.StagedParticipantUsernames = playing
             .Select(m => m.Username)
             .Where(u => !string.IsNullOrWhiteSpace(u))
@@ -1685,6 +1696,10 @@ public partial class ArmyHubWindow : Window
         cfg.StagedQueueActive = false;
         cfg.StagedQueueDispatchedIndex = -1;
         cfg.StagedChapters.Clear();
+        cfg.UltraClassQueueActive = false;
+        cfg.UltraClassQueueDispatchedIndex = -1;
+        cfg.ActiveUltraSquadUsernames.Clear();
+        cfg.ActiveUltraPresetId = string.Empty;
 
         if (cfg.RoomGuardEnabled)
         {
@@ -1781,6 +1796,10 @@ public partial class ArmyHubWindow : Window
 
         bool isSingleRoomCategory = string.Equals(row.Item.Category, "Ultra Bosses", StringComparison.OrdinalIgnoreCase);
         ArmySharedConfig cfg = _coordinator.LoadConfig();
+        cfg.StagedQueueActive = false;
+        cfg.StagedQueueDispatchedIndex = -1;
+        cfg.UltraClassQueueActive = false;
+        cfg.UltraClassQueueDispatchedIndex = -1;
         if (!isSingleRoomCategory)
         {
             cfg.ActiveUltraSquadUsernames.Clear();
@@ -1864,6 +1883,10 @@ public partial class ArmyHubWindow : Window
 
         bool isSingleRoomCategory = string.Equals(row.Item.Category, "Ultra Bosses", StringComparison.OrdinalIgnoreCase);
         ArmySharedConfig cfg = _coordinator.LoadConfig();
+        cfg.StagedQueueActive = false;
+        cfg.StagedQueueDispatchedIndex = -1;
+        cfg.UltraClassQueueActive = false;
+        cfg.UltraClassQueueDispatchedIndex = -1;
         if (!isSingleRoomCategory)
         {
             cfg.ActiveUltraSquadUsernames.Clear();

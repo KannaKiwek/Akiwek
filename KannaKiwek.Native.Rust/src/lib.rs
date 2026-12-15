@@ -4,7 +4,7 @@ mod shm;
 use std::ptr::null_mut;
 use std::slice;
 
-const VERSION_STR: &str = "KannaKiwek Rust Core v1.1.0 (x86_64-msvc • Rayon + Zero-Disk SharedMemory v2)";
+const VERSION_STR: &str = "KannaKiwek Rust Core v1.2.0 (x86_64-msvc • Rayon + Zero-Disk SharedMemory v3)";
 
 unsafe fn alloc_return_buf(bytes: Vec<u8>, out_len: *mut usize) -> *mut u8 {
     if out_len.is_null() {

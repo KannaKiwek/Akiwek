@@ -981,6 +981,8 @@ public sealed partial class ArmyOperationsViewModel : BotControlViewModelBase, I
                 cfg.LeaderUsername = squad[0].Username;
                 cfg.ActiveUltraSquadUsernames.Clear();
                 cfg.ActiveUltraPresetId = string.Empty;
+                cfg.UltraClassQueueActive = false;
+                cfg.UltraClassQueueDispatchedIndex = -1;
                 cfg.RoomGuardEnabled = false;
                 cfg.StagedQueueActive = false;
                 cfg.CarrySupportEnabled = true;
@@ -1141,6 +1143,8 @@ public sealed partial class ArmyOperationsViewModel : BotControlViewModelBase, I
             cfg.StagedQueueName = MissionName;
             cfg.StagedQueueIndex = 0;
             cfg.StagedQueueDispatchedIndex = -1;
+            cfg.UltraClassQueueActive = false;
+            cfg.UltraClassQueueDispatchedIndex = -1;
             cfg.StagedParticipantUsernames = squad.Select(m => m.Username).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
             cfg.StagedExpectedUsernames = (expectedUsernames != null && expectedUsernames.Count > 0
                 ? expectedUsernames
@@ -1185,6 +1189,10 @@ public sealed partial class ArmyOperationsViewModel : BotControlViewModelBase, I
             cfg.LeaderUsername = leader.Username;
             cfg.RoomGuardEnabled = false;
             cfg.StagedQueueActive = false;
+            cfg.UltraClassQueueActive = false;
+            cfg.UltraClassQueueDispatchedIndex = -1;
+            cfg.ActiveUltraSquadUsernames.Clear();
+            cfg.ActiveUltraPresetId = string.Empty;
             cfg.CarrySupportEnabled = true;
             cfg.CarryFocusOneTargetAtATime = true;
             cfg.CarryTaskName = string.IsNullOrWhiteSpace(MissionName) ? Path.GetFileNameWithoutExtension(fullPath) : MissionName;
@@ -1283,6 +1291,10 @@ public sealed partial class ArmyOperationsViewModel : BotControlViewModelBase, I
         cfg.LeaderUsername = involvedLive.FirstOrDefault()?.Username ?? allInvolved[0];
         cfg.RoomGuardEnabled = false;
         cfg.StagedQueueActive = false;
+        cfg.UltraClassQueueActive = false;
+        cfg.UltraClassQueueDispatchedIndex = -1;
+        cfg.ActiveUltraSquadUsernames.Clear();
+        cfg.ActiveUltraPresetId = string.Empty;
         cfg.CarrySupportEnabled = true;
         cfg.CarryFocusOneTargetAtATime = true;
         cfg.CarryTaskName = $"Roadmap: {goalName}";
@@ -1540,6 +1552,8 @@ public sealed partial class ArmyOperationsViewModel : BotControlViewModelBase, I
         scriptCfg.LeaderUsername = leader.Username;
         scriptCfg.RoomGuardEnabled = false;
         scriptCfg.StagedQueueActive = false;
+        scriptCfg.UltraClassQueueActive = false;
+        scriptCfg.UltraClassQueueDispatchedIndex = -1;
         scriptCfg.CarrySupportEnabled = autoPartyAndCarry && squad.Count >= 2;
         scriptCfg.CarryFocusOneTargetAtATime = true;
         scriptCfg.CarryTaskName = string.IsNullOrWhiteSpace(title) ? Path.GetFileNameWithoutExtension(fullScriptPath) : title;
@@ -1606,6 +1620,8 @@ public sealed partial class ArmyOperationsViewModel : BotControlViewModelBase, I
             preCfg.AutoSyncServerWithLeader = true;
             preCfg.RoomGuardEnabled = false;
             preCfg.StagedQueueActive = false;
+            preCfg.UltraClassQueueActive = false;
+            preCfg.UltraClassQueueDispatchedIndex = -1;
             preCfg.ActiveUltraSquadUsernames.Clear();
             preCfg.ActiveUltraPresetId = string.Empty;
             preCfg.PrivatePartyRoomEnabled = PrivatePartyRoomEnabled;
@@ -1792,6 +1808,33 @@ public sealed partial class ArmyOperationsViewModel : BotControlViewModelBase, I
             foreach (SupervisedTabRow r in SupervisedTabs)
                 r.IntentionallyStopped = true;
         }
+    }
+
+    public void MarkIntentionalStopForProcess(string? accountOrLabel, int pid)
+    {
+        List<string> matchedUsers = [];
+        lock (_superviseLock)
+        {
+            foreach (SupervisedTabRow r in SupervisedTabs)
+            {
+                bool pidMatch = pid > 0 && r.Pid == pid;
+                bool nameMatch = !string.IsNullOrWhiteSpace(accountOrLabel)
+                    && string.Equals(r.Username, accountOrLabel.Trim(), StringComparison.OrdinalIgnoreCase);
+                if (pidMatch || nameMatch)
+                {
+                    r.IntentionallyStopped = true;
+                    matchedUsers.Add(r.Username);
+                }
+            }
+        }
+
+        if (!string.IsNullOrWhiteSpace(accountOrLabel) && !matchedUsers.Contains(accountOrLabel.Trim(), StringComparer.OrdinalIgnoreCase))
+            matchedUsers.Add(accountOrLabel.Trim());
+
+        Skua.Core.Services.ArmyCoordinatorService.RecordIntentionalUserClose(
+            matchedUsers,
+            pid > 0 ? new[] { pid } : null,
+            closedEntireHost: false);
     }
 
     [RelayCommand]
@@ -1997,6 +2040,16 @@ public sealed partial class ArmyOperationsViewModel : BotControlViewModelBase, I
             if (freshHeartbeat || reloggingGrace)
             {
                 exited = false;
+                if (row.IntentionallyStopped
+                    && freshHeartbeat
+                    && tel != null
+                    && tel.Pid > 0
+                    && !(cfg.IntentionallyClosedPids?.Contains(tel.Pid) ?? false))
+                {
+                    // User re-opened this account externally (e.g. TabbedHostWindow '+' Quick Launch): resume supervision
+                    row.IntentionallyStopped = false;
+                    row.SpawnedUtc = DateTime.UtcNow;
+                }
                 if (row.OsProcess != null)
                 {
                     try

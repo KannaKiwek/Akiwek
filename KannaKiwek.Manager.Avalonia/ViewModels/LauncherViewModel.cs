@@ -218,6 +218,14 @@ public partial class LauncherViewModel : BotControlViewModelBase, IDisposable
         if (procInfo == null)
             return;
 
+        int targetPid = 0;
+        try { targetPid = procInfo.Process.Id; } catch { }
+        try
+        {
+            Ioc.Default.GetService<ArmyOperationsViewModel>()?.MarkIntentionalStopForProcess(procInfo.AccountName, targetPid);
+        }
+        catch { }
+
         await Task.Run(async () =>
         {
             try
@@ -254,6 +262,7 @@ public partial class LauncherViewModel : BotControlViewModelBase, IDisposable
                 StrongReferenceMessenger.Default.Unregister<AddProcessMessage>(this);
 
                 // Close any remaining processes, killing those that don't exit in time
+                try { Ioc.Default.GetService<ArmyOperationsViewModel>()?.DisarmForIntentionalShutdown(); } catch { }
                 List<ProcessInfo> remaining = SkuaProcesses.ToList();
                 try
                 {
