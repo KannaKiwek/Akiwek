@@ -33,6 +33,57 @@ public sealed class ArmyCoordinatorService : IArmyCoordinatorService
         "alchemyacademy", "spellcraft", "forge", "museum", "battleon", "yulgar", "house", "classhalla", "classhallb", "classhallc"
     };
 
+    private static readonly HashSet<string> UltraFourManMaps = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "ultraezrajal", "ultrawarden", "ultraengineer", "ultratyndarius",
+        "championdrakath", "ultradage", "ultranulgath", "ultradarkon",
+        "ultradrago", "ultraspeaker", "ultragramiel", "astralshrine", "flameusurper"
+    };
+
+    private static bool IsUltraScriptPath(string? scriptPath)
+    {
+        if (string.IsNullOrWhiteSpace(scriptPath))
+            return false;
+        if (scriptPath.Contains(@"\Ultrasv2\", StringComparison.OrdinalIgnoreCase)
+            || scriptPath.Contains("/Ultrasv2/", StringComparison.OrdinalIgnoreCase)
+            || scriptPath.Contains(@"\Ultrasv3\", StringComparison.OrdinalIgnoreCase)
+            || scriptPath.Contains("/Ultrasv3/", StringComparison.OrdinalIgnoreCase))
+            return true;
+        string file = Path.GetFileName(scriptPath);
+        return file.StartsWith("Ultra", StringComparison.OrdinalIgnoreCase)
+            || file.StartsWith("ChampionDrakath", StringComparison.OrdinalIgnoreCase);
+    }
+
+    public static void ClearStaleUltraSyncFiles()
+    {
+        string appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
+        string[] dirs =
+        [
+            Path.Combine(appData, "Skua"),
+            Path.Combine(appData, "Skua", "Options"),
+            ClientFileSources.SkuaDIR,
+            ClientFileSources.SkuaOptionsDIR
+        ];
+
+        foreach (string dir in dirs.Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            if (string.IsNullOrWhiteSpace(dir) || !Directory.Exists(dir))
+                continue;
+            try
+            {
+                foreach (string file in Directory.EnumerateFiles(dir, "*.sync", SearchOption.TopDirectoryOnly))
+                {
+                    try { File.WriteAllText(file, string.Empty); }
+                    catch
+                    {
+                        try { File.Delete(file); } catch { }
+                    }
+                }
+            }
+            catch { }
+        }
+    }
+
     private static readonly string[] TrackedConsumableNames =
     [
         "Scroll of Enrage",
@@ -54,7 +105,7 @@ public sealed class ArmyCoordinatorService : IArmyCoordinatorService
     [
         "Void Highlord",
         "Legion Revenant",
-        "Lord Of Order",
+        "Lord of Order",
         "ArchPaladin",
         "Chaos Avenger",
         "Dragon of Time",
@@ -163,6 +214,11 @@ public sealed class ArmyCoordinatorService : IArmyCoordinatorService
     private string? _cachedPreQuestFarmClass;
     private string? _cachedPreQuestSoloClass;
     private DateTime _lastPartyKeepAliveUtc = DateTime.MinValue;
+    private DateTime _lastPartyPacketUtc = DateTime.MinValue;
+    private DateTime _lastWrongPartyLeaveUtc = DateTime.MinValue;
+    private readonly object _partyStateLock = new();
+    private readonly HashSet<string> _packetPartyMembers = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, (DateTime LastInviteUtc, int Attempts)> _peerInviteHistory = new(StringComparer.OrdinalIgnoreCase);
     private DateTime _lastIdleFollowMoveUtc = DateTime.MinValue;
     private int _idleFollowMoveInFlight;
 
@@ -513,6 +569,11 @@ public sealed class ArmyCoordinatorService : IArmyCoordinatorService
             _bankLoadedOnce = false;
             _lastCarryAssistLoggedKey = string.Empty;
             _partyOnSentThisSession = false;
+            lock (_partyStateLock)
+            {
+                _packetPartyMembers.Clear();
+                _peerInviteHistory.Clear();
+            }
         }
 
         ArmyMemberTelemetry telemetry = BuildTelemetrySnapshot(bot, config, playing, relogging);
@@ -952,6 +1013,24 @@ public sealed class ArmyCoordinatorService : IArmyCoordinatorService
             FollowTargetAndAssist(bot, leader, "Support", isCarry: false);
     }
 
+    private static bool TryGetPerUserCarryGoalItem(ArmySharedConfig config, string? username, out string itemName)
+    {
+        itemName = string.Empty;
+        if (string.IsNullOrWhiteSpace(username) || config.CarryPerUserGoalItems == null || config.CarryPerUserGoalItems.Count == 0)
+            return false;
+
+        foreach (KeyValuePair<string, string> kvp in config.CarryPerUserGoalItems)
+        {
+            if (string.Equals(kvp.Key, username.Trim(), StringComparison.OrdinalIgnoreCase)
+                && !string.IsNullOrWhiteSpace(kvp.Value))
+            {
+                itemName = kvp.Value.Trim();
+                return true;
+            }
+        }
+        return false;
+    }
+
     private static bool HasCompletedCarryGoal(ArmyMemberTelemetry member, ArmySharedConfig config)
     {
         if (config.CarryGoalSlot > 0 && config.CarryGoalSlotValue > 0
@@ -959,6 +1038,12 @@ public sealed class ArmyCoordinatorService : IArmyCoordinatorService
             && slotVal >= config.CarryGoalSlotValue)
         {
             return true;
+        }
+
+        if (TryGetPerUserCarryGoalItem(config, member.Username, out string perUserGoal))
+        {
+            return string.Equals(member.ClassName, perUserGoal, StringComparison.OrdinalIgnoreCase)
+                || member.OwnedKeyItems.Contains(perUserGoal, StringComparer.OrdinalIgnoreCase);
         }
 
         if (!string.IsNullOrWhiteSpace(config.CarryGoalItemName))
@@ -979,15 +1064,19 @@ public sealed class ArmyCoordinatorService : IArmyCoordinatorService
             return true;
         }
 
-        if (!string.IsNullOrWhiteSpace(config.CarryGoalItemName))
+        string goalItem = TryGetPerUserCarryGoalItem(config, bot.Player?.Username, out string perUserGoal)
+            ? perUserGoal
+            : config.CarryGoalItemName;
+
+        if (!string.IsNullOrWhiteSpace(goalItem))
         {
             try
             {
-                if (string.Equals(bot.Player.CurrentClass?.Name, config.CarryGoalItemName, StringComparison.OrdinalIgnoreCase))
+                if (string.Equals(bot.Player.CurrentClass?.Name, goalItem, StringComparison.OrdinalIgnoreCase))
                     return true;
-                if (bot.Inventory.Contains(config.CarryGoalItemName, 1)
-                    || (bot.Bank.Loaded && bot.Bank.Contains(config.CarryGoalItemName, 1))
-                    || _cachedOwnedItems.Contains(config.CarryGoalItemName, StringComparer.OrdinalIgnoreCase))
+                if (bot.Inventory.Contains(goalItem, 1)
+                    || (bot.Bank.Loaded && bot.Bank.Contains(goalItem, 1))
+                    || _cachedOwnedItems.Contains(goalItem, StringComparer.OrdinalIgnoreCase))
                     return true;
             }
             catch { }
@@ -1347,6 +1436,8 @@ public sealed class ArmyCoordinatorService : IArmyCoordinatorService
                 {
                     string taskLabel = config.CarryTaskName;
                     string nextScript = config.CarryNextScriptPath;
+                    string nextUltraPresetId = config.CarryNextUltraPresetId;
+                    List<ArmyRoleAssignment> nextUltraRoles = config.CarryNextUltraRoles?.ToList() ?? [];
                     List<string> nextTargets = config.CarryNextTargetUsernames
                         .Where(u => !string.IsNullOrWhiteSpace(u))
                         .ToList();
@@ -1359,13 +1450,77 @@ public sealed class ArmyCoordinatorService : IArmyCoordinatorService
                     config.CarryGoalSlotValue = 0;
                     config.CarryNextScriptPath = string.Empty;
                     config.CarryNextTargetUsernames.Clear();
+                    config.CarryPerUserGoalItems.Clear();
+                    config.CarryNextUltraPresetId = string.Empty;
+                    config.CarryNextUltraRoles.Clear();
                     SaveConfig(config);
                     AppendActivityLog($"Carry Support '{(string.IsNullOrWhiteSpace(taskLabel) ? "tim" : taskLabel)}' selesai otomatis.");
                     _carryAllIdleSinceUtc = DateTime.MinValue;
 
                     if (!string.IsNullOrWhiteSpace(nextScript) && File.Exists(nextScript))
                     {
-                        if (nextTargets.Count > 0)
+                        bool isNextUltra = !string.IsNullOrWhiteSpace(nextUltraPresetId) || IsUltraScriptPath(nextScript);
+                        if (isNextUltra && nextTargets.Count > 0)
+                        {
+                            List<ArmyMemberTelemetry> nextMembers = members
+                                .Where(m => nextTargets.Contains(m.Username, StringComparer.OrdinalIgnoreCase))
+                                .Take(4)
+                                .ToList();
+
+                            if (nextMembers.Count > 0)
+                            {
+                                List<string> squadNames = nextMembers.Select(m => m.Username).ToList();
+                                ArmyMemberTelemetry ultraLeader = nextMembers.FirstOrDefault(m =>
+                                    !string.IsNullOrWhiteSpace(config.LeaderUsername)
+                                    && string.Equals(m.Username, config.LeaderUsername, StringComparison.OrdinalIgnoreCase))
+                                    ?? nextMembers[0];
+
+                                config.LeaderUsername = ultraLeader.Username;
+                                config.ActiveUltraSquadUsernames = squadNames;
+                                config.ActiveUltraPresetId = nextUltraPresetId;
+                                SaveConfig(config);
+
+                                // Park any 5th+ helper account outside party & Ultra room before starting Ultra!
+                                foreach (ArmyMemberTelemetry extra in members.Where(m => !nextMembers.Any(nm => nm.Pid == m.Pid)))
+                                {
+                                    SendTargetedCommand(extra.Pid, "ParkForUltra", new Dictionary<string, string>
+                                    {
+                                        ["parkMap"] = "battleon"
+                                    });
+                                }
+
+                                ClearStaleUltraSyncFiles();
+
+                                if (nextMembers.Count >= 2)
+                                {
+                                    string inviteTargets = string.Join(",", nextMembers.Where(m => m.Pid != ultraLeader.Pid).Select(m => m.Username));
+                                    if (!string.IsNullOrWhiteSpace(inviteTargets))
+                                        SendTargetedCommand(ultraLeader.Pid, "PartyInvite", new Dictionary<string, string> { ["targets"] = inviteTargets });
+                                }
+
+                                foreach (ArmyMemberTelemetry nm in nextMembers)
+                                {
+                                    ArmyRoleAssignment? role = nextUltraRoles.FirstOrDefault(r =>
+                                        string.Equals(r.AccountUsername, nm.Username, StringComparison.OrdinalIgnoreCase));
+                                    if (role != null)
+                                    {
+                                        SendTargetedCommand(nm.Pid, "ApplyRole", new Dictionary<string, string>
+                                        {
+                                            ["role"] = role.RoleName,
+                                            ["className"] = role.ClassName,
+                                            ["weapon"] = role.WeaponName,
+                                            ["helm"] = role.HelmName,
+                                            ["cape"] = role.CapeName,
+                                            ["potion"] = role.PotionOrScroll,
+                                            ["skillMode"] = role.SkillMode
+                                        });
+                                    }
+                                    SendTargetedCommand(nm.Pid, "RunScript", new Dictionary<string, string> { ["path"] = nextScript });
+                                }
+                                AppendActivityLog($"Semua hero selesai difarming! Transisi Ultra {Path.GetFileName(nextScript)} untuk {nextMembers.Count} akun (akun tambahan diparkir).");
+                            }
+                        }
+                        else if (nextTargets.Count > 0)
                         {
                             List<ArmyMemberTelemetry> nextMembers = members
                                 .Where(m => nextTargets.Contains(m.Username, StringComparer.OrdinalIgnoreCase))
@@ -1393,8 +1548,12 @@ public sealed class ArmyCoordinatorService : IArmyCoordinatorService
 
         DateTime now = DateTime.UtcNow;
 
-        // #8 Coordinated Wipe Reset
+        // #8 Coordinated Wipe Reset (skip during Ultra Boss fights: Ultrasv2/v3 already handle in-room wipe respawn sync)
+        bool anyUltraRunning = config.ActiveUltraSquadUsernames.Count > 0
+            || members.Any(m => IsUltraScriptPath(m.LoadedScriptPath) || UltraFourManMaps.Contains(m.MapName));
+
         if (config.CoordinatedWipeResetEnabled
+            && !anyUltraRunning
             && config.WipeDeathThreshold > 0
             && (now - _lastWipeResetUtc).TotalSeconds >= 30)
         {
@@ -2112,23 +2271,101 @@ public sealed class ArmyCoordinatorService : IArmyCoordinatorService
                     }
                     break;
                 }
+                case "ParkForUltra":
+                {
+                    if (!bot.Player.Playing)
+                        break;
+                    SetCommandActivity("Parkir di luar party & room Ultra...");
+                    if (bot.Manager.ScriptRunning)
+                    {
+                        try { await bot.Manager.StopScript(); } catch { }
+                        await Task.Delay(300, token);
+                    }
+                    if (GetCurrentPartyId(bot) > 0)
+                    {
+                        try { bot.Send.Packet("%xt%zm%gp%1%pl%"); } catch { }
+                        _lastPartyPacketUtc = DateTime.UtcNow;
+                        lock (_partyStateLock) { _packetPartyMembers.Clear(); }
+                        await Task.Delay(600, token);
+                    }
+                    string parkMap = p.GetValueOrDefault("parkMap", "battleon");
+                    if (UltraFourManMaps.Contains(bot.Map.Name ?? string.Empty)
+                        || (!string.IsNullOrWhiteSpace(parkMap) && !PrepSafeMaps.Contains(bot.Map.Name ?? string.Empty)))
+                    {
+                        SafeJoinMap(bot, string.IsNullOrWhiteSpace(parkMap) ? "battleon" : parkMap, 0, "Enter", "Spawn");
+                    }
+                    AppendActivityLog($"[{user}] Diparkir di luar party & room Ultra (kapasitas Ultra maks 4 akun).");
+                    break;
+                }
                 case "PartyInvite":
                 {
                     if (!bot.Player.Playing)
                         break;
                     string targets = p.GetValueOrDefault("targets", string.Empty);
-                    SetCommandActivity("Mengirim Party Invite ke tim...");
-                    AppendActivityLog($"[{user}] Mengirim Party Invite ke {targets}...");
+                    string selfUser = (bot.Player.Username ?? string.Empty).Trim();
+                    ArmySharedConfig partyCfg = LoadConfig();
+
+                    // If this Leader is currently a non-owner inside an old party, leave it first before inviting
+                    int curPid = GetCurrentPartyId(bot);
+                    string curOwner = GetCurrentPartyOwner(bot);
+                    if (curPid > 0 && !string.IsNullOrWhiteSpace(curOwner)
+                        && !string.Equals(curOwner, selfUser, StringComparison.OrdinalIgnoreCase))
+                    {
+                        try { bot.Send.Packet("%xt%zm%gp%1%pl%"); } catch { }
+                        _lastPartyPacketUtc = DateTime.UtcNow;
+                        lock (_partyStateLock) { _packetPartyMembers.Clear(); }
+                        await Task.Delay(2000, token);
+                    }
+                    else if (curPid > 0 && partyCfg.ActiveUltraSquadUsernames.Count > 0)
+                    {
+                        // Kick any non-Ultra extra member still inside this leader's party before inviting the 4-man Ultra squad
+                        HashSet<string> curMembers = GetCurrentPartyMembers(bot);
+                        foreach (string existingMember in curMembers)
+                        {
+                            if (token.IsCancellationRequested)
+                                break;
+                            if (string.Equals(existingMember, selfUser, StringComparison.OrdinalIgnoreCase)
+                                || partyCfg.ActiveUltraSquadUsernames.Contains(existingMember, StringComparer.OrdinalIgnoreCase))
+                                continue;
+
+                            double elapsedMs = (DateTime.UtcNow - _lastPartyPacketUtc).TotalMilliseconds;
+                            if (elapsedMs < 2200)
+                                await Task.Delay((int)Math.Ceiling(2200 - elapsedMs), token);
+
+                            try { bot.Send.Packet($"%xt%zm%gp%1%pk%{existingMember}%"); } catch { }
+                            _lastPartyPacketUtc = DateTime.UtcNow;
+                            lock (_partyStateLock) { _packetPartyMembers.Remove(existingMember); }
+                        }
+                    }
+
+                    List<string> invitedNames = [];
                     foreach (string name in targets.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
                     {
                         if (token.IsCancellationRequested)
                             break;
-                        if (!string.Equals(name, bot.Player.Username, StringComparison.OrdinalIgnoreCase))
-                        {
-                            bot.Send.Packet($"%xt%zm%gp%1%pi%{name}%");
-                            await Task.Delay(350, token);
-                        }
+                        if (string.Equals(name, selfUser, StringComparison.OrdinalIgnoreCase))
+                            continue;
+
+                        HashSet<string> inMyParty = GetCurrentPartyMembers(bot);
+                        if (inMyParty.Contains(name))
+                            continue;
+
+                        // Respect AQW ~2.0s server action cooldown between /pi packets to prevent "Please slow down"
+                        double elapsedMs = (DateTime.UtcNow - _lastPartyPacketUtc).TotalMilliseconds;
+                        if (elapsedMs < 2200)
+                            await Task.Delay((int)Math.Ceiling(2200 - elapsedMs), token);
+
+                        SetCommandActivity($"Mengundang {name} ke Party...");
+                        bot.Send.Packet($"%xt%zm%gp%1%pi%{name}%");
+                        DateTime sentNow = DateTime.UtcNow;
+                        _lastPartyPacketUtc = sentNow;
+                        lock (_partyStateLock)
+                            _peerInviteHistory[name] = (sentNow, 1);
+                        invitedNames.Add(name);
                     }
+
+                    if (invitedNames.Count > 0)
+                        AppendActivityLog($"[{user}] Mengirim Party Invite ke {string.Join(", ", invitedNames)}.");
                     break;
                 }
                 case "ApplyRole":
@@ -2387,7 +2624,9 @@ public sealed class ArmyCoordinatorService : IArmyCoordinatorService
     private void ApplyRoleEquipment(IScriptInterface bot, Dictionary<string, string> p)
     {
         string roleName = p.GetValueOrDefault("role", string.Empty);
-        string className = p.GetValueOrDefault("className", string.Empty);
+        string className = p.GetValueOrDefault("className", string.Empty).Trim();
+        if (string.Equals(className, "Lord Of Order", StringComparison.OrdinalIgnoreCase))
+            className = "Lord of Order";
         string weapon = p.GetValueOrDefault("weapon", string.Empty);
         string helm = p.GetValueOrDefault("helm", string.Empty);
         string cape = p.GetValueOrDefault("cape", string.Empty);
@@ -2399,10 +2638,18 @@ public sealed class ArmyCoordinatorService : IArmyCoordinatorService
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToArray();
 
-        if (!bot.Bank.Loaded)
+        try
         {
-            try { bot.Bank.Load(true); } catch { }
+            if (!bot.Bank.Loaded)
+                bot.Bank.Load(true);
+            int bankWait = 0;
+            while (bot.Bank.Items.Count == 0 && bankWait < 10)
+            {
+                Thread.Sleep(250);
+                bankWait++;
+            }
         }
+        catch { }
 
         if (string.IsNullOrWhiteSpace(weapon))
         {
@@ -2461,7 +2708,10 @@ public sealed class ArmyCoordinatorService : IArmyCoordinatorService
         {
             try
             {
-                bot.Skills.LoadAdvanced(className, skillMode, autoEquip: true);
+                string resolvedMode = string.IsNullOrWhiteSpace(skillMode) || string.Equals(skillMode, "Base", StringComparison.OrdinalIgnoreCase)
+                    ? ResolveOptimalSkillMode(className, "Solo")
+                    : skillMode;
+                bot.Skills.LoadAdvanced(className, resolvedMode, autoEquip: true);
             }
             catch { }
         }
@@ -2490,28 +2740,153 @@ public sealed class ArmyCoordinatorService : IArmyCoordinatorService
                 catch { }
             }
 
-            // 1. Leader periodically re-invites squad peers on the same server so relogged tabs stay in /party
-            if (config.PartyKeepAliveEnabled && IsLeaderTab(bot, config))
+            string self = (bot.Player.Username ?? string.Empty).Trim();
+            bool hasUltraSquadRestriction = config.ActiveUltraSquadUsernames.Count > 0;
+            bool selfInUltraSquad = !hasUltraSquadRestriction
+                || config.ActiveUltraSquadUsernames.Contains(self, StringComparer.OrdinalIgnoreCase);
+
+            // 1. Leader smart Party Keep-Alive: ONLY invites missing peers (never already-in-party members)
+            //    and sends at most 1 invite every 6s to guarantee zero "Please slow down" rate-limit spam!
+            if (IsLeaderTab(bot, config))
             {
-                if ((now - _lastPartyKeepAliveUtc).TotalSeconds >= 25)
+                if (!config.PartyKeepAliveEnabled)
+                    return;
+
+                if ((now - _lastPartyKeepAliveUtc).TotalSeconds < 6 || (now - _lastPartyPacketUtc).TotalSeconds < 3.0)
+                    return;
+                _lastPartyKeepAliveUtc = now;
+
+                int myPartyId = GetCurrentPartyId(bot);
+                string myPartyOwner = GetCurrentPartyOwner(bot);
+                HashSet<string> inMyParty = GetCurrentPartyMembers(bot);
+
+                // Clear invite backoff for anyone who is confirmed inside our party
+                lock (_partyStateLock)
                 {
-                    _lastPartyKeepAliveUtc = now;
-                    string myServer = ResolveCurrentServerName(bot);
-                    string self = bot.Player.Username ?? string.Empty;
-                    foreach (ArmyMemberTelemetry peer in peers)
+                    foreach (string m in inMyParty)
+                        _peerInviteHistory.Remove(m);
+                }
+
+                // If newly chosen Leader is still a non-owner member in an old leader's party, leave first
+                if (myPartyId > 0 && !string.IsNullOrWhiteSpace(myPartyOwner)
+                    && !string.Equals(myPartyOwner, self, StringComparison.OrdinalIgnoreCase))
+                {
+                    try { bot.Send.Packet("%xt%zm%gp%1%pl%"); } catch { }
+                    _lastPartyPacketUtc = now;
+                    lock (_partyStateLock) { _packetPartyMembers.Clear(); }
+                    return;
+                }
+
+                // When an Ultra 4-man squad is active, remove any 5th+ non-squad member from our party
+                if (hasUltraSquadRestriction && myPartyId > 0)
+                {
+                    string? nonSquadMember = inMyParty.FirstOrDefault(m =>
+                        !string.Equals(m, self, StringComparison.OrdinalIgnoreCase)
+                        && !config.ActiveUltraSquadUsernames.Contains(m, StringComparer.OrdinalIgnoreCase));
+                    if (!string.IsNullOrWhiteSpace(nonSquadMember))
                     {
-                        if (string.Equals(peer.Username, self, StringComparison.OrdinalIgnoreCase))
-                            continue;
-                        if (!string.IsNullOrWhiteSpace(myServer) && !string.IsNullOrWhiteSpace(peer.ServerName)
-                            && !string.Equals(myServer, peer.ServerName, StringComparison.OrdinalIgnoreCase))
-                            continue;
-                        try { bot.Send.Packet($"%xt%zm%gp%1%pi%{peer.Username}%"); } catch { }
+                        try { bot.Send.Packet($"%xt%zm%gp%1%pk%{nonSquadMember}%"); } catch { }
+                        _lastPartyPacketUtc = now;
+                        lock (_partyStateLock) { _packetPartyMembers.Remove(nonSquadMember); }
+                        return;
                     }
+                }
+
+                string myServer = ResolveCurrentServerName(bot);
+                ArmyMemberTelemetry? nextToInvite = null;
+                int nextAttempts = 0;
+
+                foreach (ArmyMemberTelemetry peer in peers)
+                {
+                    if (string.IsNullOrWhiteSpace(peer.Username)
+                        || string.Equals(peer.Username, self, StringComparison.OrdinalIgnoreCase))
+                        continue;
+                    if (hasUltraSquadRestriction
+                        && !config.ActiveUltraSquadUsernames.Contains(peer.Username, StringComparer.OrdinalIgnoreCase))
+                        continue;
+                    if (!string.IsNullOrWhiteSpace(myServer) && !string.IsNullOrWhiteSpace(peer.ServerName)
+                        && !string.Equals(myServer, peer.ServerName, StringComparison.OrdinalIgnoreCase))
+                        continue;
+
+                    // Skip if already in our party!
+                    if (inMyParty.Contains(peer.Username))
+                        continue;
+
+                    bool onCooldown = false;
+                    int attempts = 0;
+                    lock (_partyStateLock)
+                    {
+                        if (_peerInviteHistory.TryGetValue(peer.Username, out var hist))
+                        {
+                            attempts = hist.Attempts;
+                            double waitSec = attempts >= 2 ? 60.0 : 25.0;
+                            if ((now - hist.LastInviteUtc).TotalSeconds < waitSec)
+                                onCooldown = true;
+                        }
+                    }
+                    if (onCooldown)
+                        continue;
+
+                    nextToInvite = peer;
+                    nextAttempts = attempts + 1;
+                    break;
+                }
+
+                if (nextToInvite != null)
+                {
+                    try
+                    {
+                        bot.Send.Packet($"%xt%zm%gp%1%pi%{nextToInvite.Username}%");
+                        _lastPartyPacketUtc = now;
+                        lock (_partyStateLock)
+                            _peerInviteHistory[nextToInvite.Username] = (now, nextAttempts);
+                    }
+                    catch { }
                 }
                 return;
             }
 
+            // 1b. Non-Leader: if parked outside active 4-man Ultra squad, leave Ultra party & never chase into Ultra room
+            if (!selfInUltraSquad)
+            {
+                if ((now - _lastWrongPartyLeaveUtc).TotalSeconds >= 15 && GetCurrentPartyId(bot) > 0)
+                {
+                    _lastWrongPartyLeaveUtc = now;
+                    lock (_partyStateLock) { _packetPartyMembers.Clear(); }
+                    try { bot.Send.Packet("%xt%zm%gp%1%pl%"); } catch { }
+                    AppendActivityLog($"[{self}] Keluar dari party karena sedang parkir di luar squad Ultra 4-pemain.");
+                }
+                return;
+            }
+
+            // 1c. Non-Leader: if stuck inside an old/wrong party that doesn't include current Leader, auto-leave once
+            ArmyMemberTelemetry? leader = (!string.IsNullOrWhiteSpace(config.LeaderUsername)
+                ? peers.FirstOrDefault(m => string.Equals(m.Username, config.LeaderUsername, StringComparison.OrdinalIgnoreCase))
+                : null) ?? peers.OrderBy(m => m.Pid).FirstOrDefault();
+
+            if (config.PartyKeepAliveEnabled && leader != null && !string.IsNullOrWhiteSpace(leader.Username)
+                && (now - _lastWrongPartyLeaveUtc).TotalSeconds >= 15)
+            {
+                int myPartyId = GetCurrentPartyId(bot);
+                if (myPartyId > 0)
+                {
+                    string myPartyOwner = GetCurrentPartyOwner(bot);
+                    HashSet<string> inMyParty = GetCurrentPartyMembers(bot);
+                    bool leaderInMyParty = inMyParty.Contains(leader.Username)
+                        || string.Equals(myPartyOwner, leader.Username, StringComparison.OrdinalIgnoreCase);
+
+                    if (!leaderInMyParty)
+                    {
+                        _lastWrongPartyLeaveUtc = now;
+                        lock (_partyStateLock) { _packetPartyMembers.Clear(); }
+                        try { bot.Send.Packet("%xt%zm%gp%1%pl%"); } catch { }
+                        AppendActivityLog($"[{self}] Keluar otomatis dari party lama agar bisa masuk party Leader {leader.Username}.");
+                    }
+                }
+            }
+
             // 2. Idle non-leader members follow Leader's map/room/cell and assist combat
+            //    NEVER follow Leader into 4-player Ultra Boss maps or while Leader is running an Ultra script!
             if (!config.FollowLeaderWhenIdle || _carryModeActive || _supportModeActive || _activeCommandBusy)
                 return;
 
@@ -2520,14 +2895,12 @@ public sealed class ArmyCoordinatorService : IArmyCoordinatorService
             if (running || bot.Map.Loading)
                 return;
 
-            ArmyMemberTelemetry? leader = (!string.IsNullOrWhiteSpace(config.LeaderUsername)
-                ? peers.FirstOrDefault(m => string.Equals(m.Username, config.LeaderUsername, StringComparison.OrdinalIgnoreCase))
-                : null) ?? peers.OrderBy(m => m.Pid).FirstOrDefault();
-
             if (leader == null || leader.Pid == Environment.ProcessId || string.IsNullOrWhiteSpace(leader.MapName))
                 return;
 
-            if (PrepSafeMaps.Contains(leader.MapName))
+            if (PrepSafeMaps.Contains(leader.MapName)
+                || UltraFourManMaps.Contains(leader.MapName)
+                || IsUltraScriptPath(leader.LoadedScriptPath))
                 return;
 
             string selfServer = ResolveCurrentServerName(bot);
@@ -2591,7 +2964,12 @@ public sealed class ArmyCoordinatorService : IArmyCoordinatorService
                 bot.Options.PrivateRooms = config.PrivatePartyRoomEnabled;
                 bot.Options.PrivateNumber = config.PrivatePartyRoomEnabled ? partyRoom : 0;
                 if (config.PartyAntiLagEnabled)
+                {
                     bot.Options.LagKiller = true;
+                    bot.Options.DisableFX = true;
+                    bot.Options.OptimizePlayers = true;
+                    bot.Options.SkipCutscenes = true;
+                }
             }
             catch { }
 
@@ -2609,6 +2987,39 @@ public sealed class ArmyCoordinatorService : IArmyCoordinatorService
                 playerLevel = Math.Max(1, bot.Player.Level);
             }
             catch { }
+
+            bool isUltraScript = IsUltraScriptPath(scriptPath);
+            if (isUltraScript)
+            {
+                // Preserve exact Ultra role class equipped by ApplyRole / Ultra .cfg — never overwrite with generic Solo class!
+                try
+                {
+                    if (!bot.Bank.Loaded)
+                        bot.Bank.Load(true);
+                    int bankWait = 0;
+                    while (bot.Bank.Items.Count == 0 && bankWait < 10)
+                    {
+                        Thread.Sleep(250);
+                        bankWait++;
+                    }
+                }
+                catch { }
+
+                string? currentRoleClass = bot.Player.CurrentClass?.Name;
+                if (!string.IsNullOrWhiteSpace(currentRoleClass))
+                {
+                    try
+                    {
+                        EnsureSlotEquipped(bot, ItemCategory.Helm);
+                        EnsureSlotEquipped(bot, ItemCategory.Cape);
+                        SmartEnhanceClassItem(bot, currentRoleClass, playerLevel, isMember);
+                        string ultraMode = ResolveOptimalSkillMode(currentRoleClass, "Solo");
+                        bot.Skills.LoadAdvanced(currentRoleClass, ultraMode, autoEquip: true);
+                    }
+                    catch { }
+                }
+                return;
+            }
 
             bool isBossScript = !string.IsNullOrWhiteSpace(scriptPath)
                 && (scriptPath.Contains("Ultra", StringComparison.OrdinalIgnoreCase)
@@ -3233,6 +3644,91 @@ public sealed class ArmyCoordinatorService : IArmyCoordinatorService
         catch { }
     }
 
+    private static int GetCurrentPartyId(IScriptInterface bot)
+    {
+        try { return bot.Flash.GetGameObject<int>("world.partyID", 0); }
+        catch { return 0; }
+    }
+
+    private static string GetCurrentPartyOwner(IScriptInterface bot)
+    {
+        try
+        {
+            string raw = (bot.Flash.GetGameObject<string>("world.partyOwner") ?? string.Empty).Trim().Trim('"');
+            return string.Equals(raw, "null", StringComparison.OrdinalIgnoreCase) ? string.Empty : raw;
+        }
+        catch { return string.Empty; }
+    }
+
+    private HashSet<string> GetCurrentPartyMembers(IScriptInterface bot)
+    {
+        HashSet<string> set = new(StringComparer.OrdinalIgnoreCase);
+        try
+        {
+            string self = (bot.Player.Username ?? string.Empty).Trim();
+            if (!string.IsNullOrWhiteSpace(self))
+                set.Add(self);
+
+            int partyId = GetCurrentPartyId(bot);
+            string owner = GetCurrentPartyOwner(bot);
+            if (partyId > 0 && !string.IsNullOrWhiteSpace(owner))
+                set.Add(owner);
+
+            string? raw = bot.Flash.GetGameObject("world.partyMembers");
+            if (!string.IsNullOrWhiteSpace(raw) && !string.Equals(raw, "null", StringComparison.OrdinalIgnoreCase))
+            {
+                using JsonDocument doc = JsonDocument.Parse(raw);
+                if (doc.RootElement.ValueKind == JsonValueKind.Array)
+                {
+                    foreach (JsonElement el in doc.RootElement.EnumerateArray())
+                    {
+                        if (el.ValueKind == JsonValueKind.String)
+                        {
+                            string? u = el.GetString()?.Trim();
+                            if (!string.IsNullOrWhiteSpace(u))
+                                set.Add(u);
+                        }
+                        else if (el.ValueKind == JsonValueKind.Object)
+                        {
+                            foreach (string key in new[] { "unm", "sName", "strUsername", "username" })
+                            {
+                                if (el.TryGetProperty(key, out JsonElement prop) && prop.ValueKind == JsonValueKind.String)
+                                {
+                                    string? u = prop.GetString()?.Trim();
+                                    if (!string.IsNullOrWhiteSpace(u))
+                                        set.Add(u);
+                                }
+                            }
+                        }
+                    }
+                }
+                else if (doc.RootElement.ValueKind == JsonValueKind.Object)
+                {
+                    foreach (JsonProperty prop in doc.RootElement.EnumerateObject())
+                    {
+                        if (!string.IsNullOrWhiteSpace(prop.Name))
+                            set.Add(prop.Name.Trim());
+                    }
+                }
+            }
+
+            lock (_partyStateLock)
+            {
+                if (partyId > 0)
+                {
+                    foreach (string u in _packetPartyMembers)
+                        set.Add(u);
+                }
+                else if (set.Count <= 1)
+                {
+                    _packetPartyMembers.Clear();
+                }
+            }
+        }
+        catch { }
+        return set;
+    }
+
     private void OnExtensionPacketForParty(dynamic packet)
     {
         if (!_isRunning || packet == null)
@@ -3263,8 +3759,72 @@ public sealed class ArmyCoordinatorService : IArmyCoordinatorService
                 if (_knownPeerUsernames.Contains(owner))
                 {
                     _lazyBot.Value.Send.Packet($"%xt%zm%gp%1%pa%{pidStr}%");
+                    lock (_partyStateLock)
+                    {
+                        if (!string.IsNullOrWhiteSpace(owner))
+                            _packetPartyMembers.Add(owner);
+                    }
                     _lazyLogger.Value.ScriptLog($"[Army Party] Auto-accepted party invite from {owner}.");
                     AppendActivityLog($"[{(_lazyBot.Value.Player.Username ?? "Tab")}] Auto-accept party dari {owner}.");
+                }
+            }
+            else if (string.Equals(cmd, "pa", StringComparison.OrdinalIgnoreCase)
+                     || string.Equals(cmd, "pc", StringComparison.OrdinalIgnoreCase))
+            {
+                lock (_partyStateLock)
+                {
+                    string owner = ((data != null ? Convert.ToString(data.owner) : null) ?? string.Empty).Trim();
+                    string unm = ((data != null ? Convert.ToString(data.unm) : null) ?? string.Empty).Trim();
+                    if (!string.IsNullOrWhiteSpace(owner))
+                    {
+                        _packetPartyMembers.Add(owner);
+                        _peerInviteHistory.Remove(owner);
+                    }
+                    if (!string.IsNullOrWhiteSpace(unm))
+                    {
+                        _packetPartyMembers.Add(unm);
+                        _peerInviteHistory.Remove(unm);
+                    }
+                    if (data != null && data.ul != null)
+                    {
+                        foreach (dynamic item in data.ul)
+                        {
+                            string u = (Convert.ToString(item) ?? string.Empty).Trim();
+                            if (!string.IsNullOrWhiteSpace(u))
+                            {
+                                _packetPartyMembers.Add(u);
+                                _peerInviteHistory.Remove(u);
+                            }
+                        }
+                    }
+                }
+            }
+            else if (string.Equals(cmd, "pr", StringComparison.OrdinalIgnoreCase)
+                     || string.Equals(cmd, "pk", StringComparison.OrdinalIgnoreCase))
+            {
+                string unm = ((data != null ? Convert.ToString(data.unm) : null) ?? string.Empty).Trim();
+                string self = (_lazyBot.Value.Player.Username ?? string.Empty).Trim();
+                lock (_partyStateLock)
+                {
+                    if (string.Equals(unm, self, StringComparison.OrdinalIgnoreCase))
+                    {
+                        _packetPartyMembers.Clear();
+                        _peerInviteHistory.Clear();
+                    }
+                    else if (!string.IsNullOrWhiteSpace(unm))
+                    {
+                        _packetPartyMembers.Remove(unm);
+                        _peerInviteHistory.Remove(unm);
+                    }
+                }
+            }
+            else if (string.Equals(cmd, "pl", StringComparison.OrdinalIgnoreCase)
+                     || string.Equals(cmd, "pd", StringComparison.OrdinalIgnoreCase))
+            {
+                lock (_partyStateLock)
+                {
+                    _packetPartyMembers.Clear();
+                    _peerInviteHistory.Clear();
                 }
             }
             else if (string.Equals(cmd, "ps", StringComparison.OrdinalIgnoreCase))

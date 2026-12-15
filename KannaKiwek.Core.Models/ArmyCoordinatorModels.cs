@@ -264,6 +264,21 @@ public sealed class ArmySharedConfig
     [JsonPropertyName("CarryNextTargetUsernames")]
     public List<string> CarryNextTargetUsernames { get; set; } = new();
 
+    [JsonPropertyName("CarryPerUserGoalItems")]
+    public Dictionary<string, string> CarryPerUserGoalItems { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
+    [JsonPropertyName("CarryNextUltraPresetId")]
+    public string CarryNextUltraPresetId { get; set; } = string.Empty;
+
+    [JsonPropertyName("CarryNextUltraRoles")]
+    public List<ArmyRoleAssignment> CarryNextUltraRoles { get; set; } = new();
+
+    [JsonPropertyName("ActiveUltraSquadUsernames")]
+    public List<string> ActiveUltraSquadUsernames { get; set; } = new();
+
+    [JsonPropertyName("ActiveUltraPresetId")]
+    public string ActiveUltraPresetId { get; set; } = string.Empty;
+
     [JsonPropertyName("StagedQueueActive")]
     public bool StagedQueueActive { get; set; }
 

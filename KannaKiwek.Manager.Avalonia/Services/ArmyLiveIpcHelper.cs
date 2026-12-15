@@ -72,16 +72,84 @@ public static partial class ArmyLiveIpcHelper
             "UltraDailies",
             @"Ultrasv2\UltraDailies.cs",
             [
-                ["ArchPaladin", "Lord Of Order", "StoneCrusher"],
-                ["Lord Of Order", "StoneCrusher", "ArchPaladin"],
+                ["ArchPaladin", "Lord of Order", "StoneCrusher"],
+                ["Lord of Order", "StoneCrusher", "ArchPaladin"],
                 ["StoneCrusher", "Legion Revenant", "LightCaster", "Dragon of Time"],
                 _genericF2pDps
             ],
             [
                 ("Warden T1 / Tyn T1", "ArchPaladin", "Scroll of Enrage"),
-                ("Tyn T2 / Support", "Lord Of Order", "Fate Tonic"),
+                ("Tyn T2 / Support", "Lord of Order", "Fate Tonic"),
                 ("Warden T2 / Ball1 T", "StoneCrusher", "Scroll of Enrage"),
                 ("Ball2 / Burst DPS", "King's Echo", "Potent Battle Elixir")
+            ]),
+        new(
+            "ultra_ezrajal",
+            "Ultra Ezrajal Daily (4-Man F2P)",
+            "UltraEzrajal-v2",
+            @"Ultrasv2\UltraEzrajalv2.cs",
+            [
+                ["ArchPaladin", "Lord of Order"],
+                ["Lord of Order", "StoneCrusher", "LightCaster"],
+                ["StoneCrusher", "Legion Revenant"],
+                _genericF2pDps
+            ],
+            [
+                ("Heal / Seal", "ArchPaladin", "Potent Battle Elixir"),
+                ("Support / Buff", "Lord of Order", "Fate Tonic"),
+                ("Support / Haste", "StoneCrusher", "Sage Tonic"),
+                ("Main DPS", "King's Echo", "Potent Malevolence Elixir")
+            ]),
+        new(
+            "ultra_warden",
+            "Ultra Warden Daily (4-Man F2P)",
+            "UltraWarden-v2",
+            @"Ultrasv2\UltraWardenv2.cs",
+            [
+                ["ArchPaladin", "Legion Revenant", "Chaos Avenger"],
+                ["StoneCrusher", "Lord of Order", "ArchPaladin"],
+                ["Lord of Order", "LightCaster", "StoneCrusher"],
+                _genericF2pDps
+            ],
+            [
+                ("Taunter 1 (0s)", "ArchPaladin", "Scroll of Enrage"),
+                ("Taunter 2 (5s)", "StoneCrusher", "Scroll of Enrage"),
+                ("Support / Buff", "Lord of Order", "Fate Tonic"),
+                ("Main DPS", "King's Echo", "Potent Malevolence Elixir")
+            ]),
+        new(
+            "ultra_engineer",
+            "Ultra Engineer Daily (4-Man F2P)",
+            "UltraEngineer-v2",
+            @"Ultrasv2\UltraEngineerv2.cs",
+            [
+                ["Legion Revenant", "ArchPaladin", "Blaze Binder"],
+                ["Lord of Order", "StoneCrusher"],
+                ["ArchPaladin", "Verus DoomKnight", "Chaos Avenger"],
+                _genericF2pDps
+            ],
+            [
+                ("AOE / Decay", "Legion Revenant", "Potent Malevolence Elixir"),
+                ("Support / Buff", "Lord of Order", "Fate Tonic"),
+                ("Heal / Seal", "ArchPaladin", "Potent Battle Elixir"),
+                ("Burst DPS", "King's Echo", "Potent Battle Elixir")
+            ]),
+        new(
+            "ultra_tyndarius",
+            "Ultra Avatar Tyndarius Daily (4-Man F2P)",
+            "UltraAvatarTyndarius-v2",
+            @"Ultrasv2\UltraAvatarTyndariusv2.cs",
+            [
+                ["ArchPaladin", "Legion Revenant"],
+                ["StoneCrusher", "Legion Revenant", "Chaos Avenger"],
+                ["Lord of Order", "StoneCrusher"],
+                _genericF2pDps
+            ],
+            [
+                ("Boss Taunt 1", "ArchPaladin", "Scroll of Enrage"),
+                ("Ball 1 Taunter", "StoneCrusher", "Scroll of Enrage"),
+                ("Boss Taunt 2", "Lord of Order", "Scroll of Enrage"),
+                ("Ball 2 / DPS", "King's Echo", "Potent Battle Elixir")
             ]),
         new(
             "ultra_speaker",
@@ -89,13 +157,13 @@ public static partial class ArmyLiveIpcHelper
             "UltraSpeaker-v2",
             @"Ultrasv2\UltraSpeakerv2.cs",
             [
-                ["Lord Of Order", "ArchPaladin"],
+                ["Lord of Order", "ArchPaladin"],
                 ["StoneCrusher", "Legion Revenant", "ArchPaladin"],
                 ["ArchPaladin", "Legion Revenant", "Verus DoomKnight"],
                 ["Verus DoomKnight", "Legion Revenant", "Chaos Avenger", "King's Echo", "Void Highlord"]
             ],
             [
-                ("Taunt 1 (0s)", "Lord Of Order", "Scroll of Enrage"),
+                ("Taunt 1 (0s)", "Lord of Order", "Scroll of Enrage"),
                 ("Taunt 2 (4s)", "StoneCrusher", "Scroll of Enrage"),
                 ("Taunt 3 (8s)", "ArchPaladin", "Scroll of Enrage"),
                 ("Main DPS / Debuff", "Verus DoomKnight", "Potent Battle Elixir")
@@ -107,13 +175,13 @@ public static partial class ArmyLiveIpcHelper
             @"Ultrasv2\ChampionDrakathv2.cs",
             [
                 ["ArchPaladin", "Chaos Avenger"],
-                ["Lord Of Order", "StoneCrusher"],
+                ["Lord of Order", "StoneCrusher"],
                 ["StoneCrusher", "Legion Revenant", "Verus DoomKnight"],
                 ["King's Echo", "Legion Revenant", "Void Highlord", "Dragon of Time"]
             ],
             [
                 ("Taunter 1 (Primary)", "ArchPaladin", "Scroll of Enrage"),
-                ("Taunter 2 (Support)", "Lord Of Order", "Scroll of Enrage"),
+                ("Taunter 2 (Support)", "Lord of Order", "Scroll of Enrage"),
                 ("Taunter 3", "StoneCrusher", "Scroll of Enrage"),
                 ("Burst DPS", "Legion Revenant", "Potent Malevolence Elixir")
             ]),
@@ -142,13 +210,13 @@ public static partial class ArmyLiveIpcHelper
             [
                 ["Legion Revenant", "Chaos Avenger", "ArchPaladin"],
                 ["ArchPaladin", "Verus DoomKnight", "StoneCrusher"],
-                ["Lord Of Order", "StoneCrusher"],
+                ["Lord of Order", "StoneCrusher"],
                 _genericF2pDps
             ],
             [
                 ("Loop Taunt 1", "Legion Revenant", "Scroll of Enrage"),
                 ("Loop Taunt 2", "ArchPaladin", "Scroll of Enrage"),
-                ("Support", "Lord Of Order", "Fate Tonic"),
+                ("Support", "Lord of Order", "Fate Tonic"),
                 ("Main DPS", "Chaos Avenger", "Potent Battle Elixir")
             ]),
         new(
@@ -159,14 +227,14 @@ public static partial class ArmyLiveIpcHelper
             [
                 ["Legion Revenant", "Chaos Avenger"],
                 ["StoneCrusher", "Verus DoomKnight", "LightCaster"],
-                ["ArchPaladin", "Lord Of Order"],
-                ["Lord Of Order", "LightCaster", "Dragon of Time", "King's Echo", "Void Highlord"]
+                ["ArchPaladin", "Lord of Order"],
+                ["Lord of Order", "LightCaster", "Dragon of Time", "King's Echo", "Void Highlord"]
             ],
             [
                 ("Taunt 1", "Legion Revenant", "Scroll of Enrage"),
                 ("Taunt 2 / Support", "StoneCrusher", "Scroll of Enrage"),
                 ("Heal / Seal", "ArchPaladin", "Potent Battle Elixir"),
-                ("Quixotic Support", "Lord Of Order", "Fate Tonic")
+                ("Quixotic Support", "Lord of Order", "Fate Tonic")
             ]),
         new(
             "ultra_drago",
@@ -176,14 +244,31 @@ public static partial class ArmyLiveIpcHelper
             [
                 ["Legion Revenant", "Chaos Avenger", "ArchPaladin"],
                 ["ArchPaladin", "StoneCrusher", "Verus DoomKnight"],
-                ["Lord Of Order", "StoneCrusher"],
+                ["Lord of Order", "StoneCrusher"],
                 _genericF2pDps
             ],
             [
                 ("Taunt 1 / Debuff", "Legion Revenant", "Scroll of Enrage"),
                 ("Taunt 2 / Seal", "ArchPaladin", "Scroll of Enrage"),
-                ("Support", "Lord Of Order", "Fate Tonic"),
+                ("Support", "Lord of Order", "Fate Tonic"),
                 ("Main DPS", "Chaos Avenger", "Potent Battle Elixir")
+            ]),
+        new(
+            "ultra_gramiel",
+            "Ultra Gramiel Weekly (4-Man F2P)",
+            "UltraGramiel-v2",
+            @"Ultrasv2\UltraGramielv2.cs",
+            [
+                ["Legion Revenant", "ArchPaladin"],
+                ["Lord of Order", "StoneCrusher"],
+                ["ArchPaladin", "Verus DoomKnight"],
+                ["Void Highlord", "Chaos Avenger", "King's Echo", "Dragon of Time", "StoneCrusher"]
+            ],
+            [
+                ("Left Crystal T1", "Legion Revenant", "Scroll of Enrage"),
+                ("Right Crystal T1", "Lord of Order", "Scroll of Enrage"),
+                ("Left Crystal T2", "ArchPaladin", "Scroll of Enrage"),
+                ("Right Crystal T2 / DPS", "Void Highlord", "Scroll of Enrage")
             ])
     ];
 
@@ -328,8 +413,234 @@ public static partial class ArmyLiveIpcHelper
         return WithLock(() => ReadJson<List<string>>(ActivityLogPath) ?? []);
     }
 
-    public static (List<ArmyRoleAssignment> Assignments, string ScriptFullPath, List<(ArmyMemberTelemetry Member, string ClassName, string FarmFullPath)> MissingHeroJobs)
-        PrepareUltraPresetForSquad(string presetId, List<ArmyMemberTelemetry> squadMembers, List<AccountVaultSnapshot> snapshots)
+    public static void ClearStaleUltraSyncFiles()
+    {
+        string appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
+        string[] dirs =
+        [
+            Path.Combine(appData, "Skua"),
+            Path.Combine(appData, "Skua", "Options"),
+            ClientFileSources.SkuaDIR,
+            ClientFileSources.SkuaOptionsDIR
+        ];
+
+        foreach (string dir in dirs.Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            if (string.IsNullOrWhiteSpace(dir) || !Directory.Exists(dir))
+                continue;
+            try
+            {
+                foreach (string file in Directory.EnumerateFiles(dir, "*.sync", SearchOption.TopDirectoryOnly))
+                {
+                    try { File.WriteAllText(file, string.Empty); }
+                    catch
+                    {
+                        try { File.Delete(file); } catch { }
+                    }
+                }
+            }
+            catch { }
+        }
+    }
+
+    private static string NormalizeUltraClassName(string? cls)
+    {
+        string trimmed = (cls ?? string.Empty).Trim();
+        return string.Equals(trimmed, "Lord Of Order", StringComparison.OrdinalIgnoreCase)
+            ? "Lord of Order"
+            : trimmed;
+    }
+
+    private sealed record UltraCandidateAccount(
+        string Username,
+        int Level,
+        HashSet<string> OwnedClasses);
+
+    private static (Dictionary<int, (int AccountIndex, string ClassName)> Matched, int FilledCount)
+        SolveBestUniqueUltraAssignment(
+            ManagerUltraPresetSpec spec,
+            IReadOnlyList<UltraCandidateAccount> candidates,
+            string? preferredLeaderUsername)
+    {
+        int slotCount = Math.Min(4, spec.Roles.Length);
+        int accountCount = candidates.Count;
+        string prefLeader = (preferredLeaderUsername ?? string.Empty).Trim();
+        bool hasPrefLeader = !string.IsNullOrWhiteSpace(prefLeader)
+            && !string.Equals(prefLeader, "Auto (Akun Pertama)", StringComparison.OrdinalIgnoreCase);
+
+        // Precompute feasible (accountIdx, className, rank) per slot
+        List<(int AccIdx, string ClassName, int Rank)>[] slotOptions = new List<(int, string, int)>[slotCount];
+        for (int s = 0; s < slotCount; s++)
+        {
+            slotOptions[s] = [];
+            string[] fallbacks = spec.RoleFallbacks[s];
+            for (int a = 0; a < accountCount; a++)
+            {
+                for (int r = 0; r < fallbacks.Length; r++)
+                {
+                    string norm = NormalizeUltraClassName(fallbacks[r]);
+                    if (candidates[a].OwnedClasses.Contains(norm))
+                        slotOptions[s].Add((a, norm, r));
+                }
+            }
+        }
+
+        int bestFilled = -1;
+        int bestLeaderIncluded = -1;
+        int bestRankSum = int.MaxValue;
+        int bestRosterScore = -1;
+        Dictionary<int, (int AccountIndex, string ClassName)> bestMatched = new();
+
+        bool[] usedAcc = new bool[accountCount];
+        HashSet<string> usedClasses = new(StringComparer.OrdinalIgnoreCase);
+        (int AccIdx, string ClassName)?[] current = new (int, string)?[slotCount];
+
+        void Search(int slot, int filled, int rankSum, int leaderInc, int rosterScore)
+        {
+            if (slot == slotCount)
+            {
+                bool better = filled > bestFilled
+                    || (filled == bestFilled && leaderInc > bestLeaderIncluded)
+                    || (filled == bestFilled && leaderInc == bestLeaderIncluded && rankSum < bestRankSum)
+                    || (filled == bestFilled && leaderInc == bestLeaderIncluded && rankSum == bestRankSum && rosterScore > bestRosterScore);
+                if (better)
+                {
+                    bestFilled = filled;
+                    bestLeaderIncluded = leaderInc;
+                    bestRankSum = rankSum;
+                    bestRosterScore = rosterScore;
+                    bestMatched = new Dictionary<int, (int, string)>();
+                    for (int i = 0; i < slotCount; i++)
+                    {
+                        if (current[i].HasValue)
+                            bestMatched[i] = current[i]!.Value;
+                    }
+                }
+                return;
+            }
+
+            // Pruning: even if all remaining slots are filled, cannot beat bestFilled
+            if (filled + (slotCount - slot) < bestFilled)
+                return;
+
+            foreach (var opt in slotOptions[slot])
+            {
+                if (usedAcc[opt.AccIdx] || usedClasses.Contains(opt.ClassName))
+                    continue;
+
+                usedAcc[opt.AccIdx] = true;
+                usedClasses.Add(opt.ClassName);
+                current[slot] = (opt.AccIdx, opt.ClassName);
+
+                int addLeader = hasPrefLeader && string.Equals(candidates[opt.AccIdx].Username, prefLeader, StringComparison.OrdinalIgnoreCase) ? 1 : 0;
+                int addRoster = candidates[opt.AccIdx].Level + (candidates[opt.AccIdx].OwnedClasses.Count * 10);
+                Search(slot + 1, filled + 1, rankSum + opt.Rank, leaderInc + addLeader, rosterScore + addRoster);
+
+                current[slot] = null;
+                usedClasses.Remove(opt.ClassName);
+                usedAcc[opt.AccIdx] = false;
+            }
+
+            // Allow leaving this slot unfilled only if fewer than 4 accounts can fill all slots uniquely
+            Search(slot + 1, filled, rankSum, leaderInc, rosterScore);
+        }
+
+        Search(0, 0, 0, 0, 0);
+        return (bestMatched, bestFilled);
+    }
+
+    public static (List<string> SelectedUsernames, List<string> ParkedUsernames, bool AllSlotsOwned)
+        SelectAccountsForUltraLaunch(
+            string presetId,
+            IReadOnlyList<string> candidateUsernames,
+            string? preferredLeaderUsername,
+            IReadOnlyList<ArmyMemberTelemetry> liveMembers,
+            IReadOnlyList<AccountVaultSnapshot> snapshots,
+            bool allowExtraHelpersIfMissingHero)
+    {
+        if (candidateUsernames.Count <= 4)
+            return ([.. candidateUsernames], [], true);
+
+        ManagerUltraPresetSpec spec = UltraPresets.FirstOrDefault(p => string.Equals(p.Id, presetId, StringComparison.OrdinalIgnoreCase))
+            ?? UltraPresets[0];
+
+        Dictionary<string, ArmyMemberTelemetry> liveByUser = liveMembers
+            .GroupBy(m => m.Username, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+
+        Dictionary<string, AccountVaultSnapshot> snapByUser = snapshots
+            .GroupBy(s => s.Username, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.OrderByDescending(x => x.LastUpdatedUtc).First(), StringComparer.OrdinalIgnoreCase);
+
+        List<UltraCandidateAccount> candidates = [];
+        foreach (string username in candidateUsernames)
+        {
+            HashSet<string> owned = new(StringComparer.OrdinalIgnoreCase);
+            int level = 1;
+            if (liveByUser.TryGetValue(username, out ArmyMemberTelemetry? tel))
+            {
+                level = Math.Max(level, tel.Level);
+                if (!string.IsNullOrWhiteSpace(tel.ClassName))
+                    owned.Add(NormalizeUltraClassName(tel.ClassName));
+                foreach (string k in tel.OwnedKeyItems)
+                    owned.Add(NormalizeUltraClassName(k));
+            }
+            if (snapByUser.TryGetValue(username, out AccountVaultSnapshot? snap))
+            {
+                level = Math.Max(level, snap.Level);
+                if (!string.IsNullOrWhiteSpace(snap.CurrentClass))
+                    owned.Add(NormalizeUltraClassName(snap.CurrentClass));
+                foreach (VaultItemEntry item in snap.Items)
+                {
+                    if (!string.IsNullOrWhiteSpace(item.Name))
+                        owned.Add(NormalizeUltraClassName(item.Name));
+                }
+            }
+            candidates.Add(new UltraCandidateAccount(username, level, owned));
+        }
+
+        int slotCount = Math.Min(4, spec.Roles.Length);
+        var (matched, filledCount) = SolveBestUniqueUltraAssignment(spec, candidates, preferredLeaderUsername);
+        bool allOwned = filledCount >= Math.Min(slotCount, candidateUsernames.Count);
+
+        // If hero farming is needed and AutoFarmHero is enabled, allow all 5 accounts to launch so extras help carry the farm first
+        if (!allOwned && allowExtraHelpersIfMissingHero)
+            return ([.. candidateUsernames], [], false);
+
+        HashSet<int> chosenIdx = matched.Values.Select(v => v.AccountIndex).ToHashSet();
+        if (chosenIdx.Count < slotCount)
+        {
+            foreach (int idx in Enumerable.Range(0, candidates.Count)
+                .Where(i => !chosenIdx.Contains(i))
+                .OrderByDescending(i => !string.IsNullOrWhiteSpace(preferredLeaderUsername)
+                    && string.Equals(candidates[i].Username, preferredLeaderUsername.Trim(), StringComparison.OrdinalIgnoreCase) ? 1 : 0)
+                .ThenByDescending(i => candidates[i].OwnedClasses.Count)
+                .ThenByDescending(i => candidates[i].Level))
+            {
+                chosenIdx.Add(idx);
+                if (chosenIdx.Count >= slotCount)
+                    break;
+            }
+        }
+
+        List<string> selectedUsers = chosenIdx
+            .OrderBy(i => !string.IsNullOrWhiteSpace(preferredLeaderUsername)
+                && string.Equals(candidates[i].Username, preferredLeaderUsername.Trim(), StringComparison.OrdinalIgnoreCase) ? 0 : 1)
+            .ThenBy(i => i)
+            .Select(i => candidates[i].Username)
+            .ToList();
+
+        HashSet<string> selectedSet = new(selectedUsers, StringComparer.OrdinalIgnoreCase);
+        List<string> parkedUsers = candidateUsernames.Where(u => !selectedSet.Contains(u)).ToList();
+        return (selectedUsers, parkedUsers, allOwned);
+    }
+
+    public static (List<ArmyMemberTelemetry> SelectedSquad, List<ArmyRoleAssignment> Assignments, string ScriptFullPath, List<(ArmyMemberTelemetry Member, string ClassName, string FarmFullPath)> MissingHeroJobs)
+        PrepareUltraPresetForSquad(
+            string presetId,
+            List<ArmyMemberTelemetry> squadMembers,
+            List<AccountVaultSnapshot> snapshots,
+            string? preferredLeaderUsername = null)
     {
         ManagerUltraPresetSpec spec = UltraPresets.FirstOrDefault(p => string.Equals(p.Id, presetId, StringComparison.OrdinalIgnoreCase))
             ?? UltraPresets[0];
@@ -338,74 +649,79 @@ public static partial class ArmyLiveIpcHelper
             .GroupBy(s => s.Username, StringComparer.OrdinalIgnoreCase)
             .ToDictionary(g => g.Key, g => g.OrderByDescending(x => x.LastUpdatedUtc).First(), StringComparer.OrdinalIgnoreCase);
 
-        bool OwnsClass(ArmyMemberTelemetry m, string cls)
+        List<UltraCandidateAccount> candidates = [];
+        foreach (ArmyMemberTelemetry m in squadMembers)
         {
-            if (string.Equals(m.ClassName, cls, StringComparison.OrdinalIgnoreCase)
-                || m.OwnedKeyItems.Contains(cls, StringComparer.OrdinalIgnoreCase))
-                return true;
+            HashSet<string> owned = new(StringComparer.OrdinalIgnoreCase);
+            int level = Math.Max(1, m.Level);
+            if (!string.IsNullOrWhiteSpace(m.ClassName))
+                owned.Add(NormalizeUltraClassName(m.ClassName));
+            foreach (string k in m.OwnedKeyItems)
+                owned.Add(NormalizeUltraClassName(k));
 
             if (snapByUser.TryGetValue(m.Username, out AccountVaultSnapshot? snap))
             {
-                if (string.Equals(snap.CurrentClass, cls, StringComparison.OrdinalIgnoreCase))
-                    return true;
-                if (snap.Items.Any(i => string.Equals(i.Name, cls, StringComparison.OrdinalIgnoreCase)))
-                    return true;
+                level = Math.Max(level, snap.Level);
+                if (!string.IsNullOrWhiteSpace(snap.CurrentClass))
+                    owned.Add(NormalizeUltraClassName(snap.CurrentClass));
+                foreach (VaultItemEntry item in snap.Items)
+                {
+                    if (!string.IsNullOrWhiteSpace(item.Name))
+                        owned.Add(NormalizeUltraClassName(item.Name));
+                }
             }
-            return false;
+            candidates.Add(new UltraCandidateAccount(m.Username, level, owned));
         }
-
-        List<ArmyMemberTelemetry> pool = squadMembers.Take(4).ToList();
-        HashSet<int> usedPids = [];
-        Dictionary<int, (ArmyMemberTelemetry Member, string ChosenClass)> matched = new();
 
         int slotCount = Math.Min(4, spec.Roles.Length);
-        List<int> slotOrder = Enumerable.Range(0, slotCount)
-            .OrderBy(i => pool.Count(m => spec.RoleFallbacks[i].Any(c => OwnsClass(m, c))))
-            .ThenBy(i => i)
+        var (matched, _) = SolveBestUniqueUltraAssignment(spec, candidates, preferredLeaderUsername);
+
+        HashSet<int> usedAccIdx = matched.Values.Select(v => v.AccountIndex).ToHashSet();
+        HashSet<string> usedClasses = matched.Values
+            .Select(v => NormalizeUltraClassName(v.ClassName))
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        List<int> leftoverIdx = Enumerable.Range(0, squadMembers.Count)
+            .Where(i => !usedAccIdx.Contains(i))
+            .OrderByDescending(i => !string.IsNullOrWhiteSpace(preferredLeaderUsername)
+                && string.Equals(squadMembers[i].Username, preferredLeaderUsername.Trim(), StringComparison.OrdinalIgnoreCase) ? 1 : 0)
+            .ThenByDescending(i => candidates[i].OwnedClasses.Count)
+            .ThenByDescending(i => candidates[i].Level)
             .ToList();
 
-        foreach (int sIdx in slotOrder)
-        {
-            string[] candidates = spec.RoleFallbacks[sIdx];
-            var best = pool
-                .Where(m => !usedPids.Contains(m.Pid))
-                .Select(m => (Member: m, Rank: Array.FindIndex(candidates, c => OwnsClass(m, c))))
-                .Where(x => x.Rank >= 0)
-                .OrderBy(x => x.Rank)
-                .ThenBy(x => x.Member.Username, StringComparer.OrdinalIgnoreCase)
-                .FirstOrDefault();
-
-            if (best.Member != null)
-            {
-                usedPids.Add(best.Member.Pid);
-                matched[sIdx] = (best.Member, candidates[best.Rank]);
-            }
-        }
-
-        List<ArmyMemberTelemetry> leftovers = pool.Where(m => !usedPids.Contains(m.Pid)).ToList();
-        int leftIdx = 0;
+        int leftCursor = 0;
         List<ArmyRoleAssignment> assignments = [];
+        List<ArmyMemberTelemetry> selectedSquad = [];
         List<(ArmyMemberTelemetry Member, string ClassName, string FarmFullPath)> missingJobs = [];
 
         for (int i = 0; i < slotCount; i++)
         {
             var baseRole = spec.Roles[i];
-            ArmyMemberTelemetry? member = null;
-            string chosenClass = baseRole.DefaultClass;
+            int accIdx = -1;
+            string chosenClass;
 
             if (matched.TryGetValue(i, out var hit))
             {
-                member = hit.Member;
-                chosenClass = hit.ChosenClass;
+                accIdx = hit.AccountIndex;
+                chosenClass = NormalizeUltraClassName(hit.ClassName);
             }
-            else if (leftIdx < leftovers.Count)
+            else if (leftCursor < leftoverIdx.Count)
             {
-                member = leftovers[leftIdx++];
-                chosenClass = baseRole.DefaultClass;
+                accIdx = leftoverIdx[leftCursor++];
+                // Pick the highest-priority class for this slot that is NOT already assigned to another slot
+                chosenClass = spec.RoleFallbacks[i]
+                    .Select(NormalizeUltraClassName)
+                    .FirstOrDefault(c => !usedClasses.Contains(c))
+                    ?? NormalizeUltraClassName(baseRole.DefaultClass);
+                usedClasses.Add(chosenClass);
+            }
+            else
+            {
+                continue;
             }
 
-            if (member == null)
-                continue;
+            ArmyMemberTelemetry member = squadMembers[accIdx];
+            selectedSquad.Add(member);
 
             assignments.Add(new ArmyRoleAssignment
             {
@@ -418,7 +734,7 @@ public static partial class ArmyLiveIpcHelper
                 SkillMode = "Base"
             });
 
-            if (!OwnsClass(member, chosenClass) && TryGetClassFarmScript(chosenClass, out string relFarm))
+            if (!candidates[accIdx].OwnedClasses.Contains(chosenClass) && TryGetClassFarmScript(chosenClass, out string relFarm))
             {
                 string fullFarm = Path.Combine(ClientFileSources.SkuaScriptsDIR, relFarm);
                 if (File.Exists(fullFarm))
@@ -426,9 +742,22 @@ public static partial class ArmyLiveIpcHelper
             }
         }
 
+        // Order SelectedSquad so PreferredLeader (if inside the 4 selected accounts) is index 0
+        if (!string.IsNullOrWhiteSpace(preferredLeaderUsername))
+        {
+            int leaderIdx = selectedSquad.FindIndex(m =>
+                string.Equals(m.Username, preferredLeaderUsername.Trim(), StringComparison.OrdinalIgnoreCase));
+            if (leaderIdx > 0)
+            {
+                ArmyMemberTelemetry leaderMember = selectedSquad[leaderIdx];
+                selectedSquad.RemoveAt(leaderIdx);
+                selectedSquad.Insert(0, leaderMember);
+            }
+        }
+
         WriteUltraCfg(spec, assignments);
         string scriptFull = Path.Combine(ClientFileSources.SkuaScriptsDIR, spec.ScriptPath);
-        return (assignments, scriptFull, missingJobs);
+        return (selectedSquad, assignments, scriptFull, missingJobs);
     }
 
     private static void WriteUltraCfg(ManagerUltraPresetSpec spec, List<ArmyRoleAssignment> assignments)
@@ -437,8 +766,7 @@ public static partial class ArmyLiveIpcHelper
         Directory.CreateDirectory(dir);
         string cfgPath = Path.Combine(dir, $"{spec.OptionsStorage}.cfg");
 
-        static string Norm(string cls) =>
-            string.Equals(cls, "Lord Of Order", StringComparison.OrdinalIgnoreCase) ? "Lord of Order" : cls.Trim();
+        static string Norm(string cls) => NormalizeUltraClassName(cls);
 
         string C(int idx, string fallback) =>
             idx < assignments.Count && !string.IsNullOrWhiteSpace(assignments[idx].ClassName)
@@ -473,6 +801,16 @@ public static partial class ArmyLiveIpcHelper
                 lines.Add($"Options:TynTaunter1={C(0, "ArchPaladin")}");
                 lines.Add($"Options:TynTaunter2={C(1, "Lord of Order")}");
                 break;
+            case "ultra_warden":
+                lines.Add($"Options:a={C(0, "ArchPaladin")}");
+                lines.Add($"Options:b={C(1, "StoneCrusher")}");
+                break;
+            case "ultra_tyndarius":
+                lines.Add($"Options:Ball1Taunter={C(1, "StoneCrusher")}");
+                lines.Add($"Options:Ball2Killer={C(3, "King's Echo")}");
+                lines.Add($"Options:TynTaunter1={C(0, "ArchPaladin")}");
+                lines.Add($"Options:TynTaunter2={C(2, "Lord of Order")}");
+                break;
             case "ultra_speaker":
                 lines.Add($"Options:Taunter1={C(0, "Lord of Order")}");
                 lines.Add($"Options:Taunter2={C(1, "StoneCrusher")}");
@@ -501,6 +839,12 @@ public static partial class ArmyLiveIpcHelper
             case "ultra_drago":
                 lines.Add($"Options:PrimaryTaunter={C(0, "Legion Revenant")}");
                 lines.Add($"Options:SecondaryTaunter={C(1, "StoneCrusher")}");
+                break;
+            case "ultra_gramiel":
+                lines.Add($"Options:LeftCrystalT1={C(0, "Legion Revenant")}");
+                lines.Add($"Options:RightCrystalT1={C(1, "Lord of Order")}");
+                lines.Add($"Options:LeftCrystalT2={C(2, "ArchPaladin")}");
+                lines.Add($"Options:RightCrystalT2={C(3, "Void Highlord")}");
                 break;
         }
 

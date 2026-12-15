@@ -758,10 +758,35 @@ public sealed partial class ArmyOperationsViewModel : BotControlViewModelBase, I
 
         selected = OrderWithPreferredLeader(selected, a => a.Username);
 
+        List<string> preParkedUltraUsers = [];
         if (IsUltraKind && selected.Count > 4)
         {
-            LogWatchdog($"Misi Ultra dibatasi maksimal 4 akun/room: memakai 4 akun pertama dari {selected.Count} (Leader: {selected[0].Username}).");
-            selected = selected.Take(4).ToList();
+            List<AccountVaultSnapshot> preVaults = ArmyLiveIpcHelper.ReadVaultSnapshots();
+            List<ArmyMemberTelemetry> preLive = ArmyLiveIpcHelper.ReadLiveMembers();
+            var (chosenUsers, parkedUsers, allOwned) = ArmyLiveIpcHelper.SelectAccountsForUltraLaunch(
+                MissionUltraPresetId,
+                selected.Select(a => a.Username).ToList(),
+                ExplicitLeaderUsername,
+                preLive,
+                preVaults,
+                MissionAutoFarmHero);
+
+            HashSet<string> chosenSet = new(chosenUsers, StringComparer.OrdinalIgnoreCase);
+            selected = chosenUsers
+                .Select(u => selected.FirstOrDefault(a => string.Equals(a.Username, u, StringComparison.OrdinalIgnoreCase)))
+                .Where(a => a != null)
+                .Cast<IAccountItemViewModel>()
+                .ToList();
+            preParkedUltraUsers = parkedUsers;
+
+            if (parkedUsers.Count > 0)
+            {
+                LogWatchdog($"[Ultra Pre-Check] Dari {chosenUsers.Count + parkedUsers.Count} akun, dipilih 4 akun optimal ({string.Join(", ", chosenUsers)}; Leader: {selected[0].Username}). Diparkir di luar party/room: {string.Join(", ", parkedUsers)}.");
+            }
+            else if (!allOwned && MissionAutoFarmHero)
+            {
+                LogWatchdog($"[Ultra Pre-Check] Ada hero Ultra yang belum dimiliki → meluncurkan {selected.Count} akun untuk Carry Farm Hero dulu sebelum masuk Ultra 4-pemain.");
+            }
         }
 
         _missionCts?.Cancel();
@@ -788,10 +813,31 @@ public sealed partial class ArmyOperationsViewModel : BotControlViewModelBase, I
             cfg.FollowLeaderWhenIdle = FollowLeaderWhenIdle;
             cfg.PartyAntiLagEnabled = PartyAntiLagEnabled;
             cfg.PartyAutoBoostsEnabled = PartyAutoBoostsEnabled;
+            if (IsUltraKind && preParkedUltraUsers.Count > 0)
+            {
+                cfg.ActiveUltraSquadUsernames = selected.Select(a => a.Username).ToList();
+                cfg.ActiveUltraPresetId = MissionUltraPresetId;
+            }
+            else if (!IsUltraKind)
+            {
+                cfg.ActiveUltraSquadUsernames.Clear();
+                cfg.ActiveUltraPresetId = string.Empty;
+            }
             ArmyLiveIpcHelper.SaveConfig(cfg);
             ArmyLiveIpcHelper.SyncPartyAndPreQuestCboForSquad(selected.Select(a => a.Username).ToList(), cfg);
 
             List<ArmyMemberTelemetry> alreadyLive = ArmyLiveIpcHelper.ReadLiveMembers();
+            if (IsUltraKind && preParkedUltraUsers.Count > 0)
+            {
+                HashSet<string> parkedSet = new(preParkedUltraUsers, StringComparer.OrdinalIgnoreCase);
+                foreach (ArmyMemberTelemetry liveExtra in alreadyLive.Where(m => m.Playing && parkedSet.Contains(m.Username)))
+                {
+                    ArmyLiveIpcHelper.SendTargetedCommand(liveExtra.Pid, "ParkForUltra", new Dictionary<string, string>
+                    {
+                        ["parkMap"] = "battleon"
+                    });
+                }
+            }
             int staggerMs = Math.Clamp(MissionStaggerSeconds, 1, 15) * 1000;
 
             for (int i = 0; i < selected.Count; i++)
@@ -891,29 +937,33 @@ public sealed partial class ArmyOperationsViewModel : BotControlViewModelBase, I
 
         PersistPartyPreferencesToConfig();
         ArmySharedConfig preSyncCfg = ArmyLiveIpcHelper.LoadConfig();
-        ArmyLiveIpcHelper.SyncPartyAndPreQuestCboForSquad(squad.Select(m => m.Username).ToList(), preSyncCfg);
-
-        // Send PartyInvite from Leader to all other squad members
-        ArmyMemberTelemetry leader = squad[0];
-        if (squad.Count >= 2)
-        {
-            string targets = string.Join(",", squad.Skip(1).Select(m => m.Username));
-            ArmyLiveIpcHelper.SendTargetedCommand(leader.Pid, "PartyInvite", new Dictionary<string, string>
-            {
-                ["targets"] = targets
-            });
-            await Task.Delay(400, ct);
-        }
 
         if (IsUltraKind)
         {
-            List<ArmyMemberTelemetry> ultraSquad = squad.Take(4).ToList();
+            // Screen ALL online accounts BEFORE forming party so the optimal 4 unique-class accounts are chosen
+            // and any 5th+ account is cleanly parked outside the party & Ultra room!
             List<AccountVaultSnapshot> vaults = ArmyLiveIpcHelper.ReadVaultSnapshots();
-            var (roles, scriptFull, missingJobs) = ArmyLiveIpcHelper.PrepareUltraPresetForSquad(MissionUltraPresetId, ultraSquad, vaults);
+            var (ultraSquad, roles, scriptFull, missingJobs) = ArmyLiveIpcHelper.PrepareUltraPresetForSquad(
+                MissionUltraPresetId,
+                squad,
+                vaults,
+                ExplicitLeaderUsername);
+
+            if (ultraSquad.Count == 0)
+            {
+                MissionStatusText = "Tidak ada akun yang tersedia untuk misi Ultra.";
+                return;
+            }
 
             if (MissionAutoFarmHero && missingJobs.Count > 0)
             {
+                // During Hero Farm (+Carry), all online accounts can party together to carry the farm fast
+                ArmyLiveIpcHelper.SyncPartyAndPreQuestCboForSquad(squad.Select(m => m.Username).ToList(), preSyncCfg);
+
                 ArmySharedConfig cfg = ArmyLiveIpcHelper.LoadConfig();
+                cfg.LeaderUsername = squad[0].Username;
+                cfg.ActiveUltraSquadUsernames.Clear();
+                cfg.ActiveUltraPresetId = string.Empty;
                 cfg.RoomGuardEnabled = false;
                 cfg.StagedQueueActive = false;
                 cfg.CarrySupportEnabled = true;
@@ -924,26 +974,85 @@ public sealed partial class ArmyOperationsViewModel : BotControlViewModelBase, I
                 cfg.CarryGoalItemName = missingJobs.Select(j => j.ClassName).Distinct(StringComparer.OrdinalIgnoreCase).Count() == 1
                     ? missingJobs[0].ClassName
                     : string.Empty;
+                cfg.CarryPerUserGoalItems = missingJobs
+                    .GroupBy(j => j.Member.Username, StringComparer.OrdinalIgnoreCase)
+                    .ToDictionary(g => g.Key, g => g.First().ClassName, StringComparer.OrdinalIgnoreCase);
+                foreach (string clsName in missingJobs.Select(j => j.ClassName).Distinct(StringComparer.OrdinalIgnoreCase))
+                {
+                    if (!cfg.ExtraTrackedItems.Contains(clsName, StringComparer.OrdinalIgnoreCase))
+                        cfg.ExtraTrackedItems.Add(clsName);
+                }
                 cfg.CarryNextScriptPath = File.Exists(scriptFull) ? scriptFull : string.Empty;
                 cfg.CarryNextTargetUsernames = ultraSquad.Select(m => m.Username).ToList();
+                cfg.CarryNextUltraPresetId = MissionUltraPresetId;
+                cfg.CarryNextUltraRoles = roles;
                 ArmyLiveIpcHelper.SaveConfig(cfg);
+
+                if (squad.Count >= 2)
+                {
+                    string farmTargets = string.Join(",", squad.Skip(1).Select(m => m.Username));
+                    ArmyLiveIpcHelper.SendTargetedCommand(squad[0].Pid, "PartyInvite", new Dictionary<string, string>
+                    {
+                        ["targets"] = farmTargets
+                    });
+                    await Task.Delay(400, ct);
+                }
 
                 foreach (var job in missingJobs)
                     ArmyLiveIpcHelper.SendTargetedCommand(job.Member.Pid, "RunScript", new Dictionary<string, string> { ["path"] = job.FarmFullPath });
 
-                string msg = $"[Mission Ultra] {missingJobs.Count} akun belum punya hero → Auto Farm (+Carry) dulu sebelum lanjut Ultra.";
+                string msg = $"[Mission Ultra] {missingJobs.Count} akun belum punya hero → Auto Farm (+Carry {squad.Count} akun) dulu sebelum lanjut Ultra 4-pemain.";
                 MissionStatusText = msg;
                 LogWatchdog(msg);
                 ArmyLiveIpcHelper.AppendActivityLog(msg);
                 return;
             }
 
+            List<ArmyMemberTelemetry> parkedExtras = squad
+                .Where(m => !ultraSquad.Any(u => u.Pid == m.Pid))
+                .ToList();
+
+            ArmyMemberTelemetry ultraLeader = ultraSquad[0];
+
             ArmySharedConfig cleanCfg = ArmyLiveIpcHelper.LoadConfig();
+            cleanCfg.LeaderUsername = ultraLeader.Username;
+            cleanCfg.ActiveUltraSquadUsernames = ultraSquad.Select(m => m.Username).ToList();
+            cleanCfg.ActiveUltraPresetId = MissionUltraPresetId;
             cleanCfg.RoomGuardEnabled = false;
             cleanCfg.StagedQueueActive = false;
             cleanCfg.CarrySupportEnabled = false;
             cleanCfg.CarryTargetUsernames.Clear();
+            cleanCfg.CarryPerUserGoalItems.Clear();
+            cleanCfg.CarryNextUltraPresetId = string.Empty;
+            cleanCfg.CarryNextUltraRoles.Clear();
             ArmyLiveIpcHelper.SaveConfig(cleanCfg);
+
+            ArmyLiveIpcHelper.SyncPartyAndPreQuestCboForSquad(ultraSquad.Select(m => m.Username).ToList(), cleanCfg);
+
+            // Isolate any 5th+ account BEFORE sending Ultra PartyInvites so it never enters party or 4-man Ultra room
+            if (parkedExtras.Count > 0)
+            {
+                foreach (ArmyMemberTelemetry extra in parkedExtras)
+                {
+                    ArmyLiveIpcHelper.SendTargetedCommand(extra.Pid, "ParkForUltra", new Dictionary<string, string>
+                    {
+                        ["parkMap"] = "battleon"
+                    });
+                }
+                await Task.Delay(400, ct);
+            }
+
+            if (ultraSquad.Count >= 2)
+            {
+                string ultraTargets = string.Join(",", ultraSquad.Skip(1).Select(m => m.Username));
+                ArmyLiveIpcHelper.SendTargetedCommand(ultraLeader.Pid, "PartyInvite", new Dictionary<string, string>
+                {
+                    ["targets"] = ultraTargets
+                });
+                await Task.Delay(400, ct);
+            }
+
+            ArmyLiveIpcHelper.ClearStaleUltraSyncFiles();
 
             foreach (ArmyRoleAssignment r in roles)
             {
@@ -962,12 +1071,39 @@ public sealed partial class ArmyOperationsViewModel : BotControlViewModelBase, I
                     ArmyLiveIpcHelper.SendTargetedCommand(m.Pid, "RunScript", new Dictionary<string, string> { ["path"] = scriptFull });
             }
 
-            string okMsg = $"[Mission Ultra] '{MissionUltraPresetId}' dimulai pada {ultraSquad.Count} akun (Party + Role + Ultra .cfg siap)!";
+            string parkedNote = parkedExtras.Count > 0
+                ? $" | Diparkir: {string.Join(", ", parkedExtras.Select(p => p.Username))}"
+                : string.Empty;
+            string okMsg = $"[Mission Ultra] '{MissionUltraPresetId}' dimulai pada {ultraSquad.Count} akun ({string.Join(", ", roles.Select(r => $"{r.AccountUsername}={r.ClassName}"))}){parkedNote}!";
             MissionStatusText = okMsg;
             LogWatchdog(okMsg);
             ArmyLiveIpcHelper.AppendActivityLog(okMsg);
+            return;
         }
-        else if (IsStoryKind)
+
+        // Non-Ultra missions: clear any previous 4-man Ultra squad restriction so all accounts reunite in party
+        if (preSyncCfg.ActiveUltraSquadUsernames.Count > 0 || !string.IsNullOrWhiteSpace(preSyncCfg.ActiveUltraPresetId))
+        {
+            preSyncCfg.ActiveUltraSquadUsernames.Clear();
+            preSyncCfg.ActiveUltraPresetId = string.Empty;
+            ArmyLiveIpcHelper.SaveConfig(preSyncCfg);
+        }
+
+        ArmyLiveIpcHelper.SyncPartyAndPreQuestCboForSquad(squad.Select(m => m.Username).ToList(), preSyncCfg);
+
+        // Send PartyInvite from Leader to all other squad members
+        ArmyMemberTelemetry leader = squad[0];
+        if (squad.Count >= 2)
+        {
+            string targets = string.Join(",", squad.Skip(1).Select(m => m.Username));
+            ArmyLiveIpcHelper.SendTargetedCommand(leader.Pid, "PartyInvite", new Dictionary<string, string>
+            {
+                ["targets"] = targets
+            });
+            await Task.Delay(400, ct);
+        }
+
+        if (IsStoryKind)
         {
             bool includeMember = squad.All(m => m.IsMember);
             List<ManagerChapterInfo> chapters = ArmyLiveIpcHelper.DiscoverChaptersForMission(MissionFolderPath, includeMember);
@@ -1006,6 +1142,8 @@ public sealed partial class ArmyOperationsViewModel : BotControlViewModelBase, I
                 if (cfg.ExtraTrackedSlots.Count < 45 && !cfg.ExtraTrackedSlots.Contains(slot))
                     cfg.ExtraTrackedSlots.Add(slot);
             }
+            cfg.ActiveUltraSquadUsernames.Clear();
+            cfg.ActiveUltraPresetId = string.Empty;
             ArmyLiveIpcHelper.SaveConfig(cfg);
 
             string msg = $"[Mission Story] Party Bertahap '{MissionName}' ({chapters.Count} chapter) aktif untuk {squad.Count} akun (Leader: {leader.Username})!";
@@ -1073,6 +1211,8 @@ public sealed partial class ArmyOperationsViewModel : BotControlViewModelBase, I
         preCfg.LeaderUsername = allInvolved[0];
         preCfg.LeaderServerName = server;
         preCfg.AutoSyncServerWithLeader = true;
+        preCfg.ActiveUltraSquadUsernames.Clear();
+        preCfg.ActiveUltraPresetId = string.Empty;
         ArmyLiveIpcHelper.SaveConfig(preCfg);
 
         // Launch any involved accounts that are not yet open
@@ -1363,6 +1503,8 @@ public sealed partial class ArmyOperationsViewModel : BotControlViewModelBase, I
                 if (cfg.ExtraTrackedSlots.Count < 45 && !cfg.ExtraTrackedSlots.Contains(slot))
                     cfg.ExtraTrackedSlots.Add(slot);
             }
+            cfg.ActiveUltraSquadUsernames.Clear();
+            cfg.ActiveUltraPresetId = string.Empty;
             ArmyLiveIpcHelper.SaveConfig(cfg);
 
             string partyMsg = $"[Seasonal Party] '{title}' ({chapters.Count} chapter bertahap) aktif pada {squad.Count} akun (Leader: {leader.Username})!";
@@ -1385,6 +1527,8 @@ public sealed partial class ArmyOperationsViewModel : BotControlViewModelBase, I
         scriptCfg.CarryGoalItemName = string.Empty;
         scriptCfg.CarryTargetUsernames = squad.Select(m => m.Username).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         scriptCfg.CarryActiveFocusUsername = scriptCfg.CarryTargetUsernames[0];
+        scriptCfg.ActiveUltraSquadUsernames.Clear();
+        scriptCfg.ActiveUltraPresetId = string.Empty;
         ArmyLiveIpcHelper.SaveConfig(scriptCfg);
 
         foreach (ArmyMemberTelemetry m in squad)
@@ -1425,6 +1569,11 @@ public sealed partial class ArmyOperationsViewModel : BotControlViewModelBase, I
         cfg.CarryTargetUsernames.Clear();
         cfg.CarryNextScriptPath = string.Empty;
         cfg.CarryNextTargetUsernames.Clear();
+        cfg.CarryPerUserGoalItems.Clear();
+        cfg.CarryNextUltraPresetId = string.Empty;
+        cfg.CarryNextUltraRoles.Clear();
+        cfg.ActiveUltraSquadUsernames.Clear();
+        cfg.ActiveUltraPresetId = string.Empty;
         ArmyLiveIpcHelper.SaveConfig(cfg);
 
         ArmyLiveIpcHelper.SendBroadcastCommand("StopScript");

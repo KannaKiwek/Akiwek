@@ -451,6 +451,65 @@ public static class KannaKiwekRustBridge
         }
     }
 
+    public static bool TryWriteTabLocation(int pid, bool loggedIn, string username, string locationJson)
+    {
+        if (!IsAvailable || pid <= 0)
+            return false;
+        try
+        {
+            byte[] userBytes = Encoding.UTF8.GetBytes(username ?? string.Empty);
+            byte[] jsonBytes = Encoding.UTF8.GetBytes(locationJson ?? string.Empty);
+            long nowMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+            return kk_shm_write_tab_location((uint)pid, loggedIn ? 1 : 0, userBytes, (nuint)userBytes.Length, jsonBytes, (nuint)jsonBytes.Length, nowMs) != 0;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    public static bool TryReadTabLocation(int pid, out bool loggedIn, out string? locationJson)
+    {
+        loggedIn = false;
+        locationJson = null;
+        if (!IsAvailable || pid <= 0)
+            return false;
+        try
+        {
+            IntPtr ptr = kk_shm_read_tab_location((uint)pid, out int li, out nuint len);
+            if (li < 0)
+                return false;
+            loggedIn = li != 0;
+            locationJson = TakeUtf8String(ptr, len);
+            return !string.IsNullOrWhiteSpace(locationJson);
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    public static bool TryReadTabUsername(int pid, out bool loggedIn, out string? username)
+    {
+        loggedIn = false;
+        username = null;
+        if (!IsAvailable || pid <= 0)
+            return false;
+        try
+        {
+            IntPtr ptr = kk_shm_read_tab_username((uint)pid, out int li, out nuint len);
+            if (li < 0)
+                return false;
+            loggedIn = li != 0;
+            username = TakeUtf8String(ptr, len);
+            return !string.IsNullOrWhiteSpace(username);
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
     [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
     private static extern void kk_free_buffer(IntPtr ptr, nuint len);
 
@@ -500,4 +559,13 @@ public static class KannaKiwekRustBridge
 
     [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
     private static extern IntPtr kk_load_vault_snapshots(byte[] vaultDirPtr, nuint vaultDirLen, out nuint outLen);
+
+    [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int kk_shm_write_tab_location(uint pid, int loggedIn, byte[] userPtr, nuint userLen, byte[] jsonPtr, nuint jsonLen, long updatedMs);
+
+    [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
+    private static extern IntPtr kk_shm_read_tab_location(uint pid, out int outLoggedIn, out nuint outLen);
+
+    [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
+    private static extern IntPtr kk_shm_read_tab_username(uint pid, out int outLoggedIn, out nuint outLen);
 }

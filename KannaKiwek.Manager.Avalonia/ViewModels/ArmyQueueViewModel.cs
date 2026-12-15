@@ -915,6 +915,8 @@ public partial class ArmyQueueViewModel : ObservableRecipient
                 squadPartyCfg.LeaderUsername = squadLeaderUsername;
                 squadPartyCfg.LeaderServerName = _settingsService.Get("LastServer", "Twilly");
                 squadPartyCfg.PartyKeepAliveEnabled = AutoPartyInviteOnLaunch;
+                squadPartyCfg.ActiveUltraSquadUsernames.Clear();
+                squadPartyCfg.ActiveUltraPresetId = string.Empty;
                 ArmyLiveIpcHelper.SaveConfig(squadPartyCfg);
             }
             ArmyLiveIpcHelper.SyncPartyAndPreQuestCboForSquad(

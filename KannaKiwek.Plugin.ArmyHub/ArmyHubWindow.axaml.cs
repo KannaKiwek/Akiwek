@@ -873,7 +873,8 @@ public partial class ArmyHubWindow : Window
             return;
         }
 
-        var (assignments, ready, missing) = UltraF2pTactician.AutoAssignF2pSquad(preset, playing);
+        ArmyMemberTelemetry? prefLeader = ResolveLeader();
+        var (assignments, ready, missing) = UltraF2pTactician.AutoAssignF2pSquad(preset, playing, prefLeader?.Username);
         _compRoleRows.Clear();
         foreach (ArmyRoleAssignment a in assignments)
             _compRoleRows.Add(new CompRoleRow(a));
@@ -962,12 +963,16 @@ public partial class ArmyHubWindow : Window
         List<(ArmyMemberTelemetry Member, string ClassName, string FullPath)> jobs,
         List<ArmyMemberTelemetry> helpers,
         string nextScriptPath = "",
-        List<string>? nextTargetUsernames = null)
+        List<string>? nextTargetUsernames = null,
+        string nextUltraPresetId = "",
+        List<ArmyRoleAssignment>? nextUltraRoles = null)
     {
         if (_coordinator == null || jobs.Count == 0)
             return;
 
         ArmySharedConfig cfg = _coordinator.LoadConfig();
+        cfg.ActiveUltraSquadUsernames.Clear();
+        cfg.ActiveUltraPresetId = string.Empty;
         if (cfg.RoomGuardEnabled)
         {
             cfg.RoomGuardEnabled = false;
@@ -992,6 +997,16 @@ public partial class ArmyHubWindow : Window
             cfg.CarryGoalSlotValue = 0;
             cfg.CarryNextScriptPath = nextScriptPath ?? string.Empty;
             cfg.CarryNextTargetUsernames = cleanNextTargets;
+            cfg.CarryNextUltraPresetId = nextUltraPresetId ?? string.Empty;
+            cfg.CarryNextUltraRoles = nextUltraRoles?.ToList() ?? [];
+            cfg.CarryPerUserGoalItems = jobs
+                .GroupBy(j => j.Member.Username, StringComparer.OrdinalIgnoreCase)
+                .ToDictionary(g => g.Key, g => g.First().ClassName, StringComparer.OrdinalIgnoreCase);
+            foreach (string clsName in distinctClasses)
+            {
+                if (!cfg.ExtraTrackedItems.Contains(clsName, StringComparer.OrdinalIgnoreCase))
+                    cfg.ExtraTrackedItems.Add(clsName);
+            }
             if (distinctClasses.Count == 1)
             {
                 cfg.CarryGoalItemName = distinctClasses[0];
@@ -1012,6 +1027,9 @@ public partial class ArmyHubWindow : Window
             cfg.CarryGoalItemName = string.Empty;
             cfg.CarryNextScriptPath = string.Empty;
             cfg.CarryNextTargetUsernames.Clear();
+            cfg.CarryPerUserGoalItems.Clear();
+            cfg.CarryNextUltraPresetId = string.Empty;
+            cfg.CarryNextUltraRoles.Clear();
         }
         _coordinator.SaveConfig(cfg);
 
@@ -1147,14 +1165,29 @@ public partial class ArmyHubWindow : Window
         }
 
         UltraTacticMeta? tactic = UltraF2pTactician.GetTacticMeta(preset.Id);
+        ArmyMemberTelemetry? preferredLeader = ResolveLeader();
         List<ArmyRoleAssignment> assignments;
         if (explicitRoles != null && explicitRoles.Count > 0)
         {
             assignments = explicitRoles;
+            // If an Ultra tactic has duplicate classes in manually saved/old rows, re-auto-assign cleanly so taunts never collide
+            if (tactic != null)
+            {
+                var nonEmptyClasses = assignments
+                    .Take(4)
+                    .Select(a => UltraF2pTactician.NormalizeClassName(a.ClassName))
+                    .Where(c => !string.IsNullOrWhiteSpace(c))
+                    .ToList();
+                if (nonEmptyClasses.Count != nonEmptyClasses.Distinct(StringComparer.OrdinalIgnoreCase).Count())
+                {
+                    var (dedupAssigned, _, _) = UltraF2pTactician.AutoAssignF2pSquad(preset, playing, preferredLeader?.Username);
+                    assignments = dedupAssigned;
+                }
+            }
         }
         else
         {
-            var (autoAssigned, _, _) = UltraF2pTactician.AutoAssignF2pSquad(preset, playing);
+            var (autoAssigned, _, _) = UltraF2pTactician.AutoAssignF2pSquad(preset, playing, preferredLeader?.Username);
             assignments = autoAssigned;
 
             if (string.Equals(GetSelectedPreset()?.Id, preset.Id, StringComparison.OrdinalIgnoreCase))
@@ -1220,11 +1253,32 @@ public partial class ArmyHubWindow : Window
                 missingJobs,
                 helpers,
                 nextScriptPath: fullPath,
-                nextTargetUsernames: squadPairs.Select(x => x.Member.Username).ToList());
+                nextTargetUsernames: squadPairs.Select(x => x.Member.Username).ToList(),
+                nextUltraPresetId: tactic != null ? preset.Id : string.Empty,
+                nextUltraRoles: tactic != null ? squadPairs.Select(x => x.Role).ToList() : null);
             return;
         }
 
+        ArmyMemberTelemetry partyLeader = (preferredLeader != null && squadPairs.Any(x => x.Member.Pid == preferredLeader.Pid))
+            ? preferredLeader
+            : squadPairs[0].Member;
+
+        List<ArmyMemberTelemetry> parkedExtras = tactic != null
+            ? playing.Where(m => !squadPairs.Any(x => x.Member.Pid == m.Pid)).ToList()
+            : [];
+
         ArmySharedConfig cfg = _coordinator.LoadConfig();
+        cfg.LeaderUsername = partyLeader.Username;
+        if (tactic != null)
+        {
+            cfg.ActiveUltraSquadUsernames = squadPairs.Select(x => x.Member.Username).ToList();
+            cfg.ActiveUltraPresetId = preset.Id;
+        }
+        else
+        {
+            cfg.ActiveUltraSquadUsernames.Clear();
+            cfg.ActiveUltraPresetId = string.Empty;
+        }
         cfg.StagedQueueActive = false;
         cfg.StagedQueueDispatchedIndex = -1;
         cfg.StagedQueueIndex = 0;
@@ -1241,6 +1295,9 @@ public partial class ArmyHubWindow : Window
         cfg.CarryGoalSlotValue = 0;
         cfg.CarryNextScriptPath = string.Empty;
         cfg.CarryNextTargetUsernames.Clear();
+        cfg.CarryPerUserGoalItems.Clear();
+        cfg.CarryNextUltraPresetId = string.Empty;
+        cfg.CarryNextUltraRoles.Clear();
         if (cfg.RoomGuardEnabled)
         {
             cfg.RoomGuardEnabled = false;
@@ -1248,10 +1305,14 @@ public partial class ArmyHubWindow : Window
         }
         _coordinator.SaveConfig(cfg);
 
-        ArmyMemberTelemetry? preferredLeader = ResolveLeader();
-        ArmyMemberTelemetry partyLeader = (preferredLeader != null && squadPairs.Any(x => x.Member.Pid == preferredLeader.Pid))
-            ? preferredLeader
-            : squadPairs[0].Member;
+        // Isolate any 5th+ account BEFORE forming the 4-man Ultra party so it never clashes in party or room
+        foreach (ArmyMemberTelemetry extra in parkedExtras)
+        {
+            _coordinator.SendTargetedCommand(extra.Pid, "ParkForUltra", new Dictionary<string, string>
+            {
+                ["parkMap"] = "battleon"
+            });
+        }
 
         if (squadPairs.Count >= 2)
         {
@@ -1663,6 +1724,11 @@ public partial class ArmyHubWindow : Window
 
         bool isSingleRoomCategory = string.Equals(row.Item.Category, "Ultra Bosses", StringComparison.OrdinalIgnoreCase);
         ArmySharedConfig cfg = _coordinator.LoadConfig();
+        if (!isSingleRoomCategory)
+        {
+            cfg.ActiveUltraSquadUsernames.Clear();
+            cfg.ActiveUltraPresetId = string.Empty;
+        }
         if (!isSingleRoomCategory && cfg.RoomGuardEnabled)
         {
             cfg.RoomGuardEnabled = false;
@@ -1741,6 +1807,11 @@ public partial class ArmyHubWindow : Window
 
         bool isSingleRoomCategory = string.Equals(row.Item.Category, "Ultra Bosses", StringComparison.OrdinalIgnoreCase);
         ArmySharedConfig cfg = _coordinator.LoadConfig();
+        if (!isSingleRoomCategory)
+        {
+            cfg.ActiveUltraSquadUsernames.Clear();
+            cfg.ActiveUltraPresetId = string.Empty;
+        }
         if (canAutoCarry && playing.Count > 0)
         {
             cfg.CarrySupportEnabled = true;

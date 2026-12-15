@@ -12,8 +12,8 @@ use windows_sys::Win32::System::Threading::{
     PROCESS_QUERY_LIMITED_INFORMATION,
 };
 
-const SHM_MAGIC: u64 = 0x4B4B_5255_5354_5631; // "KKRUSTV1"
-const SHM_VERSION: u32 = 1;
+const SHM_MAGIC: u64 = 0x4B4B_5255_5354_5632; // "KKRUSTV2"
+const SHM_VERSION: u32 = 2;
 const STILL_ACTIVE: u32 = 259;
 
 const MAX_MEMBERS: usize = 24;
@@ -23,6 +23,21 @@ const MAX_BROADCAST_JSON: usize = 32768;
 const MAX_TARGET_CMD_JSON: usize = 16384;
 const MAX_LOG_ENTRIES: usize = 80;
 const MAX_LOG_LINE: usize = 512;
+const MAX_TAB_USER: usize = 64;
+const MAX_TAB_LOC_JSON: usize = 2048;
+
+#[repr(C)]
+struct ShmTabLocationSlot {
+    pid: u32,
+    active: u32,
+    logged_in: u32,
+    user_len: u32,
+    updated_ms: i64,
+    json_len: u32,
+    _pad: u32,
+    user_buf: [u8; MAX_TAB_USER],
+    json_buf: [u8; MAX_TAB_LOC_JSON],
+}
 
 #[repr(C)]
 struct ShmMemberSlot {
@@ -72,6 +87,8 @@ struct ArmyShmRegion {
     log_head: u32,
     log_lens: [u16; MAX_LOG_ENTRIES],
     log_entries: [[u8; MAX_LOG_LINE]; MAX_LOG_ENTRIES],
+
+    tab_locations: [ShmTabLocationSlot; MAX_MEMBERS],
 }
 
 struct ShmHandle {
@@ -117,7 +134,7 @@ fn init_shm() -> Option<ShmHandle> {
         let size = std::mem::size_of::<ArmyShmRegion>();
         let size_high = ((size as u64) >> 32) as u32;
         let size_low = (size as u64 & 0xFFFF_FFFF) as u32;
-        let map_name = to_wide_null("Local\\KannaKiwek.RustArmyBus.v1");
+        let map_name = to_wide_null("Local\\KannaKiwek.RustArmyBus.v2");
 
         let mapping = CreateFileMappingW(
             INVALID_HANDLE_VALUE,
@@ -230,6 +247,12 @@ pub fn remove_telemetry(pid: u32) -> bool {
                 reg.target_cmds[i].active = 0;
                 reg.target_cmds[i].pid = 0;
                 reg.target_cmds[i].json_len = 0;
+            }
+            if reg.tab_locations[i].active != 0 && reg.tab_locations[i].pid == pid {
+                reg.tab_locations[i].active = 0;
+                reg.tab_locations[i].pid = 0;
+                reg.tab_locations[i].json_len = 0;
+                reg.tab_locations[i].user_len = 0;
             }
         }
         reg.total_writes = reg.total_writes.saturating_add(1);
@@ -443,4 +466,119 @@ pub fn get_stats() -> Option<(u32, u64, u64)> {
         }
         (active, reg.total_reads, reg.total_writes)
     })
+}
+
+pub fn write_tab_location(pid: u32, logged_in: bool, user: &[u8], json: &[u8], updated_ms: i64) -> bool {
+    if pid == 0 || json.len() > MAX_TAB_LOC_JSON {
+        return false;
+    }
+    with_shm(|reg| {
+        let mut target_idx: Option<usize> = None;
+        let mut free_idx: Option<usize> = None;
+        let mut dead_idx: Option<usize> = None;
+        let mut oldest_idx: usize = 0;
+        let mut oldest_ts: i64 = i64::MAX;
+
+        for i in 0..MAX_MEMBERS {
+            let slot = &reg.tab_locations[i];
+            if slot.active != 0 && slot.pid == pid {
+                target_idx = Some(i);
+                break;
+            }
+            if slot.active == 0 && free_idx.is_none() {
+                free_idx = Some(i);
+            } else if slot.active != 0 {
+                if dead_idx.is_none() && !is_win32_process_alive(slot.pid) {
+                    dead_idx = Some(i);
+                }
+                if slot.updated_ms < oldest_ts {
+                    oldest_ts = slot.updated_ms;
+                    oldest_idx = i;
+                }
+            }
+        }
+
+        let idx = target_idx.or(free_idx).or(dead_idx).unwrap_or(oldest_idx);
+        let slot = &mut reg.tab_locations[idx];
+        slot.pid = pid;
+        slot.active = 1;
+        slot.logged_in = if logged_in { 1 } else { 0 };
+        slot.updated_ms = updated_ms;
+
+        let ulen = user.len().min(MAX_TAB_USER);
+        slot.user_len = ulen as u32;
+        if ulen > 0 {
+            slot.user_buf[..ulen].copy_from_slice(&user[..ulen]);
+        }
+
+        let jlen = json.len().min(MAX_TAB_LOC_JSON);
+        slot.json_len = jlen as u32;
+        if jlen > 0 {
+            slot.json_buf[..jlen].copy_from_slice(&json[..jlen]);
+        }
+
+        reg.total_writes = reg.total_writes.saturating_add(1);
+        true
+    })
+    .unwrap_or(false)
+}
+
+pub fn read_tab_location(pid: u32) -> Option<(bool, Vec<u8>)> {
+    if pid == 0 {
+        return None;
+    }
+    with_shm(|reg| {
+        reg.total_reads = reg.total_reads.saturating_add(1);
+        for i in 0..MAX_MEMBERS {
+            let slot = &mut reg.tab_locations[i];
+            if slot.active != 0 && slot.pid == pid {
+                if !is_win32_process_alive(pid) {
+                    slot.active = 0;
+                    slot.pid = 0;
+                    slot.json_len = 0;
+                    slot.user_len = 0;
+                    return None;
+                }
+                let jlen = (slot.json_len as usize).min(MAX_TAB_LOC_JSON);
+                let data = if jlen > 0 {
+                    slot.json_buf[..jlen].to_vec()
+                } else {
+                    Vec::new()
+                };
+                return Some((slot.logged_in != 0, data));
+            }
+        }
+        None
+    })
+    .flatten()
+}
+
+pub fn read_tab_username(pid: u32) -> Option<(bool, Vec<u8>)> {
+    if pid == 0 {
+        return None;
+    }
+    with_shm(|reg| {
+        reg.total_reads = reg.total_reads.saturating_add(1);
+        for i in 0..MAX_MEMBERS {
+            let slot = &mut reg.tab_locations[i];
+            if slot.active != 0 && slot.pid == pid {
+                if !is_win32_process_alive(pid) {
+                    slot.active = 0;
+                    slot.pid = 0;
+                    slot.json_len = 0;
+                    slot.user_len = 0;
+                    return None;
+                }
+                let ulen = (slot.user_len as usize).min(MAX_TAB_USER);
+                let data = if ulen > 0 {
+                    slot.user_buf[..ulen].to_vec()
+                } else {
+                    Vec::new()
+                };
+                return Some((slot.logged_in != 0, data));
+            }
+        }
+        None
+    })
+    .flatten()
 }

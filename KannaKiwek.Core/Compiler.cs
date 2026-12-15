@@ -369,14 +369,24 @@ public class Compiler : CSharpScriptExecution
 
     private bool CompileOrWaitForAssembly(string source, string outputPath, ScriptLoadContext? loadContext)
     {
-        string mutexName = $"Global\\Skua_Compile_{Path.GetFileName(outputPath).Replace(".dll", "").Replace("-", "_")}";
+        string mutexName = $"Local\\Skua_Compile_{Path.GetFileName(outputPath).Replace(".dll", "").Replace("-", "_")}";
         Mutex? compilationMutex = null;
 
         try
         {
             compilationMutex = new Mutex(false, mutexName);
 
-            if (!compilationMutex.WaitOne(TimeSpan.FromMinutes(2)))
+            bool acquired;
+            try
+            {
+                acquired = compilationMutex.WaitOne(TimeSpan.FromMinutes(2));
+            }
+            catch (AbandonedMutexException)
+            {
+                acquired = true;
+            }
+
+            if (!acquired)
             {
                 ErrorType = ExecutionErrorTypes.Compilation;
                 ErrorMessage = "Timeout waiting for script compilation to complete.";

@@ -2,7 +2,9 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text.Json;
 using Skua.Core.Models;
+using Skua.Core.Models.Native;
 
 namespace Skua.Plugin.ArmyHub;
 
@@ -19,7 +21,7 @@ public static class UltraF2pTactician
 {
     private static readonly Dictionary<string, string> ClassFarmScripts = new(StringComparer.OrdinalIgnoreCase)
     {
-        ["Lord Of Order"] = @"Dailies\LordOfOrder.cs",
+        ["Lord of Order"] = @"Dailies\LordOfOrder.cs",
         ["Lord of Order"] = @"Dailies\LordOfOrder.cs",
         ["ArchPaladin"] = @"Good\ArchPaladin.cs",
         ["StoneCrusher"] = @"Other\Classes\REP-based\StoneCrusher.cs",
@@ -50,8 +52,8 @@ public static class UltraF2pTactician
             MechanicsSummary = "Auto Urutan TimeInn Trio (Ezrajal Pause CounterAttack -> Warden Heal/Taunt -> Engineer Drone->Boss) + Ultra Tyndarius (Left/Right Orb + Taunt) + Auto Boost Gear, Enh & Potion.",
             RoleFallbacks =
             [
-                ["ArchPaladin", "Lord Of Order", "StoneCrusher"],
-                ["Lord Of Order", "StoneCrusher", "ArchPaladin"],
+                ["ArchPaladin", "Lord of Order", "StoneCrusher"],
+                ["Lord of Order", "StoneCrusher", "ArchPaladin"],
                 ["StoneCrusher", "Legion Revenant", "LightCaster", "Dragon of Time"],
                 GenericF2pDps
             ]
@@ -63,9 +65,9 @@ public static class UltraF2pTactician
             MechanicsSummary = "Auto stop serangan & skill saat Counter Attack aktif, Auto-Enhancement & Potion F2P.",
             RoleFallbacks =
             [
-                ["ArchPaladin", "Lord Of Order"],
+                ["ArchPaladin", "Lord of Order"],
                 ["StoneCrusher", "Legion Revenant"],
-                ["Lord Of Order", "StoneCrusher", "LightCaster"],
+                ["Lord of Order", "StoneCrusher", "LightCaster"],
                 GenericF2pDps
             ]
         },
@@ -77,8 +79,8 @@ public static class UltraF2pTactician
             RoleFallbacks =
             [
                 ["ArchPaladin", "Legion Revenant", "Chaos Avenger"],
-                ["StoneCrusher", "Lord Of Order", "ArchPaladin"],
-                ["Lord Of Order", "LightCaster", "StoneCrusher"],
+                ["StoneCrusher", "Lord of Order", "ArchPaladin"],
+                ["Lord of Order", "LightCaster", "StoneCrusher"],
                 GenericF2pDps
             ]
         },
@@ -90,7 +92,7 @@ public static class UltraF2pTactician
             RoleFallbacks =
             [
                 ["Legion Revenant", "ArchPaladin", "Blaze Binder"],
-                ["Lord Of Order", "StoneCrusher"],
+                ["Lord of Order", "StoneCrusher"],
                 ["ArchPaladin", "Verus DoomKnight", "Chaos Avenger"],
                 GenericF2pDps
             ]
@@ -104,7 +106,7 @@ public static class UltraF2pTactician
             [
                 ["ArchPaladin", "Legion Revenant"],
                 ["StoneCrusher", "Legion Revenant", "Chaos Avenger"],
-                ["Lord Of Order", "StoneCrusher"],
+                ["Lord of Order", "StoneCrusher"],
                 GenericF2pDps
             ]
         },
@@ -130,7 +132,7 @@ public static class UltraF2pTactician
             [
                 ["Legion Revenant", "Chaos Avenger", "ArchPaladin"],
                 ["ArchPaladin", "Verus DoomKnight", "StoneCrusher"],
-                ["Lord Of Order", "StoneCrusher"],
+                ["Lord of Order", "StoneCrusher"],
                 GenericF2pDps
             ]
         },
@@ -143,7 +145,7 @@ public static class UltraF2pTactician
             [
                 ["Legion Revenant", "Chaos Avenger", "ArchPaladin"],
                 ["ArchPaladin", "StoneCrusher", "Verus DoomKnight"],
-                ["Lord Of Order", "StoneCrusher"],
+                ["Lord of Order", "StoneCrusher"],
                 GenericF2pDps
             ]
         },
@@ -156,8 +158,8 @@ public static class UltraF2pTactician
             [
                 ["Legion Revenant", "Chaos Avenger"],
                 ["StoneCrusher", "Verus DoomKnight", "LightCaster"],
-                ["ArchPaladin", "Lord Of Order"],
-                ["Lord Of Order", "LightCaster", "Dragon of Time", "King's Echo", "Void Highlord"]
+                ["ArchPaladin", "Lord of Order"],
+                ["Lord of Order", "LightCaster", "Dragon of Time", "King's Echo", "Void Highlord"]
             ]
         },
         ["champion_drakath"] = new UltraTacticMeta
@@ -168,7 +170,7 @@ public static class UltraF2pTactician
             RoleFallbacks =
             [
                 ["ArchPaladin", "Chaos Avenger"],
-                ["Lord Of Order", "StoneCrusher"],
+                ["Lord of Order", "StoneCrusher"],
                 ["StoneCrusher", "Legion Revenant", "Verus DoomKnight"],
                 ["King's Echo", "Legion Revenant", "Void Highlord", "Dragon of Time"]
             ]
@@ -180,7 +182,7 @@ public static class UltraF2pTactician
             MechanicsSummary = "3-Taunter rotasi presisi 0s/4s/8s + Auto WalkTo zona Listen/Truth/Equal mengikuti mekanik boss.",
             RoleFallbacks =
             [
-                ["Lord Of Order", "ArchPaladin"],
+                ["Lord of Order", "ArchPaladin"],
                 ["StoneCrusher", "Legion Revenant", "ArchPaladin"],
                 ["ArchPaladin", "Legion Revenant", "Verus DoomKnight"],
                 ["Verus DoomKnight", "Legion Revenant", "Chaos Avenger", "King's Echo", "Void Highlord"]
@@ -194,9 +196,9 @@ public static class UltraF2pTactician
             RoleFallbacks =
             [
                 ["Legion Revenant", "ArchPaladin"],
-                ["Lord Of Order", "StoneCrusher"],
+                ["Lord of Order", "StoneCrusher"],
                 ["ArchPaladin", "Verus DoomKnight"],
-                ["Void Highlord", "Chaos Avenger", "King's Echo", "Dragon of Time"]
+                ["Void Highlord", "Chaos Avenger", "King's Echo", "Dragon of Time", "StoneCrusher"]
             ]
         }
     };
@@ -237,78 +239,263 @@ public static class UltraF2pTactician
         return false;
     }
 
+    private static readonly object _vaultCacheLock = new();
+    private static DateTime _vaultCacheLoadedUtc = DateTime.MinValue;
+    private static Dictionary<string, AccountVaultSnapshot> _vaultCache = new(StringComparer.OrdinalIgnoreCase);
+
+    public static string NormalizeClassName(string? className)
+    {
+        string trimmed = (className ?? string.Empty).Trim();
+        return string.Equals(trimmed, "Lord of Order", StringComparison.OrdinalIgnoreCase)
+            ? "Lord of Order"
+            : trimmed;
+    }
+
+    public static Dictionary<string, AccountVaultSnapshot> LoadVaultSnapshotsCached(bool forceRefresh = false)
+    {
+        lock (_vaultCacheLock)
+        {
+            if (!forceRefresh && _vaultCache.Count > 0 && (DateTime.UtcNow - _vaultCacheLoadedUtc).TotalSeconds < 15)
+                return _vaultCache;
+
+            Dictionary<string, AccountVaultSnapshot> map = new(StringComparer.OrdinalIgnoreCase);
+            try
+            {
+                string dir = Path.Combine(ClientFileSources.SkuaDIR, "vault_snapshots");
+                if (Directory.Exists(dir))
+                {
+                    if (KannaKiwekRustBridge.TryLoadVaultSnapshots(dir, out List<AccountVaultSnapshot> fastSnaps))
+                    {
+                        foreach (AccountVaultSnapshot s in fastSnaps)
+                        {
+                            if (!string.IsNullOrWhiteSpace(s.Username))
+                                map[s.Username] = s;
+                        }
+                    }
+                    else
+                    {
+                        foreach (string file in Directory.EnumerateFiles(dir, "*.json"))
+                        {
+                            try
+                            {
+                                AccountVaultSnapshot? s = JsonSerializer.Deserialize<AccountVaultSnapshot>(File.ReadAllText(file));
+                                if (s != null && !string.IsNullOrWhiteSpace(s.Username))
+                                    map[s.Username] = s;
+                            }
+                            catch { }
+                        }
+                    }
+                }
+            }
+            catch { }
+
+            _vaultCache = map;
+            _vaultCacheLoadedUtc = DateTime.UtcNow;
+            return _vaultCache;
+        }
+    }
+
+    public static void ClearStaleUltraSyncFiles()
+    {
+        string appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
+        string[] dirs =
+        [
+            Path.Combine(appData, "Skua"),
+            Path.Combine(appData, "Skua", "Options"),
+            ClientFileSources.SkuaDIR,
+            ClientFileSources.SkuaOptionsDIR
+        ];
+
+        foreach (string dir in dirs.Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            if (string.IsNullOrWhiteSpace(dir) || !Directory.Exists(dir))
+                continue;
+            try
+            {
+                foreach (string file in Directory.EnumerateFiles(dir, "*.sync", SearchOption.TopDirectoryOnly))
+                {
+                    try { File.WriteAllText(file, string.Empty); }
+                    catch
+                    {
+                        try { File.Delete(file); } catch { }
+                    }
+                }
+            }
+            catch { }
+        }
+    }
+
     public static bool MemberOwnsClass(ArmyMemberTelemetry member, string className)
+    {
+        return MemberOwnsClass(member, className, LoadVaultSnapshotsCached());
+    }
+
+    public static bool MemberOwnsClass(
+        ArmyMemberTelemetry member,
+        string className,
+        IReadOnlyDictionary<string, AccountVaultSnapshot>? snapshots)
     {
         if (string.IsNullOrWhiteSpace(className))
             return true;
-        return string.Equals(member.ClassName, className, StringComparison.OrdinalIgnoreCase)
-            || member.OwnedKeyItems.Contains(className, StringComparer.OrdinalIgnoreCase);
+
+        string target = NormalizeClassName(className);
+        if (string.Equals(NormalizeClassName(member.ClassName), target, StringComparison.OrdinalIgnoreCase)
+            || member.OwnedKeyItems.Any(k => string.Equals(NormalizeClassName(k), target, StringComparison.OrdinalIgnoreCase)))
+            return true;
+
+        if (snapshots != null && snapshots.TryGetValue(member.Username, out AccountVaultSnapshot? snap))
+        {
+            if (string.Equals(NormalizeClassName(snap.CurrentClass), target, StringComparison.OrdinalIgnoreCase))
+                return true;
+            if (snap.Items.Any(i => string.Equals(NormalizeClassName(i.Name), target, StringComparison.OrdinalIgnoreCase)))
+                return true;
+        }
+
+        return false;
     }
 
     public static (List<ArmyRoleAssignment> Assignments, int ReadyCount, int MissingCount) AutoAssignF2pSquad(
         ArmyCompPreset preset,
-        List<ArmyMemberTelemetry> playing)
+        List<ArmyMemberTelemetry> playing,
+        string? preferredLeaderUsername = null)
     {
         UltraTacticMeta? meta = GetTacticMeta(preset.Id);
+        Dictionary<string, AccountVaultSnapshot> snapshots = LoadVaultSnapshotsCached(forceRefresh: true);
         List<ArmyRoleAssignment> result = [];
         List<ArmyMemberTelemetry> pool = [.. playing];
-        HashSet<int> usedPids = [];
-        Dictionary<int, (ArmyMemberTelemetry Member, string ChosenClass)> matchedBySlot = new();
+        int slotCount = meta != null ? Math.Min(4, preset.Roles.Count) : preset.Roles.Count;
 
-        int slotCount = preset.Roles.Count;
-        // Build ordered candidate classes for each slot
+        // Build ordered candidate classes for each slot (normalized)
         string[][] slotCandidates = new string[slotCount][];
         for (int i = 0; i < slotCount; i++)
         {
-            string primary = preset.Roles[i].ClassName;
+            string primary = NormalizeClassName(preset.Roles[i].ClassName);
             string[] fb = meta != null && i < meta.RoleFallbacks.Length ? meta.RoleFallbacks[i] : [];
             slotCandidates[i] = new[] { primary }
-                .Concat(fb)
+                .Concat(fb.Select(NormalizeClassName))
                 .Where(c => !string.IsNullOrWhiteSpace(c))
                 .Distinct(StringComparer.OrdinalIgnoreCase)
                 .ToArray();
         }
 
-        // Constrained greedy matching: fill slots with fewest capable accounts first, preserving most constrained accounts
-        List<int> slotOrder = Enumerable.Range(0, slotCount)
-            .OrderBy(i => pool.Count(m => slotCandidates[i].Any(c => MemberOwnsClass(m, c))))
-            .ThenBy(i => i)
-            .ToList();
-
-        foreach (int slotIdx in slotOrder)
+        // Precompute owned classes per member (live telemetry + vault snapshot)
+        HashSet<string>[] ownedPerMember = new HashSet<string>[pool.Count];
+        for (int a = 0; a < pool.Count; a++)
         {
-            string[] candidates = slotCandidates[slotIdx];
-            var validMatches = new List<(ArmyMemberTelemetry Member, int ClassRankIndex, int Flexibility)>();
-
-            foreach (ArmyMemberTelemetry m in pool)
+            HashSet<string> owned = new(StringComparer.OrdinalIgnoreCase);
+            ArmyMemberTelemetry m = pool[a];
+            if (!string.IsNullOrWhiteSpace(m.ClassName))
+                owned.Add(NormalizeClassName(m.ClassName));
+            foreach (string k in m.OwnedKeyItems)
+                owned.Add(NormalizeClassName(k));
+            if (snapshots.TryGetValue(m.Username, out AccountVaultSnapshot? snap))
             {
-                if (usedPids.Contains(m.Pid))
-                    continue;
-
-                int classIdx = Array.FindIndex(candidates, c => MemberOwnsClass(m, c));
-                if (classIdx >= 0)
+                if (!string.IsNullOrWhiteSpace(snap.CurrentClass))
+                    owned.Add(NormalizeClassName(snap.CurrentClass));
+                foreach (VaultItemEntry item in snap.Items)
                 {
-                    int flex = Enumerable.Range(0, slotCount)
-                        .Count(s => !matchedBySlot.ContainsKey(s) && slotCandidates[s].Any(c => MemberOwnsClass(m, c)));
-                    validMatches.Add((m, classIdx, flex));
+                    if (!string.IsNullOrWhiteSpace(item.Name))
+                        owned.Add(NormalizeClassName(item.Name));
                 }
             }
+            ownedPerMember[a] = owned;
+        }
 
-            if (validMatches.Count > 0)
+        List<(int AccIdx, string ClassName, int Rank)>[] slotOptions = new List<(int, string, int)>[slotCount];
+        for (int s = 0; s < slotCount; s++)
+        {
+            slotOptions[s] = [];
+            for (int a = 0; a < pool.Count; a++)
             {
-                var best = validMatches
-                    .OrderBy(x => x.ClassRankIndex)
-                    .ThenBy(x => x.Flexibility)
-                    .ThenBy(x => x.Member.Username, StringComparer.OrdinalIgnoreCase)
-                    .First();
-
-                usedPids.Add(best.Member.Pid);
-                matchedBySlot[slotIdx] = (best.Member, candidates[best.ClassRankIndex]);
+                for (int r = 0; r < slotCandidates[s].Length; r++)
+                {
+                    string cls = slotCandidates[s][r];
+                    if (ownedPerMember[a].Contains(cls))
+                        slotOptions[s].Add((a, cls, r));
+                }
             }
         }
 
-        // Assign any remaining unmapped accounts to remaining unfilled slots with primary F2P class (so UI offers 1-click Farm Hero)
-        List<ArmyMemberTelemetry> leftovers = pool.Where(m => !usedPids.Contains(m.Pid)).ToList();
+        string prefLeader = (preferredLeaderUsername ?? string.Empty).Trim();
+        bool hasPrefLeader = !string.IsNullOrWhiteSpace(prefLeader);
+        bool enforceUniqueClasses = meta != null;
+
+        int bestFilled = -1;
+        int bestLeaderInc = -1;
+        int bestRankSum = int.MaxValue;
+        int bestRosterScore = -1;
+        Dictionary<int, (int AccIdx, string ChosenClass)> matchedBySlot = new();
+
+        bool[] usedAcc = new bool[pool.Count];
+        HashSet<string> usedClasses = new(StringComparer.OrdinalIgnoreCase);
+        (int AccIdx, string ClassName)?[] current = new (int, string)?[slotCount];
+
+        void Search(int slot, int filled, int rankSum, int leaderInc, int rosterScore)
+        {
+            if (slot == slotCount)
+            {
+                bool better = filled > bestFilled
+                    || (filled == bestFilled && leaderInc > bestLeaderInc)
+                    || (filled == bestFilled && leaderInc == bestLeaderInc && rankSum < bestRankSum)
+                    || (filled == bestFilled && leaderInc == bestLeaderInc && rankSum == bestRankSum && rosterScore > bestRosterScore);
+                if (better)
+                {
+                    bestFilled = filled;
+                    bestLeaderInc = leaderInc;
+                    bestRankSum = rankSum;
+                    bestRosterScore = rosterScore;
+                    matchedBySlot = new Dictionary<int, (int, string)>();
+                    for (int i = 0; i < slotCount; i++)
+                    {
+                        if (current[i].HasValue)
+                            matchedBySlot[i] = current[i]!.Value;
+                    }
+                }
+                return;
+            }
+
+            if (filled + (slotCount - slot) < bestFilled)
+                return;
+
+            foreach (var opt in slotOptions[slot])
+            {
+                if (usedAcc[opt.AccIdx])
+                    continue;
+                if (enforceUniqueClasses && usedClasses.Contains(opt.ClassName))
+                    continue;
+
+                usedAcc[opt.AccIdx] = true;
+                if (enforceUniqueClasses)
+                    usedClasses.Add(opt.ClassName);
+                current[slot] = (opt.AccIdx, opt.ClassName);
+
+                int addLeader = hasPrefLeader && string.Equals(pool[opt.AccIdx].Username, prefLeader, StringComparison.OrdinalIgnoreCase) ? 1 : 0;
+                int addRoster = pool[opt.AccIdx].Level + (ownedPerMember[opt.AccIdx].Count * 10);
+                Search(slot + 1, filled + 1, rankSum + opt.Rank, leaderInc + addLeader, rosterScore + addRoster);
+
+                current[slot] = null;
+                if (enforceUniqueClasses)
+                    usedClasses.Remove(opt.ClassName);
+                usedAcc[opt.AccIdx] = false;
+            }
+
+            Search(slot + 1, filled, rankSum, leaderInc, rosterScore);
+        }
+
+        Search(0, 0, 0, 0, 0);
+
+        HashSet<int> usedAccIndices = matchedBySlot.Values.Select(v => v.AccIdx).ToHashSet();
+        HashSet<string> finalUsedClasses = matchedBySlot.Values
+            .Select(v => NormalizeClassName(v.ChosenClass))
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        List<int> leftoverIndices = Enumerable.Range(0, pool.Count)
+            .Where(i => !usedAccIndices.Contains(i))
+            .OrderByDescending(i => hasPrefLeader && string.Equals(pool[i].Username, prefLeader, StringComparison.OrdinalIgnoreCase) ? 1 : 0)
+            .ThenByDescending(i => ownedPerMember[i].Count)
+            .ThenByDescending(i => pool[i].Level)
+            .ToList();
+
         int leftIdx = 0;
         int ready = 0;
         int missing = 0;
@@ -317,20 +504,25 @@ public static class UltraF2pTactician
         {
             ArmyRoleAssignment baseRole = preset.Roles[i];
             string assignedUser = baseRole.AccountUsername;
-            string assignedClass = baseRole.ClassName;
+            string assignedClass = NormalizeClassName(baseRole.ClassName);
 
             if (matchedBySlot.TryGetValue(i, out var match))
             {
-                assignedUser = match.Member.Username;
-                assignedClass = match.ChosenClass;
+                assignedUser = pool[match.AccIdx].Username;
+                assignedClass = NormalizeClassName(match.ChosenClass);
                 ready++;
             }
-            else if (leftIdx < leftovers.Count)
+            else if (leftIdx < leftoverIndices.Count)
             {
-                ArmyMemberTelemetry fallbackMember = leftovers[leftIdx++];
+                int fallbackIdx = leftoverIndices[leftIdx++];
+                ArmyMemberTelemetry fallbackMember = pool[fallbackIdx];
                 assignedUser = fallbackMember.Username;
-                assignedClass = baseRole.ClassName;
-                if (MemberOwnsClass(fallbackMember, assignedClass))
+                assignedClass = enforceUniqueClasses
+                    ? (slotCandidates[i].FirstOrDefault(c => !finalUsedClasses.Contains(c)) ?? NormalizeClassName(baseRole.ClassName))
+                    : NormalizeClassName(baseRole.ClassName);
+                finalUsedClasses.Add(assignedClass);
+
+                if (ownedPerMember[fallbackIdx].Contains(assignedClass))
                     ready++;
                 else
                     missing++;
@@ -365,7 +557,7 @@ public static class UltraF2pTactician
         string cfgPath = Path.Combine(dir, $"{meta.OptionsStorage}.cfg");
 
         static string Norm(string cls) =>
-            string.Equals(cls, "Lord Of Order", StringComparison.OrdinalIgnoreCase) ? "Lord of Order" : cls.Trim();
+            string.Equals(cls, "Lord of Order", StringComparison.OrdinalIgnoreCase) ? "Lord of Order" : cls.Trim();
 
         string C(int idx, string fallback) =>
             idx < assignments.Count && !string.IsNullOrWhiteSpace(assignments[idx].ClassName)
@@ -455,6 +647,7 @@ public static class UltraF2pTactician
         }
 
         File.WriteAllLines(cfgPath, lines);
+        ClearStaleUltraSyncFiles();
         return cfgPath;
     }
 }

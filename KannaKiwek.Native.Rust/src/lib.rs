@@ -4,7 +4,7 @@ mod shm;
 use std::ptr::null_mut;
 use std::slice;
 
-const VERSION_STR: &str = "KannaKiwek Rust Core v1.0.0 (x86_64-msvc • Rayon + Win32 SharedMemory)";
+const VERSION_STR: &str = "KannaKiwek Rust Core v1.1.0 (x86_64-msvc • Rayon + Zero-Disk SharedMemory v2)";
 
 unsafe fn alloc_return_buf(bytes: Vec<u8>, out_len: *mut usize) -> *mut u8 {
     if out_len.is_null() {
@@ -209,4 +209,73 @@ pub unsafe extern "C" fn kk_load_vault_snapshots(
     let vault_dir = std::str::from_utf8(slice_from_raw(vault_dir_ptr, vault_dir_len)).unwrap_or("");
     let bytes = scanner::load_vault_snapshots(vault_dir);
     alloc_return_buf(bytes, out_len)
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn kk_shm_write_tab_location(
+    pid: u32,
+    logged_in: i32,
+    user_ptr: *const u8,
+    user_len: usize,
+    json_ptr: *const u8,
+    json_len: usize,
+    updated_ms: i64,
+) -> i32 {
+    let user = slice_from_raw(user_ptr, user_len);
+    let json = slice_from_raw(json_ptr, json_len);
+    if shm::write_tab_location(pid, logged_in != 0, user, json, updated_ms) {
+        1
+    } else {
+        0
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn kk_shm_read_tab_location(
+    pid: u32,
+    out_logged_in: *mut i32,
+    out_len: *mut usize,
+) -> *mut u8 {
+    match shm::read_tab_location(pid) {
+        Some((logged_in, bytes)) => {
+            if !out_logged_in.is_null() {
+                *out_logged_in = if logged_in { 1 } else { 0 };
+            }
+            alloc_return_buf(bytes, out_len)
+        }
+        None => {
+            if !out_logged_in.is_null() {
+                *out_logged_in = -1;
+            }
+            if !out_len.is_null() {
+                *out_len = 0;
+            }
+            null_mut()
+        }
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn kk_shm_read_tab_username(
+    pid: u32,
+    out_logged_in: *mut i32,
+    out_len: *mut usize,
+) -> *mut u8 {
+    match shm::read_tab_username(pid) {
+        Some((logged_in, bytes)) => {
+            if !out_logged_in.is_null() {
+                *out_logged_in = if logged_in { 1 } else { 0 };
+            }
+            alloc_return_buf(bytes, out_len)
+        }
+        None => {
+            if !out_logged_in.is_null() {
+                *out_logged_in = -1;
+            }
+            if !out_len.is_null() {
+                *out_len = 0;
+            }
+            null_mut()
+        }
+    }
 }

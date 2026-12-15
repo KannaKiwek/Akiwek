@@ -1,6 +1,7 @@
 using System.IO;
 using Skua.Core.Flash;
 using Skua.Core.Interfaces;
+using Skua.Core.Models.Native;
 using Skua.Core.Models;
 using Skua.Core.Models.Items;
 using Skua.Core.Models.Monsters;
@@ -99,6 +100,10 @@ public partial class ScriptPlayer : IScriptPlayer
 
             try
             {
+                if (KannaKiwekRustBridge.TryReadTabUsername(Environment.ProcessId, out bool shmLi, out string? shmUser)
+                    && shmLi && !string.IsNullOrWhiteSpace(shmUser))
+                    return true;
+
                 string dir = Path.Combine(Path.GetTempPath(), "VibeSkuaTabs");
                 string userFile = Path.Combine(dir, $"{Environment.ProcessId}.txt");
                 if (File.Exists(userFile))
@@ -160,6 +165,14 @@ public partial class ScriptPlayer : IScriptPlayer
 
             try
             {
+                if (KannaKiwekRustBridge.TryReadTabUsername(Environment.ProcessId, out bool shmLogged, out string? shmName)
+                    && shmLogged && !string.IsNullOrWhiteSpace(shmName))
+                {
+                    string un = shmName.Trim();
+                    if (!un.StartsWith("User ") && !un.StartsWith("Skua ") && !un.StartsWith("KannaKiwek ") && un != "Unknown")
+                        return un;
+                }
+
                 string dir = Path.Combine(Path.GetTempPath(), "VibeSkuaTabs");
                 string userFile = Path.Combine(dir, $"{Environment.ProcessId}.txt");
                 if (File.Exists(userFile))

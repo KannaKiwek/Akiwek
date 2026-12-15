@@ -9,8 +9,8 @@ namespace Skua.Core.Utils;
 /// </summary>
 public static class CrossProcessReloginCoordinator
 {
-    private const string ReloginGateMutexName = @"Global\KannaKiwek.ReloginGate";
-    private const string FailoverMutexName = @"Global\KannaKiwek.FleetFailover";
+    private const string ReloginGateMutexName = @"Local\KannaKiwek.ReloginGate";
+    private const string FailoverMutexName = @"Local\KannaKiwek.FleetFailover";
     private const int LatencyCacheTtlSeconds = 60;
     private const int FleetFailoverTtlSeconds = 180;
 

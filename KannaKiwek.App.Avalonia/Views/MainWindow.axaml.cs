@@ -122,6 +122,8 @@ public partial class MainWindow : Window
     private string? _preThrottleQuality = null;
     private int _currentThrottleMode = 0;
     private bool _deepThrottleApplied;
+    private bool _gridThrottleApplied;
+    private bool _ecoActiveApplied;
 
     public void HideTitleBar()
     {
@@ -359,7 +361,7 @@ public partial class MainWindow : Window
 #endif
         }
 
-        _tabTitleSyncTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+        _tabTitleSyncTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1500) };
         string lastWrittenUsername = "";
         _tabTitleSyncTimer.Tick += (s, ev) =>
         {
@@ -412,8 +414,6 @@ public partial class MainWindow : Window
                 bool isScriptRunning = scriptManager?.ScriptRunning ?? false;
                 string scriptName = System.IO.Path.GetFileName(scriptManager?.LoadedScript ?? string.Empty);
 
-                string locationFile = System.IO.Path.Combine(dir, $"{Environment.ProcessId}.location.json");
-                string temporaryFile = locationFile + ".tmp";
                 string locationJson = JsonSerializer.Serialize(new
                 {
                     Map = mapName,
@@ -443,8 +443,15 @@ public partial class MainWindow : Window
                     ScriptName = scriptName,
                     UpdatedUtc = DateTime.UtcNow
                 });
-                System.IO.File.WriteAllText(temporaryFile, locationJson);
-                System.IO.File.Move(temporaryFile, locationFile, true);
+
+                // Write tab location to Rust Shared-Memory Bus (0-disk I/O); fallback to disk file only if Rust DLL unavailable
+                if (!Skua.Core.Models.Native.KannaKiwekRustBridge.TryWriteTabLocation(Environment.ProcessId, true, username, locationJson))
+                {
+                    string locationFile = System.IO.Path.Combine(dir, $"{Environment.ProcessId}.location.json");
+                    string temporaryFile = locationFile + ".tmp";
+                    System.IO.File.WriteAllText(temporaryFile, locationJson);
+                    System.IO.File.Move(temporaryFile, locationFile, true);
+                }
             }
             catch { }
         };
@@ -477,6 +484,8 @@ public partial class MainWindow : Window
             bool safe = IsSafeToThrottle(bot, _isFlashLoaded);
             if (_currentThrottleMode == 1)
             {
+                _gridThrottleApplied = false;
+                _ecoActiveApplied = false;
                 if (safe)
                 {
                     if (!_deepThrottleApplied || forceApply)
@@ -516,54 +525,89 @@ public partial class MainWindow : Window
             }
             else if (_currentThrottleMode == 2)
             {
+                _ecoActiveApplied = false;
                 if (_deepThrottleApplied)
                 {
                     _deepThrottleApplied = false;
                     UpdateGhostViewportState();
                 }
 
-                if (safe && forceApply)
+                if (safe && (!_gridThrottleApplied || forceApply))
                 {
                     if (_preThrottleFPS <= 0)
                     {
                         int currentFPS = bot.Flash?.GetGameObject<int>("stage.frameRate") ?? -1;
-                        if (currentFPS > 15)
+                        if (currentFPS > 12)
                             _preThrottleFPS = currentFPS;
                         string? currentQuality = bot.Flash?.GetGameObject<string>("stage.quality");
                         if (!string.IsNullOrEmpty(currentQuality))
                             _preThrottleQuality = currentQuality;
                     }
 
-                    bot.Flash?.SetGameObject("stage.frameRate", 15);
+                    bot.Flash?.SetGameObject("stage.frameRate", 8);
                     bot.Flash?.SetGameObject("stage.quality", "LOW");
+                    _gridThrottleApplied = true;
                 }
-                else if (!safe && forceApply && _isFlashLoaded)
+                else if (!safe && (_gridThrottleApplied || forceApply) && _isFlashLoaded)
                 {
+                    _gridThrottleApplied = false;
                     int targetFPS = _preThrottleFPS > 2 ? _preThrottleFPS : (options.SetFPS > 2 ? options.SetFPS : 30);
                     bot.Flash?.SetGameObject("stage.frameRate", targetFPS);
                     if (!string.IsNullOrEmpty(_preThrottleQuality))
                         bot.Flash?.SetGameObject("stage.quality", _preThrottleQuality);
                 }
             }
-            else if (_deepThrottleApplied || forceApply)
+            else
             {
-                int currentFPS = _isFlashLoaded ? (bot.Flash?.GetGameObject<int>("stage.frameRate") ?? -1) : -1;
-                int targetFPS = _preThrottleFPS > 2 ? _preThrottleFPS : (currentFPS > 2 ? currentFPS : (options.SetFPS > 2 ? options.SetFPS : 30));
-                string? targetQuality = _preThrottleQuality;
+                _gridThrottleApplied = false;
+                bool scriptActive = Ioc.Default.GetService<IScriptManager>()?.ScriptRunning ?? false;
+                bool wantEcoActive = safe && scriptActive && options.LagKiller;
 
-                _preThrottleFPS = -1;
-                _preThrottleQuality = null;
-                _deepThrottleApplied = false;
-
-                if (_isFlashLoaded)
+                if (wantEcoActive)
                 {
-                    if (targetFPS > 0)
-                        bot.Flash?.SetGameObject("stage.frameRate", targetFPS);
-                    if (!string.IsNullOrEmpty(targetQuality))
-                        bot.Flash?.SetGameObject("stage.quality", targetQuality);
-                }
+                    if (_deepThrottleApplied)
+                    {
+                        _deepThrottleApplied = false;
+                        UpdateGhostViewportState();
+                    }
 
-                UpdateGhostViewportState();
+                    if (!_ecoActiveApplied || forceApply)
+                    {
+                        if (_preThrottleFPS <= 0)
+                        {
+                            int currentFPS = bot.Flash?.GetGameObject<int>("stage.frameRate") ?? -1;
+                            if (currentFPS > 12)
+                                _preThrottleFPS = currentFPS;
+                            string? currentQuality = bot.Flash?.GetGameObject<string>("stage.quality");
+                            if (!string.IsNullOrEmpty(currentQuality))
+                                _preThrottleQuality = currentQuality;
+                        }
+                        bot.Flash?.SetGameObject("stage.frameRate", 12);
+                        bot.Flash?.SetGameObject("stage.quality", "LOW");
+                        _ecoActiveApplied = true;
+                    }
+                }
+                else if (_deepThrottleApplied || _ecoActiveApplied || forceApply)
+                {
+                    int currentFPS = _isFlashLoaded ? (bot.Flash?.GetGameObject<int>("stage.frameRate") ?? -1) : -1;
+                    int targetFPS = _preThrottleFPS > 2 ? _preThrottleFPS : (currentFPS > 2 ? currentFPS : (options.SetFPS > 2 ? options.SetFPS : 30));
+                    string? targetQuality = _preThrottleQuality;
+
+                    _preThrottleFPS = -1;
+                    _preThrottleQuality = null;
+                    _deepThrottleApplied = false;
+                    _ecoActiveApplied = false;
+
+                    if (_isFlashLoaded)
+                    {
+                        if (targetFPS > 0)
+                            bot.Flash?.SetGameObject("stage.frameRate", targetFPS);
+                        if (!string.IsNullOrEmpty(targetQuality))
+                            bot.Flash?.SetGameObject("stage.quality", targetQuality);
+                    }
+
+                    UpdateGhostViewportState();
+                }
             }
         }
         catch { }
@@ -591,6 +635,7 @@ public partial class MainWindow : Window
         try { Ioc.Default.GetService<Skua.Core.Interfaces.Services.IMemoryGuardService>()?.Stop(); } catch { }
         try { Ioc.Default.GetService<Skua.Core.Interfaces.Services.IVaultSnapshotService>()?.Stop(); } catch { }
         try { Ioc.Default.GetService<Skua.Core.Interfaces.Services.IArmyCoordinatorService>()?.Stop(); } catch { }
+        Skua.Core.Models.Native.KannaKiwekRustBridge.TryRemoveTelemetry(Environment.ProcessId);
         try
         {
             string dir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "VibeSkuaTabs");

@@ -504,14 +504,73 @@ public partial class TabbedHostWindow : Window
             }
         };
 
-        var titleSyncTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
-        titleSyncTimer.Tick += (s, e) => SyncTabTitles();
+        int syncTickCounter = 0;
+        var titleSyncTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1500) };
+        titleSyncTimer.Tick += (s, e) =>
+        {
+            syncTickCounter++;
+            SyncTabTitles();
+            // Periodically re-enforce background 1 FPS / grid 8 FPS throttle so tabs that just finished login never get stuck at 30 FPS
+            if (syncTickCounter % 4 == 0)
+                ReapplyTabThrottleModes();
+        };
         titleSyncTimer.Start();
 
         GridViewBorder.PointerEntered += GridViewBorder_PointerEntered;
         GridViewBorder.PointerExited += GridViewBorder_PointerExited;
         GlobeBorder.PointerEntered += GlobeBorder_PointerEntered;
         GlobeBorder.PointerExited += GlobeBorder_PointerExited;
+    }
+
+    private static bool TryGetTabLocationJson(int pid, string fallbackDir, out string? locationJson)
+    {
+        if (Skua.Core.Models.Native.KannaKiwekRustBridge.TryReadTabLocation(pid, out _, out locationJson)
+            && !string.IsNullOrWhiteSpace(locationJson))
+        {
+            return true;
+        }
+
+        string locationFile = Path.Combine(fallbackDir, $"{pid}.location.json");
+        if (File.Exists(locationFile))
+        {
+            try
+            {
+                locationJson = File.ReadAllText(locationFile);
+                return !string.IsNullOrWhiteSpace(locationJson);
+            }
+            catch { }
+        }
+
+        locationJson = null;
+        return false;
+    }
+
+    private void ReapplyTabThrottleModes()
+    {
+        if (_isClosing || _tabs.Count == 0)
+            return;
+
+        TabItem? selectedTab = InstancesTabControl.SelectedItem as TabItem;
+        foreach (var kvp in _tabs)
+        {
+            TabInfo info = kvp.Value;
+            if (info.ChildHwnd == IntPtr.Zero)
+                continue;
+
+            if (_isGridViewEnabled)
+            {
+                PostMessage(info.ChildHwnd, WM_SKUA_THROTTLE, new IntPtr(2), IntPtr.Zero);
+            }
+            else if (kvp.Key == selectedTab)
+            {
+                PostMessage(info.ChildHwnd, WM_SKUA_THROTTLE, new IntPtr(0), IntPtr.Zero);
+            }
+            else
+            {
+                info.IsThrottled = true;
+                PostMessage(info.ChildHwnd, WM_SKUA_THROTTLE, new IntPtr(1), IntPtr.Zero);
+            }
+        }
     }
 
     private void SyncTabTitles()
@@ -525,8 +584,6 @@ public partial class TabbedHostWindow : Window
         Task.Run(() =>
         {
             string dir = Path.Combine(Path.GetTempPath(), "VibeSkuaTabs");
-            if (!Directory.Exists(dir)) return;
-
             var updates = new List<(TabItem Tab, string Username)>();
             var locations = new List<(int Pid, ArmyClientLocation Location)>();
             var loggedOutPids = new List<int>();
@@ -536,38 +593,42 @@ public partial class TabbedHostWindow : Window
                 if (pid == 0) continue;
                 try
                 {
-                    string file = Path.Combine(dir, $"{pid}.txt");
-                    if (File.Exists(file))
+                    if (Skua.Core.Models.Native.KannaKiwekRustBridge.TryReadTabUsername(pid, out bool shmLoggedIn, out string? shmUser)
+                        && shmLoggedIn && !string.IsNullOrWhiteSpace(shmUser))
                     {
-                        using Process process = Process.GetProcessById(pid);
-                        if (!process.HasExited
-                            && string.Equals(process.ProcessName, Process.GetCurrentProcess().ProcessName, StringComparison.OrdinalIgnoreCase)
-                            && File.GetLastWriteTimeUtc(file) >= process.StartTime.ToUniversalTime())
+                        updates.Add((tab, shmUser.Trim()));
+                    }
+                    else
+                    {
+                        string file = Path.Combine(dir, $"{pid}.txt");
+                        if (File.Exists(file))
                         {
-                            string username = File.ReadAllText(file).Trim();
-                            if (!string.IsNullOrWhiteSpace(username))
-                                updates.Add((tab, username));
+                            using Process process = Process.GetProcessById(pid);
+                            if (!process.HasExited
+                                && string.Equals(process.ProcessName, Process.GetCurrentProcess().ProcessName, StringComparison.OrdinalIgnoreCase)
+                                && File.GetLastWriteTimeUtc(file) >= process.StartTime.ToUniversalTime())
+                            {
+                                string username = File.ReadAllText(file).Trim();
+                                if (!string.IsNullOrWhiteSpace(username))
+                                    updates.Add((tab, username));
+                            }
                         }
                     }
 
-                    string locationFile = Path.Combine(dir, $"{pid}.location.json");
-                    if (File.Exists(locationFile))
+                    if (TryGetTabLocationJson(pid, dir, out string? locationJson) && !string.IsNullOrWhiteSpace(locationJson))
                     {
-                        string locationJson = File.ReadAllText(locationFile);
                         using JsonDocument locationDocument = JsonDocument.Parse(locationJson);
                         if (locationDocument.RootElement.TryGetProperty("LoggedIn", out JsonElement loggedIn)
                             && loggedIn.ValueKind == JsonValueKind.False)
                         {
                             loggedOutPids.Add(pid);
-                            // Clear the shared identity record so every host stops treating this
-                            // still-open but logged-out client as an active account.
-                            File.WriteAllText(Path.Combine(dir, $"{pid}.txt"), string.Empty);
+                            try { File.WriteAllText(Path.Combine(dir, $"{pid}.txt"), string.Empty); } catch { }
                         }
 
                         ArmyClientLocation? location = JsonSerializer.Deserialize<ArmyClientLocation>(locationJson);
                         if (location != null
                             && !string.IsNullOrWhiteSpace(location.Map)
-                            && location.UpdatedUtc >= DateTime.UtcNow.AddSeconds(-5))
+                            && location.UpdatedUtc >= DateTime.UtcNow.AddSeconds(-8))
                             locations.Add((pid, location));
                     }
                 }
@@ -1993,10 +2054,9 @@ public partial class TabbedHostWindow : Window
                     if (File.GetLastWriteTimeUtc(file) < processStartUtc)
                         continue;
 
-                    string locationFile = Path.Combine(directory, $"{processId}.location.json");
-                    if (File.Exists(locationFile))
+                    if (TryGetTabLocationJson(processId, directory, out string? locJson) && !string.IsNullOrWhiteSpace(locJson))
                     {
-                        using JsonDocument location = JsonDocument.Parse(File.ReadAllText(locationFile));
+                        using JsonDocument location = JsonDocument.Parse(locJson);
                         if (location.RootElement.TryGetProperty("LoggedIn", out JsonElement loggedIn)
                             && loggedIn.ValueKind == JsonValueKind.False)
                             continue;
@@ -4221,16 +4281,25 @@ public partial class TabbedHostWindow : Window
 
         try
         {
+            if (Skua.Core.Models.Native.KannaKiwekRustBridge.TryReadTabUsername(info.Process.Id, out bool shmLogged, out string? shmUser)
+                && shmLogged && !string.IsNullOrWhiteSpace(shmUser))
+            {
+                string u = shmUser.Trim();
+                if (!u.StartsWith("User ", StringComparison.OrdinalIgnoreCase)
+                    && !u.StartsWith("Skua ", StringComparison.OrdinalIgnoreCase)
+                    && !u.StartsWith("KannaKiwek ", StringComparison.OrdinalIgnoreCase))
+                    return u;
+            }
+
             string directory = Path.Combine(Path.GetTempPath(), "VibeSkuaTabs");
             string file = Path.Combine(directory, $"{info.Process.Id}.txt");
             if (!File.Exists(file)
                 || File.GetLastWriteTimeUtc(file) < info.Process.StartTime.ToUniversalTime())
                 return null;
 
-            string locationFile = Path.Combine(directory, $"{info.Process.Id}.location.json");
-            if (File.Exists(locationFile))
+            if (TryGetTabLocationJson(info.Process.Id, directory, out string? locJson) && !string.IsNullOrWhiteSpace(locJson))
             {
-                using JsonDocument location = JsonDocument.Parse(File.ReadAllText(locationFile));
+                using JsonDocument location = JsonDocument.Parse(locJson);
                 if (location.RootElement.TryGetProperty("LoggedIn", out JsonElement loggedIn)
                     && loggedIn.ValueKind == JsonValueKind.False)
                     return null;
@@ -4413,6 +4482,10 @@ public partial class TabbedHostWindow : Window
             {
                 try
                 {
+                    if (Skua.Core.Models.Native.KannaKiwekRustBridge.TryReadTabUsername(pid, out bool shmLi, out string? shmU)
+                        && shmLi && !string.IsNullOrWhiteSpace(shmU))
+                        return true;
+
                     string userFile = Path.Combine(dir, $"{pid}.txt");
                     if (File.Exists(userFile))
                     {
@@ -4420,10 +4493,9 @@ public partial class TabbedHostWindow : Window
                         if (!string.IsNullOrWhiteSpace(u) && !u.StartsWith("User ") && !u.StartsWith("Skua ") && !u.StartsWith("KannaKiwek "))
                             return true;
                     }
-                    string locFile = Path.Combine(dir, $"{pid}.location.json");
-                    if (File.Exists(locFile))
+                    if (TryGetTabLocationJson(pid, dir, out string? locJson) && !string.IsNullOrWhiteSpace(locJson))
                     {
-                        using var doc = JsonDocument.Parse(File.ReadAllText(locFile));
+                        using var doc = JsonDocument.Parse(locJson);
                         if (doc.RootElement.TryGetProperty("LoggedIn", out var li) && li.GetBoolean())
                             return true;
                     }
@@ -4735,12 +4807,11 @@ public partial class TabbedHostWindow : Window
                 bool isScriptRunning = false;
                 string scriptName = "";
 
-                string locFile = Path.Combine(dir, $"{pid}.location.json");
-                if (File.Exists(locFile))
+                if (TryGetTabLocationJson(pid, dir, out string? tabLocJson) && !string.IsNullOrWhiteSpace(tabLocJson))
                 {
                     try
                     {
-                        using var doc = JsonDocument.Parse(File.ReadAllText(locFile));
+                        using var doc = JsonDocument.Parse(tabLocJson);
                         var root = doc.RootElement;
                         if (root.TryGetProperty("Map", out var mpProp)) map = mpProp.GetString() ?? "";
                         if (root.TryGetProperty("Cell", out var clProp)) cell = clProp.GetString() ?? "";

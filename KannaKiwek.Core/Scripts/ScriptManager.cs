@@ -556,7 +556,7 @@ public partial class ScriptManager : ObservableObject, IScriptManager, IDisposab
         {
             try
             {
-                manifestMutex = new Mutex(false, $@"Global\KannaKiwek.ManifestCompile.{manifestKey}");
+                manifestMutex = new Mutex(false, $@"Local\KannaKiwek.ManifestCompile.{manifestKey}");
                 try
                 {
                     manifestMutexOwned = manifestMutex.WaitOne(TimeSpan.FromMinutes(2));
@@ -669,7 +669,8 @@ public partial class ScriptManager : ObservableObject, IScriptManager, IDisposab
                     foreach (string dllPath in compiledIncludes)
                     {
                         string fileNoExt = Path.GetFileNameWithoutExtension(dllPath);
-                        int dash = fileNoExt.IndexOf('-');
+                        // Signed 32-bit hash can be negative (e.g. "-84920192-CoreBots"), so skip leading '-' when finding separator dash
+                        int dash = fileNoExt.StartsWith('-') ? fileNoExt.IndexOf('-', 1) : fileNoExt.IndexOf('-');
                         if (dash >= 0 && dash + 1 < fileNoExt.Length)
                             includeDllMap[fileNoExt[(dash + 1)..]] = dllPath;
                     }
@@ -697,6 +698,14 @@ public partial class ScriptManager : ObservableObject, IScriptManager, IDisposab
                     if (allIncludesMapped)
                         SharedScriptCacheManifest.SaveManifestAtomic(_cacheScriptsDir, manifestKey, manifest);
                 }
+            }
+
+            if (!cacheHit)
+            {
+                _ = Task.Run(() =>
+                {
+                    try { GC.Collect(2, GCCollectionMode.Optimized, blocking: false); } catch { }
+                });
             }
 
             return (object?)assembly;

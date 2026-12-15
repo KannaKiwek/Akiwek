@@ -92,7 +92,7 @@ public static class ArmyCompCatalog
             Roles =
             [
                 Role(1, "Warden T1 / Tyn T1", "ArchPaladin", "Scroll of Enrage", 20),
-                Role(2, "Tyn T2 / Support", "Lord Of Order", "Fate Tonic", 5),
+                Role(2, "Tyn T2 / Support", "Lord of Order", "Fate Tonic", 5),
                 Role(3, "Warden T2 / Ball1 T", "StoneCrusher", "Scroll of Enrage", 20),
                 Role(4, "Ball2 / Burst DPS", "King's Echo", "Potent Battle Elixir", 5)
             ]
@@ -108,7 +108,7 @@ public static class ArmyCompCatalog
             Roles =
             [
                 Role(1, "Heal / Seal", "ArchPaladin", "Potent Battle Elixir", 5),
-                Role(2, "Support / Buff", "Lord Of Order", "Fate Tonic", 5),
+                Role(2, "Support / Buff", "Lord of Order", "Fate Tonic", 5),
                 Role(3, "Support / Haste", "StoneCrusher", "Sage Tonic", 5),
                 Role(4, "Main DPS", "King's Echo", "Potent Malevolence Elixir", 5)
             ]
@@ -125,7 +125,7 @@ public static class ArmyCompCatalog
             [
                 Role(1, "Taunter 1 (0s)", "ArchPaladin", "Scroll of Enrage", 15),
                 Role(2, "Taunter 2 (5s)", "StoneCrusher", "Scroll of Enrage", 15),
-                Role(3, "Support / Buff", "Lord Of Order", "Fate Tonic", 5),
+                Role(3, "Support / Buff", "Lord of Order", "Fate Tonic", 5),
                 Role(4, "Main DPS", "Legion Revenant", "Potent Malevolence Elixir", 5)
             ]
         },
@@ -140,7 +140,7 @@ public static class ArmyCompCatalog
             Roles =
             [
                 Role(1, "AOE / Decay", "Legion Revenant", "Potent Malevolence Elixir", 5),
-                Role(2, "Support / Buff", "Lord Of Order", "Fate Tonic", 5),
+                Role(2, "Support / Buff", "Lord of Order", "Fate Tonic", 5),
                 Role(3, "Heal / Seal", "ArchPaladin", "Potent Battle Elixir", 5),
                 Role(4, "Burst DPS", "Void Highlord", "Potent Battle Elixir", 5)
             ]
@@ -157,7 +157,7 @@ public static class ArmyCompCatalog
             [
                 Role(1, "Boss Taunt 1", "ArchPaladin", "Scroll of Enrage", 20),
                 Role(2, "Ball 1 Taunter", "StoneCrusher", "Scroll of Enrage", 20),
-                Role(3, "Boss Taunt 2", "Lord Of Order", "Scroll of Enrage", 20),
+                Role(3, "Boss Taunt 2", "Lord of Order", "Scroll of Enrage", 20),
                 Role(4, "Ball 2 / DPS", "King's Echo", "Potent Battle Elixir", 5)
             ]
         },
@@ -171,7 +171,7 @@ public static class ArmyCompCatalog
             Notes = "Rotasi 3-Taunt (0s/4s/8s) + Auto WalkTo zona Listen/Truth/Equal.",
             Roles =
             [
-                Role(1, "Taunt 1 (0s)", "Lord Of Order", "Scroll of Enrage", 30),
+                Role(1, "Taunt 1 (0s)", "Lord of Order", "Scroll of Enrage", 30),
                 Role(2, "Taunt 2 (4s)", "StoneCrusher", "Scroll of Enrage", 30),
                 Role(3, "Taunt 3 (8s)", "ArchPaladin", "Scroll of Enrage", 30),
                 Role(4, "Main DPS / Debuff", "Verus DoomKnight", "Potent Battle Elixir", 10)
@@ -205,7 +205,7 @@ public static class ArmyCompCatalog
             [
                 Role(1, "Loop Taunt 1", "Legion Revenant", "Scroll of Enrage", 30),
                 Role(2, "Loop Taunt 2", "ArchPaladin", "Scroll of Enrage", 30),
-                Role(3, "Support", "Lord Of Order", "Fate Tonic", 10),
+                Role(3, "Support", "Lord of Order", "Fate Tonic", 10),
                 Role(4, "Main DPS", "Chaos Avenger", "Potent Battle Elixir", 10)
             ]
         },
@@ -222,7 +222,7 @@ public static class ArmyCompCatalog
                 Role(1, "Taunt 1", "Legion Revenant", "Scroll of Enrage", 30),
                 Role(2, "Taunt 2 / Support", "StoneCrusher", "Scroll of Enrage", 30),
                 Role(3, "Heal / Seal", "ArchPaladin", "Potent Battle Elixir", 10),
-                Role(4, "Quixotic Support", "Lord Of Order", "Fate Tonic", 10)
+                Role(4, "Quixotic Support", "Lord of Order", "Fate Tonic", 10)
             ]
         },
         new ArmyCompPreset
@@ -237,7 +237,7 @@ public static class ArmyCompCatalog
             [
                 Role(1, "Taunt 1 / Debuff", "Legion Revenant", "Scroll of Enrage", 25),
                 Role(2, "Taunt 2 / Seal", "ArchPaladin", "Scroll of Enrage", 25),
-                Role(3, "Support", "Lord Of Order", "Fate Tonic", 10),
+                Role(3, "Support", "Lord of Order", "Fate Tonic", 10),
                 Role(4, "Main DPS", "Chaos Avenger", "Potent Battle Elixir", 10)
             ]
         },
@@ -252,7 +252,7 @@ public static class ArmyCompCatalog
             Roles =
             [
                 Role(1, "Taunter 1 (Primary)", "ArchPaladin", "Scroll of Enrage", 40),
-                Role(2, "Taunter 2 (Support)", "Lord Of Order", "Scroll of Enrage", 40),
+                Role(2, "Taunter 2 (Support)", "Lord of Order", "Scroll of Enrage", 40),
                 Role(3, "Taunter 3", "StoneCrusher", "Scroll of Enrage", 40),
                 Role(4, "Burst DPS", "Legion Revenant", "Potent Malevolence Elixir", 10)
             ]
@@ -268,7 +268,7 @@ public static class ArmyCompCatalog
             Roles =
             [
                 Role(1, "Left Crystal T1", "Legion Revenant", "Scroll of Enrage", 25),
-                Role(2, "Right Crystal T1", "Lord Of Order", "Scroll of Enrage", 25),
+                Role(2, "Right Crystal T1", "Lord of Order", "Scroll of Enrage", 25),
                 Role(3, "Left Crystal T2", "ArchPaladin", "Scroll of Enrage", 25),
                 Role(4, "Right Crystal T2 / DPS", "Void Highlord", "Scroll of Enrage", 25)
             ]
@@ -285,7 +285,7 @@ public static class ArmyCompCatalog
             [
                 Role(1, "Main AOE 1", "Legion Revenant", "", 0),
                 Role(2, "Main AOE 2", "ArchMage", "", 0),
-                Role(3, "Buffer / Haste", "Lord Of Order", "", 0),
+                Role(3, "Buffer / Haste", "Lord of Order", "", 0),
                 Role(4, "AOE Backup", "Blaze Binder", "", 0)
             ]
         },
@@ -302,7 +302,7 @@ public static class ArmyCompCatalog
                 Role(1, "Main DPS 1", "Void Highlord", "", 0),
                 Role(2, "Main DPS 2", "Chaos Avenger", "", 0),
                 Role(3, "Debuff / Buff", "Legion Revenant", "", 0),
-                Role(4, "Buffer / Crit", "Lord Of Order", "", 0)
+                Role(4, "Buffer / Crit", "Lord of Order", "", 0)
             ]
         },
         new ArmyCompPreset
@@ -317,7 +317,7 @@ public static class ArmyCompCatalog
             [
                 Role(1, "Story Carry 1", "Legion Revenant", "", 0),
                 Role(2, "Story Carry 2", "ArchPaladin", "", 0),
-                Role(3, "Buff Support", "Lord Of Order", "", 0),
+                Role(3, "Buff Support", "Lord of Order", "", 0),
                 Role(4, "Solo Burst", "Void Highlord", "", 0)
             ]
         }

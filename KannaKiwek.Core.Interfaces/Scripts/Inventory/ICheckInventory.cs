@@ -24,7 +24,8 @@ public interface ICheckInventory<T> : IItemContainer<T> where T : ItemBase
     /// <returns><see langword="true"/> if the player has the specified item stack.</returns>
     bool Contains(string name, int quantity = 1)
     {
-        return quantity == 0 || Items.Contains(i => i.Name == name && (i.Quantity >= quantity || i.Category == ItemCategory.Class));
+        string target = (name ?? string.Empty).Trim();
+        return quantity == 0 || Items.Contains(i => string.Equals(i.Name?.Trim(), target, StringComparison.OrdinalIgnoreCase) && (i.Quantity >= quantity || i.Category == ItemCategory.Class));
     }
 
     /// <summary>
@@ -119,7 +120,8 @@ public interface ICheckInventory<T> : IItemContainer<T> where T : ItemBase
     /// <returns>The <see cref="T"/> with the specified <paramref name="name"/> or <see langword="null"/> if it doesn't exist.</returns>
     T? GetItem(string name)
     {
-        return Items?.Find(x => x.Name == name);
+        string target = (name ?? string.Empty).Trim();
+        return Items?.Find(x => string.Equals(x.Name?.Trim(), target, StringComparison.OrdinalIgnoreCase));
     }
 
     /// <summary>

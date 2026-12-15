@@ -75,24 +75,33 @@ public class ScriptInventoryHelper : IScriptInventoryHelper
 
         Bank.Load();
 
-        Dictionary<string, InventoryItem> bank = Bank.Items.ToDictionary(i => i.Name, i => i);
-        Dictionary<string, int> inv = Inventory.Items.ToDictionary(i => i.Name, i => i.Quantity);
-        Dictionary<string, int> tempInv = TempInv.Items.ToDictionary(i => i.Name, i => i.Quantity);
-        Dictionary<string, int> houseInv = HouseInv.Items.ToDictionary(i => i.Name, i => i.Quantity);
+        Dictionary<string, InventoryItem> bank = Bank.Items
+            .GroupBy(i => (i.Name ?? string.Empty).Trim(), StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+        Dictionary<string, int> inv = Inventory.Items
+            .GroupBy(i => (i.Name ?? string.Empty).Trim(), StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.Sum(x => x.Category == ItemCategory.Class ? Math.Max(1, x.Quantity) : x.Quantity), StringComparer.OrdinalIgnoreCase);
+        Dictionary<string, int> tempInv = TempInv.Items
+            .GroupBy(i => (i.Name ?? string.Empty).Trim(), StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.Sum(x => x.Quantity), StringComparer.OrdinalIgnoreCase);
+        Dictionary<string, int> houseInv = HouseInv.Items
+            .GroupBy(i => (i.Name ?? string.Empty).Trim(), StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.Sum(x => x.Quantity), StringComparer.OrdinalIgnoreCase);
 
-        foreach (string name in enumerable)
+        foreach (string rawName in enumerable)
         {
+            string name = (rawName ?? string.Empty).Trim();
             if (tempInv.TryGetValue(name, out int quant) && quant >= quantity)
                 continue;
 
             if (inv.TryGetValue(name, out quant) && quant >= quantity)
                 continue;
 
-            if (bank.TryGetValue(name, out InventoryItem? item) && item.Quantity >= quantity)
+            if (bank.TryGetValue(name, out InventoryItem? item) && (item.Quantity >= quantity || item.Category == ItemCategory.Class))
             {
                 if (!moveToInventory)
                     continue;
-                Bank.ToInventory(bank[name]);
+                Bank.ToInventory(item);
                 continue;
             }
 
@@ -112,20 +121,29 @@ public class ScriptInventoryHelper : IScriptInventoryHelper
 
         Bank.Load();
 
-        Dictionary<string, InventoryItem> bank = Bank.Items.ToDictionary(i => i.Name, i => i);
-        Dictionary<string, int> inv = Inventory.Items.ToDictionary(i => i.Name, i => i.Quantity);
-        Dictionary<string, int> tempInv = TempInv.Items.ToDictionary(i => i.Name, i => i.Quantity);
-        Dictionary<string, int> houseInv = HouseInv.Items.ToDictionary(i => i.Name, i => i.Quantity);
+        Dictionary<string, InventoryItem> bank = Bank.Items
+            .GroupBy(i => (i.Name ?? string.Empty).Trim(), StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+        Dictionary<string, int> inv = Inventory.Items
+            .GroupBy(i => (i.Name ?? string.Empty).Trim(), StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.Sum(x => x.Category == ItemCategory.Class ? Math.Max(1, x.Quantity) : x.Quantity), StringComparer.OrdinalIgnoreCase);
+        Dictionary<string, int> tempInv = TempInv.Items
+            .GroupBy(i => (i.Name ?? string.Empty).Trim(), StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.Sum(x => x.Quantity), StringComparer.OrdinalIgnoreCase);
+        Dictionary<string, int> houseInv = HouseInv.Items
+            .GroupBy(i => (i.Name ?? string.Empty).Trim(), StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.Sum(x => x.Quantity), StringComparer.OrdinalIgnoreCase);
 
-        foreach (string name in enumerable)
+        foreach (string rawName in enumerable)
         {
+            string name = (rawName ?? string.Empty).Trim();
             if (tempInv.TryGetValue(name, out int quant) && quant >= quantity)
                 return true;
 
             if (inv.TryGetValue(name, out quant) && quant >= quantity)
                 return true;
 
-            if (bank.TryGetValue(name, out InventoryItem? item) && item.Quantity >= quantity)
+            if (bank.TryGetValue(name, out InventoryItem? item) && (item.Quantity >= quantity || item.Category == ItemCategory.Class))
             {
                 if (!moveToInventory)
                     return true;
