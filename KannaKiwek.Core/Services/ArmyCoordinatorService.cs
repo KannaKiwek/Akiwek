@@ -111,7 +111,9 @@ public sealed class ArmyCoordinatorService : IArmyCoordinatorService
         "Dragon of Time",
         "Verus DoomKnight",
         "StoneCrusher",
+        "Infinity Titan",
         "King's Echo",
+        "ArchFiend",
         "LightCaster",
         "ShadowWeaver of Time",
         "Legion DoomKnight",
@@ -166,6 +168,10 @@ public sealed class ArmyCoordinatorService : IArmyCoordinatorService
     private readonly Dictionary<int, int> _cachedSlotValues = new();
     private List<string> _cachedOwnedItems = [];
     private Dictionary<string, int> _cachedConsumables = new(StringComparer.OrdinalIgnoreCase);
+    private DateTime _ultraClassStageDispatchedUtc = DateTime.MinValue;
+    private DateTime _ultraClassStageAllIdleSinceUtc = DateTime.MinValue;
+    private DateTime _coordinatorVaultCacheUtc = DateTime.MinValue;
+    private Dictionary<string, AccountVaultSnapshot> _coordinatorVaultCache = new(StringComparer.OrdinalIgnoreCase);
 
     private readonly SemaphoreSlim _commandGate = new(1, 1);
     private CancellationTokenSource? _cts;
@@ -1344,6 +1350,244 @@ public sealed class ArmyCoordinatorService : IArmyCoordinatorService
         catch { }
     }
 
+    private Dictionary<string, AccountVaultSnapshot> GetCoordinatorVaultSnapshots()
+    {
+        if (_coordinatorVaultCache.Count > 0 && (DateTime.UtcNow - _coordinatorVaultCacheUtc).TotalSeconds < 15)
+            return _coordinatorVaultCache;
+
+        Dictionary<string, AccountVaultSnapshot> map = new(StringComparer.OrdinalIgnoreCase);
+        try
+        {
+            string dir = Path.Combine(ClientFileSources.SkuaDIR, "vault_snapshots");
+            if (Directory.Exists(dir))
+            {
+                if (KannaKiwekRustBridge.TryLoadVaultSnapshots(dir, out List<AccountVaultSnapshot> fastSnaps))
+                {
+                    foreach (AccountVaultSnapshot s in fastSnaps)
+                    {
+                        if (!string.IsNullOrWhiteSpace(s.Username))
+                            map[s.Username] = s;
+                    }
+                }
+                else
+                {
+                    foreach (string file in Directory.EnumerateFiles(dir, "*.json"))
+                    {
+                        try
+                        {
+                            AccountVaultSnapshot? s = JsonSerializer.Deserialize<AccountVaultSnapshot>(File.ReadAllText(file));
+                            if (s != null && !string.IsNullOrWhiteSpace(s.Username))
+                                map[s.Username] = s;
+                        }
+                        catch { }
+                    }
+                }
+            }
+        }
+        catch { }
+
+        _coordinatorVaultCache = map;
+        _coordinatorVaultCacheUtc = DateTime.UtcNow;
+        return _coordinatorVaultCache;
+    }
+
+    private bool CoordinatorMemberOwnsClass(ArmyMemberTelemetry m, string className)
+    {
+        if (string.IsNullOrWhiteSpace(className))
+            return true;
+
+        string target = string.Equals(className.Trim(), "Lord Of Order", StringComparison.OrdinalIgnoreCase)
+            ? "Lord of Order"
+            : className.Trim();
+
+        if (string.Equals(m.ClassName?.Trim(), target, StringComparison.OrdinalIgnoreCase)
+            || m.OwnedKeyItems.Any(k => string.Equals(k?.Trim(), target, StringComparison.OrdinalIgnoreCase)))
+            return true;
+
+        var snaps = GetCoordinatorVaultSnapshots();
+        if (snaps.TryGetValue(m.Username, out AccountVaultSnapshot? snap))
+        {
+            if (string.Equals(snap.CurrentClass?.Trim(), target, StringComparison.OrdinalIgnoreCase))
+                return true;
+            if (snap.Items.Any(i => string.Equals(i.Name?.Trim(), target, StringComparison.OrdinalIgnoreCase)))
+                return true;
+        }
+        return false;
+    }
+
+    private void EvaluateMandatoryUltraClassQueue(List<ArmyMemberTelemetry> members, ArmySharedConfig config)
+    {
+        if (!config.UltraClassQueueActive)
+        {
+            _ultraClassStageAllIdleSinceUtc = DateTime.MinValue;
+            return;
+        }
+
+        if (config.UltraClassSteps.Count == 0 || config.UltraClassQueueIndex >= config.UltraClassSteps.Count)
+        {
+            config.UltraClassQueueActive = false;
+            config.UltraClassQueueDispatchedIndex = -1;
+            config.CarrySupportEnabled = false;
+            config.CarryTargetUsernames.Clear();
+            config.CarryActiveFocusUsername = string.Empty;
+            config.CarryGoalItemName = string.Empty;
+            config.CarryTaskName = string.Empty;
+            SaveConfig(config);
+            AppendActivityLog("[Wajib Class Ultra] Seluruh antrean class wajib Ultra selesai diproses untuk semua akun!");
+            _ultraClassStageAllIdleSinceUtc = DateTime.MinValue;
+            return;
+        }
+
+        // Auto-enroll any expected account that just finished logging in / relogging
+        bool rosterUpdated = false;
+        if (config.UltraClassExpectedUsernames.Count > 0)
+        {
+            foreach (ArmyMemberTelemetry m in members)
+            {
+                if (config.UltraClassExpectedUsernames.Contains(m.Username, StringComparer.OrdinalIgnoreCase)
+                    && !config.UltraClassParticipantUsernames.Contains(m.Username, StringComparer.OrdinalIgnoreCase))
+                {
+                    config.UltraClassParticipantUsernames.Add(m.Username);
+                    rosterUpdated = true;
+                }
+            }
+        }
+
+        List<ArmyMemberTelemetry> participants = config.UltraClassParticipantUsernames.Count > 0
+            ? members.Where(m => config.UltraClassParticipantUsernames.Contains(m.Username, StringComparer.OrdinalIgnoreCase)).ToList()
+            : members.ToList();
+
+        if (participants.Count == 0)
+            return;
+
+        if (rosterUpdated)
+            SaveConfig(config);
+
+        // Fast-skip stages where all participating accounts already own the class, or dispatch the next missing stage
+        while (config.UltraClassQueueIndex < config.UltraClassSteps.Count
+            && config.UltraClassQueueDispatchedIndex != config.UltraClassQueueIndex)
+        {
+            ArmyUltraClassStep step = config.UltraClassSteps[config.UltraClassQueueIndex];
+            if (string.IsNullOrWhiteSpace(step.ScriptPath) || !File.Exists(step.ScriptPath))
+            {
+                AppendActivityLog($"[Wajib Class Ultra {config.UltraClassQueueIndex + 1}/{config.UltraClassSteps.Count}] Script '{step.ClassName}' tidak ditemukan → lewati.");
+                config.UltraClassQueueIndex++;
+                config.UltraClassQueueDispatchedIndex = -1;
+                SaveConfig(config);
+                continue;
+            }
+
+            List<ArmyMemberTelemetry> missing = participants
+                .Where(m => !CoordinatorMemberOwnsClass(m, step.ClassName))
+                .ToList();
+
+            if (missing.Count == 0)
+            {
+                AppendActivityLog($"[Wajib Class Ultra {config.UltraClassQueueIndex + 1}/{config.UltraClassSteps.Count}] Semua {participants.Count} akun sudah punya '{step.ClassName}' ✓ → lanjut class berikutnya...");
+                config.UltraClassQueueIndex++;
+                config.UltraClassQueueDispatchedIndex = -1;
+                SaveConfig(config);
+                continue;
+            }
+
+            List<ArmyMemberTelemetry> helpers = participants
+                .Where(m => !missing.Any(x => x.Pid == m.Pid))
+                .ToList();
+
+            config.UltraClassQueueDispatchedIndex = config.UltraClassQueueIndex;
+            config.ActiveUltraSquadUsernames.Clear();
+            config.ActiveUltraPresetId = string.Empty;
+            config.RoomGuardEnabled = false;
+            config.StagedQueueActive = false;
+            config.CarrySupportEnabled = true;
+            config.CarryFocusOneTargetAtATime = true;
+            config.CarryTaskName = $"Wajib Class Ultra ({config.UltraClassQueueIndex + 1}/{config.UltraClassSteps.Count}: {step.ClassName})";
+            config.CarryGoalItemName = step.ClassName;
+            config.CarryGoalSlot = 0;
+            config.CarryGoalSlotValue = 0;
+            config.CarryPerUserGoalItems.Clear();
+            config.CarryTargetUsernames = missing.Select(m => m.Username).ToList();
+            config.CarryActiveFocusUsername = config.CarryTargetUsernames[0];
+            if (!config.ExtraTrackedItems.Contains(step.ClassName, StringComparer.OrdinalIgnoreCase))
+                config.ExtraTrackedItems.Add(step.ClassName);
+            SaveConfig(config);
+
+            _ultraClassStageDispatchedUtc = DateTime.UtcNow;
+            _ultraClassStageAllIdleSinceUtc = DateTime.MinValue;
+
+            foreach (ArmyMemberTelemetry h in helpers)
+            {
+                if (h.ScriptRunning)
+                    SendTargetedCommand(h.Pid, "StopScript");
+            }
+
+            foreach (ArmyMemberTelemetry runner in missing)
+                SendTargetedCommand(runner.Pid, "RunScript", new Dictionary<string, string> { ["path"] = step.ScriptPath });
+
+            AppendActivityLog($"[Wajib Class Ultra {config.UltraClassQueueIndex + 1}/{config.UltraClassSteps.Count}] Farm '{step.ClassName}': {missing.Count} akun ambil quest ({string.Join(", ", missing.Select(m => m.Username))}), {helpers.Count} akun bantu Carry (fokus {config.CarryActiveFocusUsername} dulu)!");
+            return;
+        }
+
+        if (config.UltraClassQueueIndex >= config.UltraClassSteps.Count)
+            return;
+
+        // Monitor active stage
+        ArmyUltraClassStep activeStep = config.UltraClassSteps[config.UltraClassQueueIndex];
+
+        // If a newly logged-in participant lacks activeStep.ClassName and wasn't dispatched yet, enroll & start now
+        foreach (ArmyMemberTelemetry late in participants)
+        {
+            if (!CoordinatorMemberOwnsClass(late, activeStep.ClassName)
+                && !config.CarryTargetUsernames.Contains(late.Username, StringComparer.OrdinalIgnoreCase))
+            {
+                config.CarryTargetUsernames.Add(late.Username);
+                SaveConfig(config);
+                SendTargetedCommand(late.Pid, "RunScript", new Dictionary<string, string> { ["path"] = activeStep.ScriptPath });
+                AppendActivityLog($"[Wajib Class Ultra] Akun {late.Username} baru online & belum punya '{activeStep.ClassName}' → mulai quest otomatis.");
+            }
+        }
+
+        bool inGrace = _ultraClassStageDispatchedUtc != DateTime.MinValue
+            && (DateTime.UtcNow - _ultraClassStageDispatchedUtc).TotalSeconds < 30;
+
+        List<ArmyMemberTelemetry> activeTargets = participants
+            .Where(m => config.CarryTargetUsernames.Contains(m.Username, StringComparer.OrdinalIgnoreCase)
+                && !CoordinatorMemberOwnsClass(m, activeStep.ClassName)
+                && (m.ScriptRunning || inGrace))
+            .ToList();
+
+        List<ArmyMemberTelemetry> orderedActive = OrderTargetsByQueue(activeTargets, config.CarryTargetUsernames);
+
+        if (orderedActive.Count > 0)
+        {
+            _ultraClassStageAllIdleSinceUtc = DateTime.MinValue;
+            bool focusStillActive = !string.IsNullOrWhiteSpace(config.CarryActiveFocusUsername)
+                && orderedActive.Any(t => string.Equals(t.Username, config.CarryActiveFocusUsername, StringComparison.OrdinalIgnoreCase));
+            if (!focusStillActive)
+            {
+                config.CarryActiveFocusUsername = orderedActive[0].Username;
+                SaveConfig(config);
+                AppendActivityLog($"[Wajib Class Ultra] Fokus Carry pindah bantu {config.CarryActiveFocusUsername} (sisa {orderedActive.Count} akun untuk '{activeStep.ClassName}').");
+            }
+        }
+        else
+        {
+            if (_ultraClassStageAllIdleSinceUtc == DateTime.MinValue)
+            {
+                _ultraClassStageAllIdleSinceUtc = DateTime.UtcNow;
+            }
+            else if ((DateTime.UtcNow - _ultraClassStageAllIdleSinceUtc).TotalSeconds >= 15)
+            {
+                int ownedNow = participants.Count(m => CoordinatorMemberOwnsClass(m, activeStep.ClassName));
+                AppendActivityLog($"[Wajib Class Ultra {config.UltraClassQueueIndex + 1}/{config.UltraClassSteps.Count}] Tahap '{activeStep.ClassName}' selesai ({ownedNow}/{participants.Count} akun sudah punya) → lanjut class berikutnya...");
+                config.UltraClassQueueIndex++;
+                config.UltraClassQueueDispatchedIndex = -1;
+                _ultraClassStageAllIdleSinceUtc = DateTime.MinValue;
+                SaveConfig(config);
+            }
+        }
+    }
+
     private void EvaluateLeaderGroupAutomation(IScriptInterface bot, ArmySharedConfig config)
     {
         List<ArmyMemberTelemetry> members = ReadLiveMembers().Where(m => m.Playing).ToList();
@@ -1397,8 +1641,11 @@ public sealed class ArmyCoordinatorService : IArmyCoordinatorService
         // Staged sequential Story / Event Party Barrier
         EvaluateStagedChapterQueue(members, config);
 
+        // Mandatory All-Account Ultra Class Roster Queue (+Snowball Carry Support)
+        EvaluateMandatoryUltraClassQueue(members, config);
+
         // Auto-advance Sticky Focus-First target & auto-finish Carry Support
-        if (config.CarrySupportEnabled && !config.StagedQueueActive)
+        if (config.CarrySupportEnabled && !config.StagedQueueActive && !config.UltraClassQueueActive)
         {
             bool hasExplicit = config.CarryTargetUsernames.Count > 0;
             bool inGrace = _carryActivatedUtc != DateTime.MinValue && (DateTime.UtcNow - _carryActivatedUtc).TotalSeconds < 20;

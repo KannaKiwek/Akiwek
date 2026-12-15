@@ -252,6 +252,11 @@ public sealed partial class ArmyOperationsViewModel : BotControlViewModelBase, I
     [ObservableProperty]
     private bool _partyAutoBoostsEnabled = false;
 
+    [ObservableProperty]
+    private bool _strictUltraMetaClasses = true;
+
+    partial void OnStrictUltraMetaClassesChanged(bool value) => PersistPartyPreferencesToConfig();
+
     partial void OnPrivatePartyRoomEnabledChanged(bool value) => PersistPartyPreferencesToConfig();
     partial void OnPrivatePartyRoomNumberChanged(int value) => PersistPartyPreferencesToConfig();
     partial void OnAutoClassEnhanceBeforeQuestChanged(bool value) => PersistPartyPreferencesToConfig();
@@ -373,6 +378,9 @@ public sealed partial class ArmyOperationsViewModel : BotControlViewModelBase, I
             cfg.FollowLeaderWhenIdle = FollowLeaderWhenIdle;
             cfg.PartyAntiLagEnabled = PartyAntiLagEnabled;
             cfg.PartyAutoBoostsEnabled = PartyAutoBoostsEnabled;
+            cfg.StrictUltraMetaClasses = StrictUltraMetaClasses;
+            cfg.UltraClassQueueActive = false;
+            cfg.UltraClassQueueDispatchedIndex = -1;
             ArmyLiveIpcHelper.SaveConfig(cfg);
         }
         catch { }
@@ -769,7 +777,8 @@ public sealed partial class ArmyOperationsViewModel : BotControlViewModelBase, I
                 ExplicitLeaderUsername,
                 preLive,
                 preVaults,
-                MissionAutoFarmHero);
+                MissionAutoFarmHero,
+                StrictUltraMetaClasses);
 
             HashSet<string> chosenSet = new(chosenUsers, StringComparer.OrdinalIgnoreCase);
             selected = chosenUsers
@@ -813,6 +822,9 @@ public sealed partial class ArmyOperationsViewModel : BotControlViewModelBase, I
             cfg.FollowLeaderWhenIdle = FollowLeaderWhenIdle;
             cfg.PartyAntiLagEnabled = PartyAntiLagEnabled;
             cfg.PartyAutoBoostsEnabled = PartyAutoBoostsEnabled;
+            cfg.StrictUltraMetaClasses = StrictUltraMetaClasses;
+            cfg.UltraClassQueueActive = false;
+            cfg.UltraClassQueueDispatchedIndex = -1;
             if (IsUltraKind && preParkedUltraUsers.Count > 0)
             {
                 cfg.ActiveUltraSquadUsernames = selected.Select(a => a.Username).ToList();
@@ -947,7 +959,8 @@ public sealed partial class ArmyOperationsViewModel : BotControlViewModelBase, I
                 MissionUltraPresetId,
                 squad,
                 vaults,
-                ExplicitLeaderUsername);
+                ExplicitLeaderUsername,
+                StrictUltraMetaClasses);
 
             if (ultraSquad.Count == 0)
             {
@@ -1018,6 +1031,8 @@ public sealed partial class ArmyOperationsViewModel : BotControlViewModelBase, I
             cleanCfg.LeaderUsername = ultraLeader.Username;
             cleanCfg.ActiveUltraSquadUsernames = ultraSquad.Select(m => m.Username).ToList();
             cleanCfg.ActiveUltraPresetId = MissionUltraPresetId;
+            cleanCfg.UltraClassQueueActive = false;
+            cleanCfg.UltraClassQueueDispatchedIndex = -1;
             cleanCfg.RoomGuardEnabled = false;
             cleanCfg.StagedQueueActive = false;
             cleanCfg.CarrySupportEnabled = false;
@@ -1543,6 +1558,167 @@ public sealed partial class ArmyOperationsViewModel : BotControlViewModelBase, I
     }
 
     [RelayCommand]
+    private Task LaunchMandatoryUltraClassesOnAllAccountsAsync() => LaunchMandatoryUltraClassesAsync(launchOfflineAccounts: true);
+
+    /// <summary>
+    /// Enforces that ALL selected accounts (e.g. all 5 accounts) sequentially obtain all 9 Mandatory F2P Ultra Meta Classes.
+    /// Accounts that already own the active stage's class automatically enter Carry Support (focusing 1 target at a time).
+    /// </summary>
+    public async Task LaunchMandatoryUltraClassesAsync(bool launchOfflineAccounts = true)
+    {
+        if (IsMissionLaunching)
+            return;
+
+        List<ArmyUltraClassStep> steps = ArmyLiveIpcHelper.BuildMandatoryUltraClassSteps();
+        if (steps.Count == 0)
+        {
+            MissionStatusText = "Script farming class Ultra belum ditemukan di folder Scripts.";
+            return;
+        }
+
+        List<IAccountItemViewModel> selected = ResolveSelectedAccounts();
+        if (selected.Count == 0)
+        {
+            _dialogService.ShowMessageBox("Belum ada akun di tab Accounts untuk dijalankan.", "Wajib Semua Class Ultra");
+            return;
+        }
+
+        selected = OrderWithPreferredLeader(selected, a => a.Username);
+
+        _missionCts?.Cancel();
+        _missionCts = new CancellationTokenSource();
+        CancellationToken ct = _missionCts.Token;
+
+        IsMissionLaunching = true;
+        try
+        {
+            string server = string.IsNullOrWhiteSpace(MissionServer) ? "Artix" : MissionServer.Trim();
+            string hostId = MissionUseTabbedHost ? Guid.NewGuid().ToString("N") : string.Empty;
+            _activeHostInstanceId = hostId;
+
+            ArmySharedConfig preCfg = ArmyLiveIpcHelper.LoadConfig();
+            preCfg.LeaderUsername = selected[0].Username;
+            preCfg.LeaderServerName = server;
+            preCfg.AutoSyncServerWithLeader = true;
+            preCfg.RoomGuardEnabled = false;
+            preCfg.StagedQueueActive = false;
+            preCfg.ActiveUltraSquadUsernames.Clear();
+            preCfg.ActiveUltraPresetId = string.Empty;
+            preCfg.PrivatePartyRoomEnabled = PrivatePartyRoomEnabled;
+            preCfg.PrivatePartyRoomNumber = PrivatePartyRoomNumber >= 1000 ? PrivatePartyRoomNumber : ArmyLiveIpcHelper.GenerateRandomPartyRoomNumber();
+            preCfg.AutoClassEnhanceBeforeQuest = AutoClassEnhanceBeforeQuest;
+            preCfg.PartySynergyClassesEnabled = PartySynergyClassesEnabled;
+            preCfg.PartyKeepAliveEnabled = true;
+            preCfg.FollowLeaderWhenIdle = FollowLeaderWhenIdle;
+            preCfg.PartyAntiLagEnabled = PartyAntiLagEnabled;
+            preCfg.PartyAutoBoostsEnabled = PartyAutoBoostsEnabled;
+            preCfg.StrictUltraMetaClasses = StrictUltraMetaClasses;
+            ArmyLiveIpcHelper.SaveConfig(preCfg);
+            ArmyLiveIpcHelper.SyncPartyAndPreQuestCboForSquad(selected.Select(a => a.Username).ToList(), preCfg);
+
+            if (launchOfflineAccounts)
+            {
+                List<ArmyMemberTelemetry> alreadyLive = ArmyLiveIpcHelper.ReadLiveMembers();
+                int staggerMs = Math.Clamp(MissionStaggerSeconds, 1, 15) * 1000;
+                for (int i = 0; i < selected.Count; i++)
+                {
+                    ct.ThrowIfCancellationRequested();
+                    IAccountItemViewModel acc = selected[i];
+                    ArmyMemberTelemetry? existing = alreadyLive.FirstOrDefault(m =>
+                        string.Equals(m.Username, acc.Username, StringComparison.OrdinalIgnoreCase));
+                    if (existing != null)
+                    {
+                        EnrollSupervisedAccount(acc.Username, existing.Pid, null, hostId, server);
+                        continue;
+                    }
+
+                    MissionStatusText = $"[Wajib Class Ultra] Membuka akun {i + 1}/{selected.Count}: {acc.Username}...";
+                    Process? proc = SpawnClientProcess(acc, server, hostId, scriptPath: null);
+                    if (proc != null)
+                        EnrollSupervisedAccount(acc.Username, proc.Id, proc, hostId, server);
+                    if (i < selected.Count - 1)
+                        await Task.Delay(staggerMs, ct);
+                }
+
+                HashSet<string> expectedSet = selected.Select(a => a.Username).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                DateTime waitStart = DateTime.UtcNow;
+                while ((DateTime.UtcNow - waitStart).TotalSeconds < 120)
+                {
+                    ct.ThrowIfCancellationRequested();
+                    List<ArmyMemberTelemetry> live = ArmyLiveIpcHelper.ReadLiveMembers();
+                    int readyCount = live.Count(m => m.Playing && expectedSet.Contains(m.Username));
+                    MissionStatusText = $"[Wajib Class Ultra] Menunggu login in-game ({readyCount}/{expectedSet.Count})...";
+                    if (readyCount >= expectedSet.Count)
+                        break;
+                    await Task.Delay(1500, ct);
+                }
+            }
+
+            List<ArmyMemberTelemetry> onlineSquad = OrderWithPreferredLeader(
+                ArmyLiveIpcHelper.ReadLiveMembers()
+                    .Where(m => m.Playing && selected.Any(a => string.Equals(a.Username, m.Username, StringComparison.OrdinalIgnoreCase)))
+                    .ToList(),
+                m => m.Username);
+
+            if (onlineSquad.Count == 0)
+            {
+                MissionStatusText = "[Wajib Class Ultra] Belum ada akun in-game.";
+                return;
+            }
+
+            ArmyMemberTelemetry leader = onlineSquad[0];
+            if (onlineSquad.Count >= 2)
+            {
+                string targets = string.Join(",", onlineSquad.Skip(1).Select(m => m.Username));
+                ArmyLiveIpcHelper.SendTargetedCommand(leader.Pid, "PartyInvite", new Dictionary<string, string>
+                {
+                    ["targets"] = targets
+                });
+                await Task.Delay(400, ct);
+            }
+
+            ArmySharedConfig cfg = ArmyLiveIpcHelper.LoadConfig();
+            cfg.LeaderUsername = leader.Username;
+            cfg.ActiveUltraSquadUsernames.Clear();
+            cfg.ActiveUltraPresetId = string.Empty;
+            cfg.RoomGuardEnabled = false;
+            cfg.StagedQueueActive = false;
+            cfg.CarrySupportEnabled = true;
+            cfg.CarryFocusOneTargetAtATime = true;
+            cfg.UltraClassQueueActive = true;
+            cfg.UltraClassQueueIndex = 0;
+            cfg.UltraClassQueueDispatchedIndex = -1;
+            cfg.UltraClassSteps = steps;
+            cfg.UltraClassParticipantUsernames = onlineSquad.Select(m => m.Username).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            cfg.UltraClassExpectedUsernames = selected.Select(a => a.Username).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            foreach (ArmyUltraClassStep st in steps)
+            {
+                if (!cfg.ExtraTrackedItems.Contains(st.ClassName, StringComparer.OrdinalIgnoreCase))
+                    cfg.ExtraTrackedItems.Add(st.ClassName);
+            }
+            ArmyLiveIpcHelper.SaveConfig(cfg);
+
+            string okMsg = $"[Wajib Class Ultra] Aktif untuk {onlineSquad.Count} akun ({steps.Count} class meta bertahap + Auto Carry fokus 1 target)!";
+            MissionStatusText = okMsg;
+            LogWatchdog(okMsg);
+            ArmyLiveIpcHelper.AppendActivityLog(okMsg);
+        }
+        catch (OperationCanceledException)
+        {
+            MissionStatusText = "Wajib Semua Class Ultra dibatalkan.";
+        }
+        catch (Exception ex)
+        {
+            MissionStatusText = $"Error Wajib Class Ultra: {ex.Message}";
+            LogWatchdog($"[Wajib Class Ultra Error] {ex.Message}");
+        }
+        finally
+        {
+            IsMissionLaunching = false;
+        }
+    }
+
+    [RelayCommand]
     private void OpenSeasonsHub()
     {
         Ioc.Default.GetService<ManagerMainViewModel>()?.SelectTabByContent<ScriptUpdaterViewModel>();
@@ -1574,6 +1750,11 @@ public sealed partial class ArmyOperationsViewModel : BotControlViewModelBase, I
         cfg.CarryNextUltraRoles.Clear();
         cfg.ActiveUltraSquadUsernames.Clear();
         cfg.ActiveUltraPresetId = string.Empty;
+        cfg.UltraClassQueueActive = false;
+        cfg.UltraClassQueueDispatchedIndex = -1;
+        cfg.UltraClassSteps.Clear();
+        cfg.UltraClassParticipantUsernames.Clear();
+        cfg.UltraClassExpectedUsernames.Clear();
         ArmyLiveIpcHelper.SaveConfig(cfg);
 
         ArmyLiveIpcHelper.SendBroadcastCommand("StopScript");

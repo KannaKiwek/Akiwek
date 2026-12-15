@@ -54,9 +54,41 @@ public static partial class ArmyLiveIpcHelper
         ["Dragon of Time"] = @"Other\Classes\DragonOfTime.cs",
         ["LightCaster"] = @"Other\Classes\LightCaster.cs",
         ["King's Echo"] = @"Other\Classes\KingsEcho.cs",
+        ["ArchFiend"] = @"Nation\Various\Archfiend.cs",
         ["Blaze Binder"] = @"Other\Classes\Daily-Classes\BlazeBinder.cs",
         ["Shaman"] = @"Other\Classes\REP-based\Shaman.cs"
     };
+
+    public static readonly (string ClassName, string ScriptRelPath)[] MandatoryUltraMetaClasses =
+    [
+        ("ArchPaladin", @"Good\ArchPaladin.cs"),
+        ("StoneCrusher", @"Other\Classes\REP-based\StoneCrusher.cs"),
+        ("Shaman", @"Other\Classes\REP-based\Shaman.cs"),
+        ("Lord of Order", @"Dailies\LordOfOrder.cs"),
+        ("King's Echo", @"Other\Classes\KingsEcho.cs"),
+        ("Verus DoomKnight", @"Other\Classes\VerusDoomKnight.cs"),
+        ("ArchFiend", @"Nation\Various\Archfiend.cs"),
+        ("Dragon of Time", @"Other\Classes\DragonOfTime.cs"),
+        ("Legion Revenant", @"Legion\Revenant\0LegionRevenant.cs")
+    ];
+
+    public static List<ArmyUltraClassStep> BuildMandatoryUltraClassSteps()
+    {
+        List<ArmyUltraClassStep> steps = [];
+        foreach (var (cls, rel) in MandatoryUltraMetaClasses)
+        {
+            string full = Path.Combine(ClientFileSources.SkuaScriptsDIR, rel);
+            if (File.Exists(full))
+            {
+                steps.Add(new ArmyUltraClassStep
+                {
+                    ClassName = cls,
+                    ScriptPath = full
+                });
+            }
+        }
+        return steps;
+    }
 
     private static readonly string[] _genericF2pDps =
     [
@@ -85,75 +117,75 @@ public static partial class ArmyLiveIpcHelper
             ]),
         new(
             "ultra_ezrajal",
-            "Ultra Ezrajal Daily (4-Man F2P)",
+            "Ultra Ezrajal Daily (4-Man Meta F2P)",
             "UltraEzrajal-v2",
             @"Ultrasv2\UltraEzrajalv2.cs",
             [
-                ["ArchPaladin", "Lord of Order"],
-                ["Lord of Order", "StoneCrusher", "LightCaster"],
-                ["StoneCrusher", "Legion Revenant"],
-                _genericF2pDps
+                ["Verus DoomKnight", "ArchPaladin", "Legion Revenant"],
+                ["Lord of Order", "StoneCrusher"],
+                ["StoneCrusher", "ArchPaladin"],
+                ["King's Echo", "Void Highlord", "Dragon of Time", "Legion Revenant"]
             ],
             [
-                ("Heal / Seal", "ArchPaladin", "Potent Battle Elixir"),
+                ("Defense Shred / DPS", "Verus DoomKnight", "Potent Battle Elixir"),
                 ("Support / Buff", "Lord of Order", "Fate Tonic"),
-                ("Support / Haste", "StoneCrusher", "Sage Tonic"),
-                ("Main DPS", "King's Echo", "Potent Malevolence Elixir")
+                ("Haste / Mana Buff", "StoneCrusher", "Sage Tonic"),
+                ("Burst DPS", "King's Echo", "Potent Malevolence Elixir")
             ]),
         new(
             "ultra_warden",
-            "Ultra Warden Daily (4-Man F2P)",
+            "Ultra Warden Daily (4-Man Meta F2P)",
             "UltraWarden-v2",
             @"Ultrasv2\UltraWardenv2.cs",
             [
-                ["ArchPaladin", "Legion Revenant", "Chaos Avenger"],
-                ["StoneCrusher", "Lord of Order", "ArchPaladin"],
-                ["Lord of Order", "LightCaster", "StoneCrusher"],
-                _genericF2pDps
+                ["Verus DoomKnight", "ArchPaladin", "Chaos Avenger"],
+                ["ArchPaladin", "StoneCrusher", "Lord of Order"],
+                ["Lord of Order", "StoneCrusher"],
+                ["King's Echo", "Legion Revenant", "Void Highlord", "Dragon of Time"]
             ],
             [
-                ("Taunter 1 (0s)", "ArchPaladin", "Scroll of Enrage"),
-                ("Taunter 2 (5s)", "StoneCrusher", "Scroll of Enrage"),
+                ("Taunter 1 (0s)", "Verus DoomKnight", "Scroll of Enrage"),
+                ("Taunter 2 (5s)", "ArchPaladin", "Scroll of Enrage"),
                 ("Support / Buff", "Lord of Order", "Fate Tonic"),
-                ("Main DPS", "King's Echo", "Potent Malevolence Elixir")
+                ("Burst DPS", "King's Echo", "Potent Malevolence Elixir")
             ]),
         new(
             "ultra_engineer",
-            "Ultra Engineer Daily (4-Man F2P)",
+            "Ultra Engineer Daily (4-Man Meta F2P)",
             "UltraEngineer-v2",
             @"Ultrasv2\UltraEngineerv2.cs",
             [
-                ["Legion Revenant", "ArchPaladin", "Blaze Binder"],
+                ["Verus DoomKnight", "ArchPaladin", "Legion Revenant"],
                 ["Lord of Order", "StoneCrusher"],
-                ["ArchPaladin", "Verus DoomKnight", "Chaos Avenger"],
-                _genericF2pDps
+                ["StoneCrusher", "ArchPaladin"],
+                ["King's Echo", "Void Highlord", "Dragon of Time", "Legion Revenant"]
             ],
             [
-                ("AOE / Decay", "Legion Revenant", "Potent Malevolence Elixir"),
+                ("Drone Shred / DPS", "Verus DoomKnight", "Potent Battle Elixir"),
                 ("Support / Buff", "Lord of Order", "Fate Tonic"),
-                ("Heal / Seal", "ArchPaladin", "Potent Battle Elixir"),
-                ("Burst DPS", "King's Echo", "Potent Battle Elixir")
+                ("Haste / Mana Buff", "StoneCrusher", "Sage Tonic"),
+                ("Burst DPS", "King's Echo", "Potent Malevolence Elixir")
             ]),
         new(
             "ultra_tyndarius",
-            "Ultra Avatar Tyndarius Daily (4-Man F2P)",
+            "Ultra Avatar Tyndarius Daily (4-Man Meta F2P)",
             "UltraAvatarTyndarius-v2",
             @"Ultrasv2\UltraAvatarTyndariusv2.cs",
             [
-                ["ArchPaladin", "Legion Revenant"],
-                ["StoneCrusher", "Legion Revenant", "Chaos Avenger"],
+                ["ArchPaladin", "StoneCrusher"],
+                ["Verus DoomKnight", "StoneCrusher", "Legion Revenant"],
                 ["Lord of Order", "StoneCrusher"],
-                _genericF2pDps
+                ["King's Echo", "Dragon of Time", "Void Highlord", "Legion Revenant"]
             ],
             [
                 ("Boss Taunt 1", "ArchPaladin", "Scroll of Enrage"),
-                ("Ball 1 Taunter", "StoneCrusher", "Scroll of Enrage"),
+                ("Ball 1 Taunter", "Verus DoomKnight", "Scroll of Enrage"),
                 ("Boss Taunt 2", "Lord of Order", "Scroll of Enrage"),
                 ("Ball 2 / DPS", "King's Echo", "Potent Battle Elixir")
             ]),
         new(
             "ultra_speaker",
-            "Ultra Speaker Weekly (4-Man F2P)",
+            "Ultra Speaker Weekly (4-Man Meta F2P)",
             "UltraSpeaker-v2",
             @"Ultrasv2\UltraSpeakerv2.cs",
             [
@@ -170,105 +202,105 @@ public static partial class ArmyLiveIpcHelper
             ]),
         new(
             "champion_drakath",
-            "Champion Drakath Weekly (4-Man F2P)",
+            "Champion Drakath Weekly (4-Man Meta F2P)",
             "ChampionDrakath-v2",
             @"Ultrasv2\ChampionDrakathv2.cs",
             [
                 ["ArchPaladin", "Chaos Avenger"],
                 ["Lord of Order", "StoneCrusher"],
-                ["StoneCrusher", "Legion Revenant", "Verus DoomKnight"],
-                ["King's Echo", "Legion Revenant", "Void Highlord", "Dragon of Time"]
+                ["StoneCrusher", "Verus DoomKnight"],
+                ["Shaman", "King's Echo", "Legion Revenant", "Dragon of Time"]
             ],
             [
                 ("Taunter 1 (Primary)", "ArchPaladin", "Scroll of Enrage"),
                 ("Taunter 2 (Support)", "Lord of Order", "Scroll of Enrage"),
                 ("Taunter 3", "StoneCrusher", "Scroll of Enrage"),
-                ("Burst DPS", "Legion Revenant", "Potent Malevolence Elixir")
+                ("2M Anti-Dodge DPS", "Shaman", "Potent Malevolence Elixir")
             ]),
         new(
             "ultra_dage",
-            "Ultra Dage Weekly (4-Man F2P)",
+            "Ultra Dage Weekly (4-Man Meta F2P)",
             "UltraDage-v2",
             @"Ultrasv2\UltraDagev2.cs",
             [
-                ["ArchPaladin", "Chaos Avenger", "Legion Revenant"],
-                ["StoneCrusher", "Verus DoomKnight", "Legion Revenant"],
-                ["Verus DoomKnight", "Legion Revenant", "Void Highlord"],
-                ["King's Echo", "Void Highlord", "Chaos Avenger", "Legion Revenant", "Dragon of Time"]
+                ["ArchPaladin", "Chaos Avenger"],
+                ["StoneCrusher", "Verus DoomKnight"],
+                ["Verus DoomKnight", "Void Highlord"],
+                ["King's Echo", "Void Highlord", "Chaos Avenger", "Dragon of Time"]
             ],
             [
                 ("Taunt 1 (0s)", "ArchPaladin", "Scroll of Enrage"),
                 ("Taunt 2 (5s)", "StoneCrusher", "Scroll of Enrage"),
                 ("Primary Decayer", "Verus DoomKnight", "Scroll of Life Steal"),
-                ("Main DPS / Lifesteal", "Void Highlord", "Scroll of Life Steal")
+                ("Health-Vamp DPS", "King's Echo", "Scroll of Life Steal")
             ]),
         new(
             "ultra_nulgath",
-            "Ultra Nulgath Weekly (4-Man F2P)",
+            "Ultra Nulgath Weekly (4-Man Meta F2P)",
             "UltraNulgath-v2",
             @"Ultrasv2\UltraNulgathv2.cs",
             [
-                ["Legion Revenant", "Chaos Avenger", "ArchPaladin"],
-                ["ArchPaladin", "Verus DoomKnight", "StoneCrusher"],
                 ["Lord of Order", "StoneCrusher"],
-                _genericF2pDps
+                ["ArchPaladin", "StoneCrusher"],
+                ["Verus DoomKnight", "Dragon of Time"],
+                ["King's Echo", "Dragon of Time", "Void Highlord", "Chaos Avenger"]
             ],
             [
-                ("Loop Taunt 1", "Legion Revenant", "Scroll of Enrage"),
-                ("Loop Taunt 2", "ArchPaladin", "Scroll of Enrage"),
-                ("Support", "Lord of Order", "Fate Tonic"),
-                ("Main DPS", "Chaos Avenger", "Potent Battle Elixir")
+                ("Loop Taunt 1 (0s)", "Lord of Order", "Scroll of Enrage"),
+                ("Loop Taunt 2 (5s)", "ArchPaladin", "Scroll of Enrage"),
+                ("Blade Shred / Debuff", "Verus DoomKnight", "Potent Battle Elixir"),
+                ("Blade & Boss DPS", "King's Echo", "Potent Malevolence Elixir")
             ]),
         new(
             "ultra_darkon",
-            "Ultra Darkon Weekly (4-Man F2P)",
+            "Ultra Darkon Weekly (4-Man Meta F2P)",
             "UltraDarkon-v2",
             @"Ultrasv2\UltraDarkonv2.cs",
             [
-                ["Legion Revenant", "Chaos Avenger"],
-                ["StoneCrusher", "Verus DoomKnight", "LightCaster"],
-                ["ArchPaladin", "Lord of Order"],
-                ["Lord of Order", "LightCaster", "Dragon of Time", "King's Echo", "Void Highlord"]
+                ["Lord of Order", "ArchPaladin"],
+                ["Verus DoomKnight", "StoneCrusher"],
+                ["StoneCrusher", "ArchPaladin"],
+                ["King's Echo", "LightCaster", "Dragon of Time", "Void Highlord"]
             ],
             [
-                ("Taunt 1", "Legion Revenant", "Scroll of Enrage"),
-                ("Taunt 2 / Support", "StoneCrusher", "Scroll of Enrage"),
-                ("Heal / Seal", "ArchPaladin", "Potent Battle Elixir"),
-                ("Quixotic Support", "Lord of Order", "Fate Tonic")
+                ("Primary Taunter (0s)", "Lord of Order", "Scroll of Enrage"),
+                ("Secondary Taunter (5s)", "Verus DoomKnight", "Scroll of Enrage"),
+                ("Heal / Haste", "StoneCrusher", "Sage Tonic"),
+                ("Main DPS", "King's Echo", "Potent Malevolence Elixir")
             ]),
         new(
             "ultra_drago",
-            "Ultra Drago Weekly (4-Man F2P)",
+            "Ultra Drago Weekly (4-Man Meta F2P)",
             "UltraDrago-v2",
             @"Ultrasv2\UltraDragov2.cs",
             [
-                ["Legion Revenant", "Chaos Avenger", "ArchPaladin"],
-                ["ArchPaladin", "StoneCrusher", "Verus DoomKnight"],
+                ["ArchPaladin", "Legion Revenant"],
+                ["Verus DoomKnight", "StoneCrusher"],
                 ["Lord of Order", "StoneCrusher"],
-                _genericF2pDps
+                ["King's Echo", "Chaos Avenger", "Void Highlord", "Dragon of Time"]
             ],
             [
-                ("Taunt 1 / Debuff", "Legion Revenant", "Scroll of Enrage"),
-                ("Taunt 2 / Seal", "ArchPaladin", "Scroll of Enrage"),
+                ("Primary Taunter", "ArchPaladin", "Scroll of Enrage"),
+                ("Secondary Taunter", "Verus DoomKnight", "Scroll of Enrage"),
                 ("Support", "Lord of Order", "Fate Tonic"),
-                ("Main DPS", "Chaos Avenger", "Potent Battle Elixir")
+                ("Executioner / Boss DPS", "King's Echo", "Potent Malevolence Elixir")
             ]),
         new(
             "ultra_gramiel",
-            "Ultra Gramiel Weekly (4-Man F2P)",
+            "Ultra Gramiel Weekly (4-Man Meta F2P)",
             "UltraGramiel-v2",
             @"Ultrasv2\UltraGramielv2.cs",
             [
-                ["Legion Revenant", "ArchPaladin"],
+                ["StoneCrusher", "Verus DoomKnight"],
                 ["Lord of Order", "StoneCrusher"],
                 ["ArchPaladin", "Verus DoomKnight"],
-                ["Void Highlord", "Chaos Avenger", "King's Echo", "Dragon of Time", "StoneCrusher"]
+                ["ArchFiend", "Verus DoomKnight", "Shaman", "Void Highlord"]
             ],
             [
-                ("Left Crystal T1", "Legion Revenant", "Scroll of Enrage"),
+                ("Left Crystal T1", "StoneCrusher", "Scroll of Enrage"),
                 ("Right Crystal T1", "Lord of Order", "Scroll of Enrage"),
                 ("Left Crystal T2", "ArchPaladin", "Scroll of Enrage"),
-                ("Right Crystal T2 / DPS", "Void Highlord", "Scroll of Enrage")
+                ("Right Crystal T2", "ArchFiend", "Scroll of Enrage")
             ])
     ];
 
@@ -460,7 +492,8 @@ public static partial class ArmyLiveIpcHelper
         SolveBestUniqueUltraAssignment(
             ManagerUltraPresetSpec spec,
             IReadOnlyList<UltraCandidateAccount> candidates,
-            string? preferredLeaderUsername)
+            string? preferredLeaderUsername,
+            bool strictMetaClasses = true)
     {
         int slotCount = Math.Min(4, spec.Roles.Length);
         int accountCount = candidates.Count;
@@ -469,16 +502,19 @@ public static partial class ArmyLiveIpcHelper
             && !string.Equals(prefLeader, "Auto (Akun Pertama)", StringComparison.OrdinalIgnoreCase);
 
         // Precompute feasible (accountIdx, className, rank) per slot
+        // In Strict Meta mode, each slot ONLY accepts its #1 Best-For-Ultra Meta class (never downgrades to weaker classes)
         List<(int AccIdx, string ClassName, int Rank)>[] slotOptions = new List<(int, string, int)>[slotCount];
         for (int s = 0; s < slotCount; s++)
         {
             slotOptions[s] = [];
-            string[] fallbacks = spec.RoleFallbacks[s];
+            string[] allowed = strictMetaClasses
+                ? [NormalizeUltraClassName(spec.Roles[s].DefaultClass)]
+                : spec.RoleFallbacks[s];
             for (int a = 0; a < accountCount; a++)
             {
-                for (int r = 0; r < fallbacks.Length; r++)
+                for (int r = 0; r < allowed.Length; r++)
                 {
-                    string norm = NormalizeUltraClassName(fallbacks[r]);
+                    string norm = NormalizeUltraClassName(allowed[r]);
                     if (candidates[a].OwnedClasses.Contains(norm))
                         slotOptions[s].Add((a, norm, r));
                 }
@@ -556,7 +592,8 @@ public static partial class ArmyLiveIpcHelper
             string? preferredLeaderUsername,
             IReadOnlyList<ArmyMemberTelemetry> liveMembers,
             IReadOnlyList<AccountVaultSnapshot> snapshots,
-            bool allowExtraHelpersIfMissingHero)
+            bool allowExtraHelpersIfMissingHero,
+            bool strictMetaClasses = true)
     {
         if (candidateUsernames.Count <= 4)
             return ([.. candidateUsernames], [], true);
@@ -600,7 +637,7 @@ public static partial class ArmyLiveIpcHelper
         }
 
         int slotCount = Math.Min(4, spec.Roles.Length);
-        var (matched, filledCount) = SolveBestUniqueUltraAssignment(spec, candidates, preferredLeaderUsername);
+        var (matched, filledCount) = SolveBestUniqueUltraAssignment(spec, candidates, preferredLeaderUsername, strictMetaClasses);
         bool allOwned = filledCount >= Math.Min(slotCount, candidateUsernames.Count);
 
         // If hero farming is needed and AutoFarmHero is enabled, allow all 5 accounts to launch so extras help carry the farm first
@@ -640,7 +677,8 @@ public static partial class ArmyLiveIpcHelper
             string presetId,
             List<ArmyMemberTelemetry> squadMembers,
             List<AccountVaultSnapshot> snapshots,
-            string? preferredLeaderUsername = null)
+            string? preferredLeaderUsername = null,
+            bool strictMetaClasses = true)
     {
         ManagerUltraPresetSpec spec = UltraPresets.FirstOrDefault(p => string.Equals(p.Id, presetId, StringComparison.OrdinalIgnoreCase))
             ?? UltraPresets[0];
@@ -674,7 +712,7 @@ public static partial class ArmyLiveIpcHelper
         }
 
         int slotCount = Math.Min(4, spec.Roles.Length);
-        var (matched, _) = SolveBestUniqueUltraAssignment(spec, candidates, preferredLeaderUsername);
+        var (matched, _) = SolveBestUniqueUltraAssignment(spec, candidates, preferredLeaderUsername, strictMetaClasses);
 
         HashSet<int> usedAccIdx = matched.Values.Select(v => v.AccountIndex).ToHashSet();
         HashSet<string> usedClasses = matched.Values
@@ -708,11 +746,13 @@ public static partial class ArmyLiveIpcHelper
             else if (leftCursor < leftoverIdx.Count)
             {
                 accIdx = leftoverIdx[leftCursor++];
-                // Pick the highest-priority class for this slot that is NOT already assigned to another slot
-                chosenClass = spec.RoleFallbacks[i]
-                    .Select(NormalizeUltraClassName)
-                    .FirstOrDefault(c => !usedClasses.Contains(c))
-                    ?? NormalizeUltraClassName(baseRole.DefaultClass);
+                // In Strict Meta mode, assign the exact #1 Best-For-Ultra Meta class so the account immediately gets the quest to farm it!
+                chosenClass = strictMetaClasses
+                    ? NormalizeUltraClassName(baseRole.DefaultClass)
+                    : (spec.RoleFallbacks[i]
+                        .Select(NormalizeUltraClassName)
+                        .FirstOrDefault(c => !usedClasses.Contains(c))
+                        ?? NormalizeUltraClassName(baseRole.DefaultClass));
                 usedClasses.Add(chosenClass);
             }
             else
@@ -802,11 +842,11 @@ public static partial class ArmyLiveIpcHelper
                 lines.Add($"Options:TynTaunter2={C(1, "Lord of Order")}");
                 break;
             case "ultra_warden":
-                lines.Add($"Options:a={C(0, "ArchPaladin")}");
-                lines.Add($"Options:b={C(1, "StoneCrusher")}");
+                lines.Add($"Options:a={C(0, "Verus DoomKnight")}");
+                lines.Add($"Options:b={C(1, "ArchPaladin")}");
                 break;
             case "ultra_tyndarius":
-                lines.Add($"Options:Ball1Taunter={C(1, "StoneCrusher")}");
+                lines.Add($"Options:Ball1Taunter={C(1, "Verus DoomKnight")}");
                 lines.Add($"Options:Ball2Killer={C(3, "King's Echo")}");
                 lines.Add($"Options:TynTaunter1={C(0, "ArchPaladin")}");
                 lines.Add($"Options:TynTaunter2={C(2, "Lord of Order")}");
@@ -832,19 +872,22 @@ public static partial class ArmyLiveIpcHelper
                 lines.Add("Options:secondaryDecayer=");
                 break;
             case "ultra_nulgath":
-                lines.Add($"Options:a={C(0, "Legion Revenant")}");
+                lines.Add($"Options:a={C(0, "Lord of Order")}");
                 lines.Add($"Options:b={C(1, "ArchPaladin")}");
                 break;
             case "ultra_darkon":
+                lines.Add($"Options:PrimaryTaunter={C(0, "Lord of Order")}");
+                lines.Add($"Options:SecondaryTaunter={C(1, "Verus DoomKnight")}");
+                break;
             case "ultra_drago":
-                lines.Add($"Options:PrimaryTaunter={C(0, "Legion Revenant")}");
-                lines.Add($"Options:SecondaryTaunter={C(1, "StoneCrusher")}");
+                lines.Add($"Options:PrimaryTaunter={C(0, "ArchPaladin")}");
+                lines.Add($"Options:SecondaryTaunter={C(1, "Verus DoomKnight")}");
                 break;
             case "ultra_gramiel":
-                lines.Add($"Options:LeftCrystalT1={C(0, "Legion Revenant")}");
+                lines.Add($"Options:LeftCrystalT1={C(0, "StoneCrusher")}");
                 lines.Add($"Options:RightCrystalT1={C(1, "Lord of Order")}");
                 lines.Add($"Options:LeftCrystalT2={C(2, "ArchPaladin")}");
-                lines.Add($"Options:RightCrystalT2={C(3, "Void Highlord")}");
+                lines.Add($"Options:RightCrystalT2={C(3, "ArchFiend")}");
                 break;
         }
 

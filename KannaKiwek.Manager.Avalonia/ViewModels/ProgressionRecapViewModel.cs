@@ -27,7 +27,8 @@ public sealed record RoadmapGoalSpec(
     int MinLevel,
     string DefaultScriptRelPath,
     RoadmapReagentSpec[] Reagents,
-    bool IsUltraCoreReadiness = false)
+    bool IsUltraCoreReadiness = false,
+    bool IsFullUltraRoster = false)
 {
     public override string ToString() => Name;
 }
@@ -164,9 +165,10 @@ public sealed partial class ProgressionRecapViewModel : BotControlViewModelBase,
 
         Goals =
         [
+            new RoadmapGoalSpec("ultra_all_classes", "Wajib Semua Class Ultra Meta (9 Class F2P Lengkap + Auto Carry)", string.Empty, 80, @"Good\ArchPaladin.cs", [], IsFullUltraRoster: true),
             new RoadmapGoalSpec("ultra_core", "Ultra F2P Core Readiness (Lv80 + AP/LoO/SC + Boost + Enrage)", string.Empty, 80, @"Good\ArchPaladin.cs", [], IsUltraCoreReadiness: true),
             new RoadmapGoalSpec("archpaladin", "ArchPaladin (F2P Tank / Heal)", "ArchPaladin", 50, @"Good\ArchPaladin.cs", []),
-            new RoadmapGoalSpec("loo", "Lord Of Order (Essential Ultra Support)", "Lord Of Order", 50, @"Dailies\LordOfOrder.cs", []),
+            new RoadmapGoalSpec("loo", "Lord of Order (Essential Ultra Support)", "Lord of Order", 50, @"Dailies\LordOfOrder.cs", []),
             new RoadmapGoalSpec("sc", "StoneCrusher (Haste / Buff / Taunt)", "StoneCrusher", 40, @"Other\Classes\REP-based\StoneCrusher.cs", []),
             new RoadmapGoalSpec("vhl", "Void Highlord (Endgame Solo / DPS)", "Void Highlord", 80, @"Nation\VHL\0VoidHighlord.cs",
             [
@@ -272,6 +274,14 @@ public sealed partial class ProgressionRecapViewModel : BotControlViewModelBase,
     {
         if (SelectedGoal == null)
             return;
+
+        if (SelectedGoal.IsFullUltraRoster)
+        {
+            RoadmapActionStatus = "Memulai antrean Wajib Semua Class Ultra (9 class bertahap + Auto Carry untuk semua akun)...";
+            await _armyOps.LaunchMandatoryUltraClassesAsync(launchOfflineAccounts: true);
+            RoadmapActionStatus = "Antrean Wajib Semua Class Ultra (+Carry) aktif untuk semua akun!";
+            return;
+        }
 
         List<RoadmapAccountRow> missing = RoadmapRows.Where(r => !r.IsReady && !string.IsNullOrWhiteSpace(r.RecommendedScriptRelPath)).ToList();
         if (missing.Count == 0)
@@ -400,7 +410,45 @@ public sealed partial class ProgressionRecapViewModel : BotControlViewModelBase,
                 return qty;
             }
 
-            if (SelectedGoal.IsUltraCoreReadiness)
+            if (SelectedGoal.IsFullUltraRoster)
+            {
+                var mandatory = ArmyLiveIpcHelper.MandatoryUltraMetaClasses;
+                int ownedCount = 0;
+                List<string> missingClasses = [];
+                string firstMissingScript = string.Empty;
+
+                foreach (var (cls, relPath) in mandatory)
+                {
+                    bool hasCls = GetQty(cls) > 0
+                        || (string.Equals(cls, "Lord of Order", StringComparison.OrdinalIgnoreCase) && GetQty("Lord Of Order") > 0);
+                    if (hasCls)
+                    {
+                        ownedCount++;
+                    }
+                    else
+                    {
+                        missingClasses.Add(cls);
+                        if (string.IsNullOrEmpty(firstMissingScript))
+                            firstMissingScript = relPath;
+                    }
+                }
+
+                bool allOwned = missingClasses.Count == 0;
+                int pct = mandatory.Length > 0 ? (int)Math.Round(ownedCount * 100.0 / mandatory.Length) : 100;
+                rows.Add(new RoadmapAccountRow
+                {
+                    Username = user,
+                    Level = level,
+                    ProgressPercent = allOwned ? 100 : Math.Clamp(pct, 0, 99),
+                    IsReady = allOwned,
+                    StatusBadge = allOwned ? $"{ownedCount}/{mandatory.Length} LENGKAP" : $"KURANG {missingClasses.Count}",
+                    MissingSummary = allOwned
+                        ? $"Lengkap {ownedCount}/{mandatory.Length} Class Meta Ultra (Siap jadi Carry Helper!)"
+                        : $"Kurang ({ownedCount}/{mandatory.Length}): {string.Join(" • ", missingClasses)}",
+                    RecommendedScriptRelPath = allOwned ? string.Empty : firstMissingScript
+                });
+            }
+            else if (SelectedGoal.IsUltraCoreReadiness)
             {
                 bool lvOk = level >= 80;
                 bool hasAp = GetQty("ArchPaladin") > 0;

@@ -14,15 +14,41 @@ public sealed class UltraTacticMeta
     public string OptionsStorage { get; init; } = string.Empty;
     public bool IsMultiMap { get; init; }
     public string MechanicsSummary { get; init; } = string.Empty;
+    public string[] PrimaryMetaClasses { get; init; } = Array.Empty<string>();
     public string[][] RoleFallbacks { get; init; } = Array.Empty<string[]>();
 }
 
 public static class UltraF2pTactician
 {
+    public static readonly (string ClassName, string ScriptRelPath)[] MandatoryUltraMetaClasses =
+    [
+        ("ArchPaladin", @"Good\ArchPaladin.cs"),
+        ("StoneCrusher", @"Other\Classes\REP-based\StoneCrusher.cs"),
+        ("Shaman", @"Other\Classes\REP-based\Shaman.cs"),
+        ("Lord of Order", @"Dailies\LordOfOrder.cs"),
+        ("King's Echo", @"Other\Classes\KingsEcho.cs"),
+        ("Verus DoomKnight", @"Other\Classes\VerusDoomKnight.cs"),
+        ("ArchFiend", @"Nation\Various\Archfiend.cs"),
+        ("Dragon of Time", @"Other\Classes\DragonOfTime.cs"),
+        ("Legion Revenant", @"Legion\Revenant\0LegionRevenant.cs")
+    ];
+
+    public static List<ArmyUltraClassStep> BuildMandatoryUltraClassSteps()
+    {
+        List<ArmyUltraClassStep> steps = [];
+        foreach (var (cls, rel) in MandatoryUltraMetaClasses)
+        {
+            string full = Path.Combine(ClientFileSources.SkuaScriptsDIR, rel);
+            if (File.Exists(full))
+                steps.Add(new ArmyUltraClassStep { ClassName = cls, ScriptPath = full });
+        }
+        return steps;
+    }
+
     private static readonly Dictionary<string, string> ClassFarmScripts = new(StringComparer.OrdinalIgnoreCase)
     {
         ["Lord of Order"] = @"Dailies\LordOfOrder.cs",
-        ["Lord of Order"] = @"Dailies\LordOfOrder.cs",
+        ["Lord Of Order"] = @"Dailies\LordOfOrder.cs",
         ["ArchPaladin"] = @"Good\ArchPaladin.cs",
         ["StoneCrusher"] = @"Other\Classes\REP-based\StoneCrusher.cs",
         ["Legion Revenant"] = @"Legion\Revenant\0LegionRevenant.cs",
@@ -32,6 +58,7 @@ public static class UltraF2pTactician
         ["Dragon of Time"] = @"Other\Classes\DragonOfTime.cs",
         ["LightCaster"] = @"Other\Classes\LightCaster.cs",
         ["King's Echo"] = @"Other\Classes\KingsEcho.cs",
+        ["ArchFiend"] = @"Nation\Various\Archfiend.cs",
         ["Blaze Binder"] = @"Other\Classes\Daily-Classes\BlazeBinder.cs",
         ["Shaman"] = @"Other\Classes\REP-based\Shaman.cs",
     };
@@ -50,6 +77,7 @@ public static class UltraF2pTactician
             OptionsStorage = "UltraDailies",
             IsMultiMap = true,
             MechanicsSummary = "Auto Urutan TimeInn Trio (Ezrajal Pause CounterAttack -> Warden Heal/Taunt -> Engineer Drone->Boss) + Ultra Tyndarius (Left/Right Orb + Taunt) + Auto Boost Gear, Enh & Potion.",
+            PrimaryMetaClasses = ["ArchPaladin", "Lord of Order", "StoneCrusher", "King's Echo"],
             RoleFallbacks =
             [
                 ["ArchPaladin", "Lord of Order", "StoneCrusher"],
@@ -63,11 +91,12 @@ public static class UltraF2pTactician
             PresetId = "ultra_ezrajal",
             OptionsStorage = "UltraEzrajal-v2",
             MechanicsSummary = "Auto stop serangan & skill saat Counter Attack aktif, Auto-Enhancement & Potion F2P.",
+            PrimaryMetaClasses = ["Verus DoomKnight", "Lord of Order", "StoneCrusher", "King's Echo"],
             RoleFallbacks =
             [
-                ["ArchPaladin", "Lord of Order"],
-                ["StoneCrusher", "Legion Revenant"],
-                ["Lord of Order", "StoneCrusher", "LightCaster"],
+                ["Verus DoomKnight", "ArchPaladin", "Legion Revenant"],
+                ["Lord of Order", "StoneCrusher"],
+                ["StoneCrusher", "ArchPaladin"],
                 GenericF2pDps
             ]
         },
@@ -76,11 +105,12 @@ public static class UltraF2pTactician
             PresetId = "ultra_warden",
             OptionsStorage = "UltraWarden-v2",
             MechanicsSummary = "Rotasi 2 Taunter tiap 5 detik (0s / 5s) + Heal timing penahan HP drop 1% + Auto-Enhancement.",
+            PrimaryMetaClasses = ["Verus DoomKnight", "ArchPaladin", "Lord of Order", "King's Echo"],
             RoleFallbacks =
             [
-                ["ArchPaladin", "Legion Revenant", "Chaos Avenger"],
-                ["StoneCrusher", "Lord of Order", "ArchPaladin"],
-                ["Lord of Order", "LightCaster", "StoneCrusher"],
+                ["Verus DoomKnight", "ArchPaladin", "Chaos Avenger"],
+                ["ArchPaladin", "StoneCrusher", "Lord of Order"],
+                ["Lord of Order", "StoneCrusher"],
                 GenericF2pDps
             ]
         },
@@ -89,11 +119,12 @@ public static class UltraF2pTactician
             PresetId = "ultra_engineer",
             OptionsStorage = "UltraEngineer-v2",
             MechanicsSummary = "Prioritas otomatis hancurkan Defense Drone -> Attack Drone -> Ultra Engineer saat shield mati.",
+            PrimaryMetaClasses = ["Verus DoomKnight", "Lord of Order", "StoneCrusher", "King's Echo"],
             RoleFallbacks =
             [
-                ["Legion Revenant", "ArchPaladin", "Blaze Binder"],
+                ["Verus DoomKnight", "ArchPaladin", "Legion Revenant"],
                 ["Lord of Order", "StoneCrusher"],
-                ["ArchPaladin", "Verus DoomKnight", "Chaos Avenger"],
+                ["StoneCrusher", "ArchPaladin"],
                 GenericF2pDps
             ]
         },
@@ -102,10 +133,11 @@ public static class UltraF2pTactician
             PresetId = "ultra_tyndarius",
             OptionsStorage = "UltraAvatarTyndarius-v2",
             MechanicsSummary = "1 Taunter khusus Orb Kiri, 1 Killer hancurkan Orb Kanan, 2 Taunter rotasi 5 detik di Boss.",
+            PrimaryMetaClasses = ["ArchPaladin", "Verus DoomKnight", "Lord of Order", "King's Echo"],
             RoleFallbacks =
             [
-                ["ArchPaladin", "Legion Revenant"],
-                ["StoneCrusher", "Legion Revenant", "Chaos Avenger"],
+                ["ArchPaladin", "StoneCrusher"],
+                ["Verus DoomKnight", "StoneCrusher", "Legion Revenant"],
                 ["Lord of Order", "StoneCrusher"],
                 GenericF2pDps
             ]
@@ -115,12 +147,13 @@ public static class UltraF2pTactician
             PresetId = "ultra_dage",
             OptionsStorage = "UltraDage-v2",
             MechanicsSummary = "Anti-Heal (Health Vamp / Lifesteal) + Rotasi 2 Taunter 5 detik + Auto WalkTo ke platform aman saat Noxious Decay.",
+            PrimaryMetaClasses = ["ArchPaladin", "StoneCrusher", "Verus DoomKnight", "King's Echo"],
             RoleFallbacks =
             [
-                ["ArchPaladin", "Chaos Avenger", "Legion Revenant"],
-                ["StoneCrusher", "Verus DoomKnight", "Legion Revenant"],
-                ["Verus DoomKnight", "Legion Revenant", "Void Highlord"],
-                ["King's Echo", "Void Highlord", "Chaos Avenger", "Legion Revenant", "Dragon of Time"]
+                ["ArchPaladin", "Chaos Avenger"],
+                ["StoneCrusher", "Verus DoomKnight"],
+                ["Verus DoomKnight", "Void Highlord"],
+                ["King's Echo", "Void Highlord", "Chaos Avenger", "Dragon of Time"]
             ]
         },
         ["ultra_nulgath"] = new UltraTacticMeta
@@ -128,11 +161,12 @@ public static class UltraF2pTactician
             PresetId = "ultra_nulgath",
             OptionsStorage = "UltraNulgath-v2",
             MechanicsSummary = "Fokus hancurkan Overfiend Blade dulu sebelum Ultra Nulgath + 2-Taunter Enrage Loop.",
+            PrimaryMetaClasses = ["Lord of Order", "ArchPaladin", "Verus DoomKnight", "King's Echo"],
             RoleFallbacks =
             [
-                ["Legion Revenant", "Chaos Avenger", "ArchPaladin"],
-                ["ArchPaladin", "Verus DoomKnight", "StoneCrusher"],
                 ["Lord of Order", "StoneCrusher"],
+                ["ArchPaladin", "StoneCrusher"],
+                ["Verus DoomKnight", "Dragon of Time"],
                 GenericF2pDps
             ]
         },
@@ -141,10 +175,11 @@ public static class UltraF2pTactician
             PresetId = "ultra_drago",
             OptionsStorage = "UltraDrago-v2",
             MechanicsSummary = "Prioritas Executioner Dene -> Bowmaster -> King Drago + Rotasi 2 Taunter + Seal Heal.",
+            PrimaryMetaClasses = ["ArchPaladin", "Verus DoomKnight", "Lord of Order", "King's Echo"],
             RoleFallbacks =
             [
-                ["Legion Revenant", "Chaos Avenger", "ArchPaladin"],
-                ["ArchPaladin", "StoneCrusher", "Verus DoomKnight"],
+                ["ArchPaladin", "Legion Revenant"],
+                ["Verus DoomKnight", "StoneCrusher"],
                 ["Lord of Order", "StoneCrusher"],
                 GenericF2pDps
             ]
@@ -153,26 +188,28 @@ public static class UltraF2pTactician
         {
             PresetId = "ultra_darkon",
             OptionsStorage = "UltraDarkon-v2",
-            MechanicsSummary = "2-Taunter timing fase Darkon + LightCaster/AP Heal sync + Quixotic buff loop.",
+            MechanicsSummary = "2-Taunter timing fase Darkon (LoO + VDK) + SC Haste & King's Echo DPS.",
+            PrimaryMetaClasses = ["Lord of Order", "Verus DoomKnight", "StoneCrusher", "King's Echo"],
             RoleFallbacks =
             [
-                ["Legion Revenant", "Chaos Avenger"],
-                ["StoneCrusher", "Verus DoomKnight", "LightCaster"],
-                ["ArchPaladin", "Lord of Order"],
-                ["Lord of Order", "LightCaster", "Dragon of Time", "King's Echo", "Void Highlord"]
+                ["Lord of Order", "ArchPaladin"],
+                ["Verus DoomKnight", "StoneCrusher"],
+                ["StoneCrusher", "ArchPaladin"],
+                ["King's Echo", "LightCaster", "Dragon of Time", "Void Highlord"]
             ]
         },
         ["champion_drakath"] = new UltraTacticMeta
         {
             PresetId = "champion_drakath",
             OptionsStorage = "ChampionDrakath-v2",
-            MechanicsSummary = "Deteksi HP threshold tiap 2 Juta (18M..4M) + Rotasi 3 Taunter otomatis + Fase Burst 2M.",
+            MechanicsSummary = "Deteksi HP threshold tiap 2 Juta (18M..4M) + Rotasi 3 Taunter otomatis + Shaman anti-dodge Fase 2M.",
+            PrimaryMetaClasses = ["ArchPaladin", "Lord of Order", "StoneCrusher", "Shaman"],
             RoleFallbacks =
             [
                 ["ArchPaladin", "Chaos Avenger"],
                 ["Lord of Order", "StoneCrusher"],
-                ["StoneCrusher", "Legion Revenant", "Verus DoomKnight"],
-                ["King's Echo", "Legion Revenant", "Void Highlord", "Dragon of Time"]
+                ["StoneCrusher", "Verus DoomKnight"],
+                ["Shaman", "King's Echo", "Legion Revenant", "Dragon of Time"]
             ]
         },
         ["ultra_speaker"] = new UltraTacticMeta
@@ -180,6 +217,7 @@ public static class UltraF2pTactician
             PresetId = "ultra_speaker",
             OptionsStorage = "UltraSpeaker-v2",
             MechanicsSummary = "3-Taunter rotasi presisi 0s/4s/8s + Auto WalkTo zona Listen/Truth/Equal mengikuti mekanik boss.",
+            PrimaryMetaClasses = ["Lord of Order", "StoneCrusher", "ArchPaladin", "Verus DoomKnight"],
             RoleFallbacks =
             [
                 ["Lord of Order", "ArchPaladin"],
@@ -193,12 +231,13 @@ public static class UltraF2pTactician
             PresetId = "ultra_gramiel",
             OptionsStorage = "UltraGramiel-v2",
             MechanicsSummary = "Sinkronisasi hancurkan Crystal Kiri/Kanan serentak + Shatter Taunt cycle.",
+            PrimaryMetaClasses = ["StoneCrusher", "Lord of Order", "ArchPaladin", "ArchFiend"],
             RoleFallbacks =
             [
-                ["Legion Revenant", "ArchPaladin"],
+                ["StoneCrusher", "Verus DoomKnight"],
                 ["Lord of Order", "StoneCrusher"],
                 ["ArchPaladin", "Verus DoomKnight"],
-                ["Void Highlord", "Chaos Avenger", "King's Echo", "Dragon of Time", "StoneCrusher"]
+                ["ArchFiend", "Verus DoomKnight", "Shaman", "Void Highlord"]
             ]
         }
     };
@@ -357,7 +396,8 @@ public static class UltraF2pTactician
     public static (List<ArmyRoleAssignment> Assignments, int ReadyCount, int MissingCount) AutoAssignF2pSquad(
         ArmyCompPreset preset,
         List<ArmyMemberTelemetry> playing,
-        string? preferredLeaderUsername = null)
+        string? preferredLeaderUsername = null,
+        bool strictMetaClasses = true)
     {
         UltraTacticMeta? meta = GetTacticMeta(preset.Id);
         Dictionary<string, AccountVaultSnapshot> snapshots = LoadVaultSnapshotsCached(forceRefresh: true);
@@ -366,16 +406,26 @@ public static class UltraF2pTactician
         int slotCount = meta != null ? Math.Min(4, preset.Roles.Count) : preset.Roles.Count;
 
         // Build ordered candidate classes for each slot (normalized)
+        // In Strict Meta mode, each slot ONLY accepts the authoritative #1 Best-For-Ultra Meta class!
         string[][] slotCandidates = new string[slotCount][];
         for (int i = 0; i < slotCount; i++)
         {
-            string primary = NormalizeClassName(preset.Roles[i].ClassName);
-            string[] fb = meta != null && i < meta.RoleFallbacks.Length ? meta.RoleFallbacks[i] : [];
-            slotCandidates[i] = new[] { primary }
-                .Concat(fb.Select(NormalizeClassName))
-                .Where(c => !string.IsNullOrWhiteSpace(c))
-                .Distinct(StringComparer.OrdinalIgnoreCase)
-                .ToArray();
+            string primary = meta != null && i < meta.PrimaryMetaClasses.Length && !string.IsNullOrWhiteSpace(meta.PrimaryMetaClasses[i])
+                ? NormalizeClassName(meta.PrimaryMetaClasses[i])
+                : NormalizeClassName(preset.Roles[i].ClassName);
+            if (strictMetaClasses && meta != null)
+            {
+                slotCandidates[i] = [primary];
+            }
+            else
+            {
+                string[] fb = meta != null && i < meta.RoleFallbacks.Length ? meta.RoleFallbacks[i] : [];
+                slotCandidates[i] = new[] { primary }
+                    .Concat(fb.Select(NormalizeClassName))
+                    .Where(c => !string.IsNullOrWhiteSpace(c))
+                    .Distinct(StringComparer.OrdinalIgnoreCase)
+                    .ToArray();
+            }
         }
 
         // Precompute owned classes per member (live telemetry + vault snapshot)
@@ -597,9 +647,13 @@ public static class UltraF2pTactician
                 break;
 
             case "ultra_warden":
+                lines.Add($"Options:a={C(0, "Verus DoomKnight")}");
+                lines.Add($"Options:b={C(1, "ArchPaladin")}");
+                break;
+
             case "ultra_nulgath":
-                lines.Add($"Options:a={C(0, "ArchPaladin")}");
-                lines.Add($"Options:b={C(1, "StoneCrusher")}");
+                lines.Add($"Options:a={C(0, "Lord of Order")}");
+                lines.Add($"Options:b={C(1, "ArchPaladin")}");
                 break;
 
             case "ultra_dage":
@@ -610,16 +664,20 @@ public static class UltraF2pTactician
                 break;
 
             case "ultra_tyndarius":
-                lines.Add($"Options:Ball1Taunter={C(1, "StoneCrusher")}");
+                lines.Add($"Options:Ball1Taunter={C(1, "Verus DoomKnight")}");
                 lines.Add($"Options:Ball2Killer={C(3, "King's Echo")}");
                 lines.Add($"Options:TynTaunter1={C(0, "ArchPaladin")}");
                 lines.Add($"Options:TynTaunter2={C(2, "Lord of Order")}");
                 break;
 
             case "ultra_drago":
+                lines.Add($"Options:PrimaryTaunter={C(0, "ArchPaladin")}");
+                lines.Add($"Options:SecondaryTaunter={C(1, "Verus DoomKnight")}");
+                break;
+
             case "ultra_darkon":
-                lines.Add($"Options:PrimaryTaunter={C(0, "Legion Revenant")}");
-                lines.Add($"Options:SecondaryTaunter={C(1, "StoneCrusher")}");
+                lines.Add($"Options:PrimaryTaunter={C(0, "Lord of Order")}");
+                lines.Add($"Options:SecondaryTaunter={C(1, "Verus DoomKnight")}");
                 break;
 
             case "champion_drakath":
@@ -639,10 +697,10 @@ public static class UltraF2pTactician
                 break;
 
             case "ultra_gramiel":
-                lines.Add($"Options:LeftCrystalT1={C(0, "Legion Revenant")}");
+                lines.Add($"Options:LeftCrystalT1={C(0, "StoneCrusher")}");
                 lines.Add($"Options:RightCrystalT1={C(1, "Lord of Order")}");
                 lines.Add($"Options:LeftCrystalT2={C(2, "ArchPaladin")}");
-                lines.Add($"Options:RightCrystalT2={C(3, "Void Highlord")}");
+                lines.Add($"Options:RightCrystalT2={C(3, "ArchFiend")}");
                 break;
         }
 

@@ -107,10 +107,10 @@ public static class ArmyCompCatalog
             Notes = "Auto berhenti menyerang saat boss Counter Attack + Auto-Enhancement & Potion.",
             Roles =
             [
-                Role(1, "Heal / Seal", "ArchPaladin", "Potent Battle Elixir", 5),
+                Role(1, "Defense Shred / DPS", "Verus DoomKnight", "Potent Battle Elixir", 5),
                 Role(2, "Support / Buff", "Lord of Order", "Fate Tonic", 5),
-                Role(3, "Support / Haste", "StoneCrusher", "Sage Tonic", 5),
-                Role(4, "Main DPS", "King's Echo", "Potent Malevolence Elixir", 5)
+                Role(3, "Haste / Mana Buff", "StoneCrusher", "Sage Tonic", 5),
+                Role(4, "Burst DPS", "King's Echo", "Potent Malevolence Elixir", 5)
             ]
         },
         new ArmyCompPreset
@@ -123,10 +123,10 @@ public static class ArmyCompCatalog
             Notes = "Rotasi 2 Taunter (0s/5s) + Heal penahan HP drop + Auto-Enhancement.",
             Roles =
             [
-                Role(1, "Taunter 1 (0s)", "ArchPaladin", "Scroll of Enrage", 15),
-                Role(2, "Taunter 2 (5s)", "StoneCrusher", "Scroll of Enrage", 15),
+                Role(1, "Taunter 1 (0s)", "Verus DoomKnight", "Scroll of Enrage", 15),
+                Role(2, "Taunter 2 (5s)", "ArchPaladin", "Scroll of Enrage", 15),
                 Role(3, "Support / Buff", "Lord of Order", "Fate Tonic", 5),
-                Role(4, "Main DPS", "Legion Revenant", "Potent Malevolence Elixir", 5)
+                Role(4, "Burst DPS", "King's Echo", "Potent Malevolence Elixir", 5)
             ]
         },
         new ArmyCompPreset
@@ -139,10 +139,10 @@ public static class ArmyCompCatalog
             Notes = "Prioritas otomatis Defense Drone -> Attack Drone -> Boss + Auto-Enhancement.",
             Roles =
             [
-                Role(1, "AOE / Decay", "Legion Revenant", "Potent Malevolence Elixir", 5),
+                Role(1, "Drone Shred / DPS", "Verus DoomKnight", "Potent Battle Elixir", 5),
                 Role(2, "Support / Buff", "Lord of Order", "Fate Tonic", 5),
-                Role(3, "Heal / Seal", "ArchPaladin", "Potent Battle Elixir", 5),
-                Role(4, "Burst DPS", "Void Highlord", "Potent Battle Elixir", 5)
+                Role(3, "Haste / Mana Buff", "StoneCrusher", "Sage Tonic", 5),
+                Role(4, "Burst DPS", "King's Echo", "Potent Malevolence Elixir", 5)
             ]
         },
         new ArmyCompPreset
@@ -156,7 +156,7 @@ public static class ArmyCompCatalog
             Roles =
             [
                 Role(1, "Boss Taunt 1", "ArchPaladin", "Scroll of Enrage", 20),
-                Role(2, "Ball 1 Taunter", "StoneCrusher", "Scroll of Enrage", 20),
+                Role(2, "Ball 1 Taunter", "Verus DoomKnight", "Scroll of Enrage", 20),
                 Role(3, "Boss Taunt 2", "Lord of Order", "Scroll of Enrage", 20),
                 Role(4, "Ball 2 / DPS", "King's Echo", "Potent Battle Elixir", 5)
             ]
@@ -190,7 +190,7 @@ public static class ArmyCompCatalog
                 Role(1, "Taunt 1 (0s)", "ArchPaladin", "Scroll of Enrage", 25),
                 Role(2, "Taunt 2 (5s)", "StoneCrusher", "Scroll of Enrage", 25),
                 Role(3, "Primary Decayer", "Verus DoomKnight", "Scroll of Life Steal", 25),
-                Role(4, "Main DPS / Lifesteal", "Void Highlord", "Scroll of Life Steal", 25)
+                Role(4, "Health-Vamp DPS", "King's Echo", "Scroll of Life Steal", 25)
             ]
         },
         new ArmyCompPreset
@@ -203,10 +203,10 @@ public static class ArmyCompCatalog
             Notes = "Fokus Overfiend Blade dulu + 2-Taunt Enrage Loop + Auto-Enhancement.",
             Roles =
             [
-                Role(1, "Loop Taunt 1", "Legion Revenant", "Scroll of Enrage", 30),
-                Role(2, "Loop Taunt 2", "ArchPaladin", "Scroll of Enrage", 30),
-                Role(3, "Support", "Lord of Order", "Fate Tonic", 10),
-                Role(4, "Main DPS", "Chaos Avenger", "Potent Battle Elixir", 10)
+                Role(1, "Loop Taunt 1 (0s)", "Lord of Order", "Scroll of Enrage", 30),
+                Role(2, "Loop Taunt 2 (5s)", "ArchPaladin", "Scroll of Enrage", 30),
+                Role(3, "Blade Shred / Debuff", "Verus DoomKnight", "Potent Battle Elixir", 10),
+                Role(4, "Blade & Boss DPS", "King's Echo", "Potent Malevolence Elixir", 10)
             ]
         },
         new ArmyCompPreset
@@ -216,13 +216,13 @@ public static class ArmyCompCatalog
             Category = "Ultra Boss",
             MapName = "ultradarkon",
             ScriptPath = @"Ultrasv2\UltraDarkonv2.cs",
-            Notes = "2-taunt cycle (LR + SC/CAV) + AP/LOO heals & LightCaster DPS.",
+            Notes = "2-taunt cycle (LoO + VDK) + SC Haste & King's Echo DPS.",
             Roles =
             [
-                Role(1, "Taunt 1", "Legion Revenant", "Scroll of Enrage", 30),
-                Role(2, "Taunt 2 / Support", "StoneCrusher", "Scroll of Enrage", 30),
-                Role(3, "Heal / Seal", "ArchPaladin", "Potent Battle Elixir", 10),
-                Role(4, "Quixotic Support", "Lord of Order", "Fate Tonic", 10)
+                Role(1, "Primary Taunter (0s)", "Lord of Order", "Scroll of Enrage", 30),
+                Role(2, "Secondary Taunter (5s)", "Verus DoomKnight", "Scroll of Enrage", 30),
+                Role(3, "Heal / Haste", "StoneCrusher", "Sage Tonic", 10),
+                Role(4, "Main DPS", "King's Echo", "Potent Malevolence Elixir", 10)
             ]
         },
         new ArmyCompPreset
@@ -235,10 +235,10 @@ public static class ArmyCompCatalog
             Notes = "Kill Executioner -> Bowmaster -> King Drago + 2-Taunt Loop.",
             Roles =
             [
-                Role(1, "Taunt 1 / Debuff", "Legion Revenant", "Scroll of Enrage", 25),
-                Role(2, "Taunt 2 / Seal", "ArchPaladin", "Scroll of Enrage", 25),
+                Role(1, "Primary Taunter", "ArchPaladin", "Scroll of Enrage", 25),
+                Role(2, "Secondary Taunter", "Verus DoomKnight", "Scroll of Enrage", 25),
                 Role(3, "Support", "Lord of Order", "Fate Tonic", 10),
-                Role(4, "Main DPS", "Chaos Avenger", "Potent Battle Elixir", 10)
+                Role(4, "Executioner / Boss DPS", "King's Echo", "Potent Malevolence Elixir", 10)
             ]
         },
         new ArmyCompPreset
@@ -248,13 +248,13 @@ public static class ArmyCompCatalog
             Category = "Ultra Boss",
             MapName = "championdrakath",
             ScriptPath = @"Ultrasv2\ChampionDrakathv2.cs",
-            Notes = "3-Taunter rotasi otomatis setiap kelipatan 2 Juta HP + Fase 2M Burst.",
+            Notes = "3-Taunter rotasi otomatis setiap kelipatan 2 Juta HP + Shaman anti-dodge fase 2M.",
             Roles =
             [
                 Role(1, "Taunter 1 (Primary)", "ArchPaladin", "Scroll of Enrage", 40),
                 Role(2, "Taunter 2 (Support)", "Lord of Order", "Scroll of Enrage", 40),
                 Role(3, "Taunter 3", "StoneCrusher", "Scroll of Enrage", 40),
-                Role(4, "Burst DPS", "Legion Revenant", "Potent Malevolence Elixir", 10)
+                Role(4, "2M Anti-Dodge DPS", "Shaman", "Potent Malevolence Elixir", 10)
             ]
         },
         new ArmyCompPreset
@@ -267,10 +267,10 @@ public static class ArmyCompCatalog
             Notes = "Synchronized Left/Right Crystal smash + Shatter taunt cycle.",
             Roles =
             [
-                Role(1, "Left Crystal T1", "Legion Revenant", "Scroll of Enrage", 25),
+                Role(1, "Left Crystal T1", "StoneCrusher", "Scroll of Enrage", 25),
                 Role(2, "Right Crystal T1", "Lord of Order", "Scroll of Enrage", 25),
                 Role(3, "Left Crystal T2", "ArchPaladin", "Scroll of Enrage", 25),
-                Role(4, "Right Crystal T2 / DPS", "Void Highlord", "Scroll of Enrage", 25)
+                Role(4, "Right Crystal T2", "ArchFiend", "Scroll of Enrage", 25)
             ]
         },
         new ArmyCompPreset

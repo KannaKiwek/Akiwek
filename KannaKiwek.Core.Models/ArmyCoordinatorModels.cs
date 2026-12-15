@@ -279,6 +279,27 @@ public sealed class ArmySharedConfig
     [JsonPropertyName("ActiveUltraPresetId")]
     public string ActiveUltraPresetId { get; set; } = string.Empty;
 
+    [JsonPropertyName("StrictUltraMetaClasses")]
+    public bool StrictUltraMetaClasses { get; set; } = true;
+
+    [JsonPropertyName("UltraClassQueueActive")]
+    public bool UltraClassQueueActive { get; set; }
+
+    [JsonPropertyName("UltraClassQueueIndex")]
+    public int UltraClassQueueIndex { get; set; }
+
+    [JsonPropertyName("UltraClassQueueDispatchedIndex")]
+    public int UltraClassQueueDispatchedIndex { get; set; } = -1;
+
+    [JsonPropertyName("UltraClassSteps")]
+    public List<ArmyUltraClassStep> UltraClassSteps { get; set; } = new();
+
+    [JsonPropertyName("UltraClassParticipantUsernames")]
+    public List<string> UltraClassParticipantUsernames { get; set; } = new();
+
+    [JsonPropertyName("UltraClassExpectedUsernames")]
+    public List<string> UltraClassExpectedUsernames { get; set; } = new();
+
     [JsonPropertyName("StagedQueueActive")]
     public bool StagedQueueActive { get; set; }
 
@@ -338,6 +359,15 @@ public sealed class ArmyStagedChapterStep
 
     [JsonPropertyName("CheckValue")]
     public int CheckValue { get; set; }
+}
+
+public sealed class ArmyUltraClassStep
+{
+    [JsonPropertyName("ClassName")]
+    public string ClassName { get; set; } = string.Empty;
+
+    [JsonPropertyName("ScriptPath")]
+    public string ScriptPath { get; set; } = string.Empty;
 }
 
 public sealed class ArmyCommandEnvelope

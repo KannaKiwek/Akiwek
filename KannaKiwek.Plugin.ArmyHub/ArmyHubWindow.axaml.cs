@@ -729,6 +729,8 @@ public partial class ArmyHubWindow : Window
         cfg.StagedChapters.Clear();
         cfg.StagedParticipantUsernames.Clear();
         cfg.StagedExpectedUsernames.Clear();
+        cfg.UltraClassQueueActive = false;
+        cfg.UltraClassQueueDispatchedIndex = -1;
         cfg.CarrySupportEnabled = false;
         cfg.CarryTargetUsernames.Clear();
         cfg.CarryActiveFocusUsername = string.Empty;
@@ -874,7 +876,8 @@ public partial class ArmyHubWindow : Window
         }
 
         ArmyMemberTelemetry? prefLeader = ResolveLeader();
-        var (assignments, ready, missing) = UltraF2pTactician.AutoAssignF2pSquad(preset, playing, prefLeader?.Username);
+        bool strictMeta = StrictMetaClassCheck?.IsChecked != false;
+        var (assignments, ready, missing) = UltraF2pTactician.AutoAssignF2pSquad(preset, playing, prefLeader?.Username, strictMeta);
         _compRoleRows.Clear();
         foreach (ArmyRoleAssignment a in assignments)
             _compRoleRows.Add(new CompRoleRow(a));
@@ -957,6 +960,57 @@ public partial class ArmyHubWindow : Window
 
         List<ArmyMemberTelemetry> helpers = playing.Where(m => !queuedPids.Contains(m.Pid)).ToList();
         LaunchHeroFarmQueue(jobs, helpers);
+    }
+
+    private void FarmAllMandatoryUltraClasses_Click(object? sender, RoutedEventArgs e)
+    {
+        List<ArmyMemberTelemetry> playing = _latestMembers.Where(m => m.Playing).ToList();
+        if (playing.Count == 0)
+        {
+            SetStatus("Belum ada akun in-game.");
+            return;
+        }
+
+        List<ArmyUltraClassStep> steps = UltraF2pTactician.BuildMandatoryUltraClassSteps();
+        if (steps.Count == 0)
+        {
+            SetStatus("Script farming class wajib Ultra tidak ditemukan di folder Scripts.");
+            return;
+        }
+
+        ArmyMemberTelemetry leader = ResolveLeader() ?? playing[0];
+        if (playing.Count >= 2)
+        {
+            string inviteTargets = string.Join(",", playing.Where(m => m.Pid != leader.Pid).Select(m => m.Username));
+            if (!string.IsNullOrWhiteSpace(inviteTargets))
+                _coordinator.SendTargetedCommand(leader.Pid, "PartyInvite", new Dictionary<string, string> { ["targets"] = inviteTargets });
+        }
+
+        ArmySharedConfig cfg = _coordinator.LoadConfig();
+        cfg.LeaderUsername = leader.Username;
+        cfg.ActiveUltraSquadUsernames.Clear();
+        cfg.ActiveUltraPresetId = string.Empty;
+        cfg.RoomGuardEnabled = false;
+        SyncRoomGuardCheckboxUi(false);
+        cfg.StagedQueueActive = false;
+        cfg.CarrySupportEnabled = true;
+        cfg.CarryFocusOneTargetAtATime = CarryFocusOneCheck?.IsChecked != false;
+        cfg.UltraClassQueueActive = true;
+        cfg.UltraClassQueueIndex = 0;
+        cfg.UltraClassQueueDispatchedIndex = -1;
+        cfg.UltraClassSteps = steps;
+        cfg.UltraClassParticipantUsernames = playing.Select(m => m.Username).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        cfg.UltraClassExpectedUsernames = playing.Select(m => m.Username).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        foreach (ArmyUltraClassStep st in steps)
+        {
+            if (!cfg.ExtraTrackedItems.Contains(st.ClassName, StringComparer.OrdinalIgnoreCase))
+                cfg.ExtraTrackedItems.Add(st.ClassName);
+        }
+        _coordinator.SaveConfig(cfg);
+
+        string msg = $"Wajib Semua Class Ultra aktif untuk {playing.Count} akun ({steps.Count} class bertahap + Auto Carry)!";
+        _coordinator.AppendActivityLog($"[Wajib Class Ultra] {msg}");
+        SetStatus(msg);
     }
 
     private void LaunchHeroFarmQueue(
@@ -1166,6 +1220,7 @@ public partial class ArmyHubWindow : Window
 
         UltraTacticMeta? tactic = UltraF2pTactician.GetTacticMeta(preset.Id);
         ArmyMemberTelemetry? preferredLeader = ResolveLeader();
+        bool strictMeta = StrictMetaClassCheck?.IsChecked != false;
         List<ArmyRoleAssignment> assignments;
         if (explicitRoles != null && explicitRoles.Count > 0)
         {
@@ -1180,14 +1235,14 @@ public partial class ArmyHubWindow : Window
                     .ToList();
                 if (nonEmptyClasses.Count != nonEmptyClasses.Distinct(StringComparer.OrdinalIgnoreCase).Count())
                 {
-                    var (dedupAssigned, _, _) = UltraF2pTactician.AutoAssignF2pSquad(preset, playing, preferredLeader?.Username);
+                    var (dedupAssigned, _, _) = UltraF2pTactician.AutoAssignF2pSquad(preset, playing, preferredLeader?.Username, strictMeta);
                     assignments = dedupAssigned;
                 }
             }
         }
         else
         {
-            var (autoAssigned, _, _) = UltraF2pTactician.AutoAssignF2pSquad(preset, playing, preferredLeader?.Username);
+            var (autoAssigned, _, _) = UltraF2pTactician.AutoAssignF2pSquad(preset, playing, preferredLeader?.Username, strictMeta);
             assignments = autoAssigned;
 
             if (string.Equals(GetSelectedPreset()?.Id, preset.Id, StringComparison.OrdinalIgnoreCase))
@@ -1286,6 +1341,8 @@ public partial class ArmyHubWindow : Window
         cfg.StagedChapters.Clear();
         cfg.StagedParticipantUsernames.Clear();
         cfg.StagedExpectedUsernames.Clear();
+        cfg.UltraClassQueueActive = false;
+        cfg.UltraClassQueueDispatchedIndex = -1;
         cfg.CarrySupportEnabled = false;
         cfg.CarryTargetUsernames.Clear();
         cfg.CarryActiveFocusUsername = string.Empty;
