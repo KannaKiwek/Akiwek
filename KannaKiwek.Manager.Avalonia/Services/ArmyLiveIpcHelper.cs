@@ -36,6 +36,11 @@ public static partial class ArmyLiveIpcHelper
     private static readonly TimeSpan StaleThreshold = TimeSpan.FromSeconds(75);
     private static readonly Mutex _configMutex = new(false, @"Local\KannaKiwek.ArmyCoordinator.ConfigLock");
 
+    static ArmyLiveIpcHelper()
+    {
+        _ = System.Threading.Tasks.Task.Run(Skua.Core.Services.ArmyCoordinatorService.CleanupStaleRuntimeFiles);
+    }
+
     private static readonly object _questLookupLock = new();
     private static Dictionary<int, (int Slot, int Value)>? _questLookup;
     private static readonly object _advancedSkillModesLock = new();

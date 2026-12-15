@@ -108,7 +108,9 @@
                     <Button Classes="skua-button small" Height="26" Padding="8,0" Margin="0,0,5,4" Content="Invite Party" Command="{Binding InviteAllPartyNowCommand}" />
                     <Button Classes="skua-button small" Height="26" Padding="8,0" Margin="0,0,5,4" Content="Kumpul Leader" Command="{Binding GatherToLeaderNowCommand}" />
                     <Button Classes="skua-button small" Height="26" Padding="8,0" Margin="0,0,5,4" Content="Auto Class+Enh" Command="{Binding SmartEnhanceAllNowCommand}" />
-                    <Button Classes="skua-button small" Height="26" Padding="8,0" Margin="0,0,0,4" Content="Yulgar Private" Command="{Binding ParkYulgarPrivateNowCommand}" />
+                    <Button Classes="skua-button small" Height="26" Padding="8,0" Margin="0,0,5,4" Content="Yulgar Private" Command="{Binding ParkYulgarPrivateNowCommand}" />
+                    <Button Classes="skua-button small" Height="26" Padding="8,0" Margin="0,0,5,4" Content="Headless ON/OFF" Command="{Binding ToggleHeadlessAllNowCommand}" ToolTip.Tip="Aktifkan/matikan Headless Mode di seluruh tab KannaKiwek untuk hemat CPU/GPU" />
+                    <Button Classes="skua-button small" Height="26" Padding="8,0" Margin="0,0,0,4" Content="Trim RAM" Command="{Binding TrimRamAllNowCommand}" ToolTip.Tip="Bersihkan working-set RAM di seluruh tab aktif + Manager" />
                 </WrapPanel>
             </StackPanel>
         </Border>
@@ -175,9 +177,12 @@
         </Border>
 
         <!-- SECTION 3: Supervisor Event Log -->
-        <Border Grid.Row="2" Classes="card" Padding="10,6" MaxHeight="104">
+        <Border Grid.Row="2" Classes="card" Padding="10,6" MaxHeight="108">
             <Grid RowDefinitions="Auto,*">
-                <TextBlock Grid.Row="0" Classes="section-label" Text="SUPERVISOR &amp; MISSION LOG" Margin="0,0,0,4" />
+                <Grid Grid.Row="0" ColumnDefinitions="*,Auto" Margin="0,0,0,4">
+                    <TextBlock Grid.Column="0" Classes="section-label" Text="SUPERVISOR &amp; MISSION LOG" VerticalAlignment="Center" />
+                    <Button Grid.Column="1" Classes="skua-button small" Height="22" Padding="8,0" Content="Copy Log" Click="CopyWatchdogLogs_Click" />
+                </Grid>
                 <ListBox Grid.Row="1" ItemsSource="{Binding WatchdogLogs}" Background="Transparent" BorderThickness="0">
                     <ListBox.ItemTemplate>
                         <DataTemplate>

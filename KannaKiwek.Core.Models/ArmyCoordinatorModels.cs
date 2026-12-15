@@ -143,6 +143,9 @@ public sealed class ArmyMemberTelemetry
 
     [JsonPropertyName("ActivityUpdatedUtc")]
     public DateTime ActivityUpdatedUtc { get; set; }
+
+    [JsonPropertyName("HeadlessMode")]
+    public bool HeadlessMode { get; set; }
 }
 
 public sealed class ArmySharedConfig

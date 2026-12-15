@@ -28,4 +28,21 @@ public partial class ProgressionRecapUserControl : UserControl
         }
         catch { }
     }
+
+    private async void CopyLiveLog_Click(object? sender, RoutedEventArgs e)
+    {
+        if (DataContext is not ProgressionRecapViewModel vm)
+            return;
+
+        try
+        {
+            IClipboard? clipboard = TopLevel.GetTopLevel(this)?.Clipboard;
+            if (clipboard != null)
+            {
+                await clipboard.SetTextAsync(vm.BuildClipboardLiveLogReport());
+                vm.RoadmapActionStatus = "Log aktivitas live berhasil disalin ke clipboard!";
+            }
+        }
+        catch { }
+    }
 }

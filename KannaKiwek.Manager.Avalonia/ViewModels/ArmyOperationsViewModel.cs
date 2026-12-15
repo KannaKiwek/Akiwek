@@ -502,6 +502,39 @@ public sealed partial class ArmyOperationsViewModel : BotControlViewModelBase, I
         LogWatchdog(ok);
     }
 
+    [RelayCommand]
+    public void ToggleHeadlessAllNow()
+    {
+        List<ArmyMemberTelemetry> live = ArmyLiveIpcHelper.ReadLiveMembers().Where(m => m.Playing).ToList();
+        bool turnOn = live.Count == 0 || !live.All(m => m.HeadlessMode);
+        ArmyLiveIpcHelper.SendBroadcastCommand("SetHeadlessMode", new Dictionary<string, string>
+        {
+            ["mode"] = turnOn ? "true" : "false"
+        });
+        string msg = turnOn
+            ? $"[Headless] Mengaktifkan Headless Mode di semua tab aktif ({live.Count} tab) — pantau live via Roadmap!"
+            : $"[Headless] Mematikan Headless Mode (layar game aktif kembali di {live.Count} tab).";
+        MissionStatusText = msg;
+        LogWatchdog(msg);
+    }
+
+    [RelayCommand]
+    public void TrimRamAllNow()
+    {
+        ArmyLiveIpcHelper.SendBroadcastCommand("TrimMemoryNow");
+        try { Skua.Core.Utils.MemoryUtils.TrimWorkingSet(false); } catch { }
+        string msg = "[RAM] Perintah Trim RAM dikirim ke seluruh tab KannaKiwek + Manager.";
+        MissionStatusText = msg;
+        LogWatchdog(msg);
+    }
+
+    public string BuildWatchdogLogClipboardText()
+    {
+        return WatchdogLogs.Count > 0
+            ? string.Join(Environment.NewLine, WatchdogLogs)
+            : "Belum ada log supervisor.";
+    }
+
     [ObservableProperty]
     private bool _missionUseTabbedHost = true;
 
@@ -2096,7 +2129,9 @@ public sealed partial class ArmyOperationsViewModel : BotControlViewModelBase, I
             if (tel != null && !string.IsNullOrWhiteSpace(tel.LoadedScriptPath))
                 row.LastKnownScriptPath = tel.LoadedScriptPath;
 
-            string statusText = exited ? "Exited" : (tel?.Status ?? "Starting");
+            string statusText = exited
+                ? "Exited"
+                : (tel?.HeadlessMode == true ? $"{(tel.Status ?? "Live")} [H]" : (tel?.Status ?? "Starting"));
             string serverText = !string.IsNullOrWhiteSpace(tel?.ServerName) ? tel!.ServerName : row.TargetServer;
             string scriptLabel = !string.IsNullOrWhiteSpace(tel?.LoadedScriptName)
                 ? tel!.LoadedScriptName

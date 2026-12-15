@@ -185,15 +185,28 @@ public class ScriptWatchdogService : IScriptWatchdogService, IDisposable
         }
     }
 
+    private static readonly HashSet<string> UltraMaps = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "ultraezrajal", "ultrawarden", "ultraengineer", "ultratyndarius",
+        "championdrakath", "ultradage", "ultranulgath", "ultradarkon",
+        "ultradrago", "ultraspeaker", "ultragramiel", "astralshrine", "flameusurper"
+    };
+
     // One action result: {cInf: "p:<uid>", iRes: 1, a: [{tInf: "m:<id>", hp: <damage>}, ...]}. Negative hp is a heal.
+    // Count BOTH damage on monsters AND active heals/buffs cast by this player so support/healer classes (LoO/SC/AP) never false-stall.
     private static bool IsOwnHitOnMonster(JObject result, string me)
     {
-        if ((string?)result["cInf"] != me || (int?)result["iRes"] != 1 || result["a"] is not JArray targets)
+        if ((string?)result["cInf"] != me || (int?)result["iRes"] != 1 || result["a"] is not JArray targets || targets.Count == 0)
             return false;
 
         foreach (JToken target in targets)
         {
-            if (target is JObject t && ((string?)t["tInf"])?.StartsWith("m:", StringComparison.Ordinal) == true && (double?)t["hp"] > 0)
+            if (target is not JObject t)
+                continue;
+            string? tInf = (string?)t["tInf"];
+            if (tInf?.StartsWith("m:", StringComparison.Ordinal) == true && (double?)t["hp"] > 0)
+                return true;
+            if (tInf?.StartsWith("p:", StringComparison.Ordinal) == true)
                 return true;
         }
 
@@ -361,6 +374,13 @@ public class ScriptWatchdogService : IScriptWatchdogService, IDisposable
     {
         if (!TryEnterTier(2, lastProgress))
             return;
+
+        if (Player.InCombat && UltraMaps.Contains(Map.Name ?? string.Empty))
+        {
+            _logger.ScriptLog($"[Watchdog] Skipping Tier 2 Map.Reload() during active Ultra Boss combat in '{Map.Name}' to preserve squad room sync.");
+            return;
+        }
+
         _logger.ScriptLog($"[Watchdog] Still stalled after {elapsedSeconds:F0}s. Executing Tier 2 rescue (Reloading Map {Map.Name})...");
         _diagnostics.RecordEvent("Watchdog", "Tier2_RoomRefresh", elapsedSeconds, "seconds");
 

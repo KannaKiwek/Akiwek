@@ -1,3 +1,21 @@
+# KannaKiwek v2.4.0
+
+## What's New in 2.4.0
+
+### Hybrid Rust Core v1.2.0 & Zero-Disk SharedMemory v3
+- **512 KB Shared-Memory Config Bus (`Local\KannaKiwek.RustArmyBus.v3`)**: Expanded SHM config buffer from 64 KB to 512 KB (`MAX_MEMBER_JSON` 32 KB, `MAX_TARGET_CMD_JSON` 64 KB) so full 383-chapter "All Stories" queues and multi-script Daily Matrix playlists never overflow or serve stale SHM data.
+- **Instant Telemetry & Runtime File Housekeeping**: Immediate Rust SHM telemetry removal on tab close + automatic startup cleanup of stale `army_live` `*.tmp` and dead-PID `pid_*.json` / `cmd_pid_*.json` artifacts.
+
+### Headless Mode Live Dashboard & Remote Controls
+- **1-Click Remote `Headless ON/OFF` & `Trim RAM` from Manager**: Toggle Headless Mode and trigger working-set RAM trimming across all live client tabs directly from Manager (`F2P Roadmap Planner` and `Army Ops`) without opening individual tabs.
+- **Dedicated `LIVE AKTIVITAS / MAP` Column & Smart ETA in `F2P Roadmap Planner`**: Real-time 2.5s flicker-free in-place updates showing `[HEADLESS]` status badges, live monster/HP/carry actions, map/cell/class, live `TempInv` & `ItemBought` drops (`Exalted Node`, `Shard`, `Relic`, `Forgemetal`), multi-tier `Exalted Apotheosis` weapon tracking (`Alpha → Omega → Ultima → Penultima/Unity`), live farming speed/ETA (`+X/j • ETA`), and a live activity log feed with 1-click **Copy Log**.
+
+### Ultra Boss Meta, Mandatory 9-Class Queue & Party Stability
+- **Strict Best-For-Ultra Meta Mode & Mandatory 9-Class All-Account Roster**: Enforces #1 meta Ultra compositions with automatic missing-hero farm + Carry, plus a 1-click sequential 9-class F2P Ultra roster queue (`Wajib Semua Class Ultra (+Carry)`).
+- **Sticky Party Leader & Anti-Disband Protection**: Separated in-game `LoggedIn` state from `Alive` so Leader combat deaths/respawns never trigger false "Offline" fallback disband-reinvite loops, backed by unified `ResolveEffectiveLeader(...)`, pre-command SHM heartbeats, and 2-check wrong-party hysteresis.
+- **Respawn-Safe IPC Commands & Healer-Safe Script Watchdog**: `ApplyRole`, `JoinRoom`, `GatherToLeader`, `SmartEnhanceNow`, and `PreparePreQuestLoadoutAndRoom` wait up to 12s for respawn instead of dropping commands during death; `ScriptWatchdogService` now counts healer/buffer actions as progress and skips destructive `Map.Reload()` during active Ultra Boss combat.
+- **Smart Process Watchdog & Full 13-Server Parity**: Distinguishes intentional user closes (`X` window, tab close, Launcher `Stop`, Manager `ExitAll`/`TrayExit`) from genuine crashes, eliminates `skua_global_playlist.json` multi-tab races via per-PID `RunScriptPlaylist` IPC, and aligns all 13 AQW servers (`Yokai (SEA)`, `Twig`, `Alteon`, `Sepulchure`, etc.) across Manager.
+
 # KannaKiwek v2.3.0
 
 ## What's New in 2.3.0

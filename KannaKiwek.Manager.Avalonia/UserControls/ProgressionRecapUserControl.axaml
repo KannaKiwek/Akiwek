@@ -37,7 +37,11 @@
                             <TextBlock Grid.Column="0" Text="{Binding RoadmapSummaryText}" FontSize="11.5" FontWeight="SemiBold" Foreground="#7CF2C5" />
                             <TextBlock Grid.Column="1" Text="{Binding RoadmapActionStatus}" FontSize="11" Foreground="#FFD54F" />
                         </Grid>
-                        <TextBlock Text="{Binding LiveOnlineSummaryText}" FontSize="10.5" Foreground="#67E8F9" />
+                        <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="6">
+                            <TextBlock Grid.Column="0" Text="{Binding LiveOnlineSummaryText}" FontSize="10.5" Foreground="#67E8F9" VerticalAlignment="Center" />
+                            <Button Grid.Column="1" Classes="skua-button small" Height="24" Padding="8,0" Content="Headless ON/OFF" Command="{Binding ToggleHeadlessAllCommand}" ToolTip.Tip="Aktifkan/matikan Headless Mode di seluruh tab aktif tanpa membuka jendela game" />
+                            <Button Grid.Column="2" Classes="skua-button small" Height="24" Padding="8,0" Content="Trim RAM" Command="{Binding TrimRamAllCommand}" ToolTip.Tip="Trim working-set RAM di seluruh tab aktif + Manager" />
+                        </Grid>
                     </StackPanel>
                 </Border>
 
@@ -88,7 +92,10 @@
 
                 <Border Grid.Row="2" Classes="card" Padding="10,7">
                     <StackPanel Spacing="3">
-                        <TextBlock Classes="section-label" Text="LOG AKTIVITAS LIVE TERBARU (HEADLESS FEED)" FontSize="9.5" />
+                        <Grid ColumnDefinitions="*,Auto">
+                            <TextBlock Grid.Column="0" Classes="section-label" Text="LOG AKTIVITAS LIVE TERBARU (HEADLESS FEED)" FontSize="9.5" VerticalAlignment="Center" />
+                            <Button Grid.Column="1" Classes="skua-button small" Height="22" Padding="8,0" Content="Copy Live Log" Click="CopyLiveLog_Click" />
+                        </Grid>
                         <TextBlock Text="{Binding LatestActivityFeedText}" FontSize="10.5" Foreground="#CBD5E1" TextWrapping="Wrap" />
                     </StackPanel>
                 </Border>

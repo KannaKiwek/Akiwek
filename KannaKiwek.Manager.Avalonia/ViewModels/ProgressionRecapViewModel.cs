@@ -367,6 +367,28 @@ public sealed partial class ProgressionRecapViewModel : BotControlViewModelBase,
         RoadmapActionStatus = $"Step '{step.Name}' ({added} akun) ditambahkan ke tab Army Queue!";
     }
 
+    [RelayCommand]
+    private void ToggleHeadlessAll()
+    {
+        _armyOps.ToggleHeadlessAllNow();
+        RoadmapActionStatus = _armyOps.MissionStatusText;
+    }
+
+    [RelayCommand]
+    private void TrimRamAll()
+    {
+        _armyOps.TrimRamAllNow();
+        RoadmapActionStatus = _armyOps.MissionStatusText;
+    }
+
+    public string BuildClipboardLiveLogReport()
+    {
+        List<string> logs = ArmyLiveIpcHelper.ReadActivityLog();
+        return logs.Count > 0
+            ? string.Join(Environment.NewLine, logs)
+            : "Belum ada log aktivitas live tercatat.";
+    }
+
     public string BuildClipboardRecapReport()
     {
         StringBuilder sb = new();
@@ -406,14 +428,33 @@ public sealed partial class ProgressionRecapViewModel : BotControlViewModelBase,
                 allUsers.Add(a.Username);
         }
 
+        double elapsedHours = Math.Max((DateTime.UtcNow - _baseline.StartedUtc).TotalHours, 1.0 / 60.0);
+
         List<RoadmapAccountRow> rows = [];
         foreach (string user in allUsers)
         {
             snapByUser.TryGetValue(user, out AccountVaultSnapshot? snap);
             liveByUser.TryGetValue(user, out ArmyMemberTelemetry? tel);
+            _baseline.Accounts.TryGetValue(user, out SessionAccountBaseline? baseAcc);
 
             int level = Math.Max(snap?.Level ?? 0, tel?.Level ?? 0);
             var (liveBadge, liveBg, liveFg, liveAct, liveMeta) = BuildLiveTelemetryColumn(tel);
+
+            string FormatEtaSuffix(string itemName, int haveQty, int targetQty)
+            {
+                if (haveQty >= targetQty || baseAcc == null)
+                    return string.Empty;
+                baseAcc.ItemQuantities.TryGetValue(itemName, out int baseQty);
+                int gained = haveQty - baseQty;
+                if (gained <= 0)
+                    return string.Empty;
+                double perHr = gained / elapsedHours;
+                if (perHr < 0.2)
+                    return string.Empty;
+                double etaHrs = (targetQty - haveQty) / perHr;
+                string etaStr = etaHrs < 1.0 ? $"{Math.Max(1, (int)Math.Round(etaHrs * 60))}m" : $"{etaHrs:F1}j";
+                return $" (+{perHr:F0}/j • ~{etaStr})";
+            }
 
             int GetQty(string itemName)
             {
@@ -576,8 +617,8 @@ public sealed partial class ProgressionRecapViewModel : BotControlViewModelBase,
                     List<string> summaryLines =
                     [
                         $"Tier Weapon: Apostate T{apostateTier}/4 ({apostateName}) • Thaum T{thaumTier}/4 ({thaumName})",
-                        $"Drop Live: Node {node}/300 • Shard {shard} • Relic {relic} • Metal {metal}",
-                        $"Insignia: Ezr {ezr}/24 • Wrd {wrd}/24 • Eng {eng}/16"
+                        $"Drop Live: Node {node}/300{FormatEtaSuffix("Exalted Node", node, 300)} • Shard {shard} • Relic {relic} • Metal {metal}",
+                        $"Insignia: Ezr {ezr}/24{FormatEtaSuffix("Ezrajal Insignia", ezr, 24)} • Wrd {wrd}/24{FormatEtaSuffix("Warden Insignia", wrd, 24)} • Eng {eng}/16{FormatEtaSuffix("Engineer Insignia", eng, 16)}"
                     ];
 
                     string statusBadge = apostateTier == 4 && thaumTier == 4
@@ -646,7 +687,7 @@ public sealed partial class ProgressionRecapViewModel : BotControlViewModelBase,
                         int have = GetQty(req.ItemName);
                         totalPct += Math.Clamp((double)have / Math.Max(1, req.TargetQty), 0, 1);
                         if (have < req.TargetQty)
-                            notes.Add($"{req.ItemName} {have:N0}/{req.TargetQty:N0}");
+                            notes.Add($"{req.ItemName} {have:N0}/{req.TargetQty:N0}{FormatEtaSuffix(req.ItemName, have, req.TargetQty)}");
                     }
 
                     int pct = parts > 0 ? Math.Clamp((int)Math.Round((totalPct / parts) * 95), 0, 95) : 0;
@@ -684,9 +725,11 @@ public sealed partial class ProgressionRecapViewModel : BotControlViewModelBase,
         int readyCount = ordered.Count(r => r.IsReady);
         int missingCount = ordered.Count - readyCount;
         int onlineCount = liveByUser.Values.Count(m => m.Playing);
+        int headlessCount = liveByUser.Values.Count(m => m.Playing && m.HeadlessMode);
         string activeServer = liveByUser.Values.FirstOrDefault(m => m.Playing && !string.IsNullOrWhiteSpace(m.ServerName))?.ServerName ?? "-";
         RoadmapSummaryText = $"{readyCount}/{ordered.Count} akun siap • {missingCount} akun perlu farm '{SelectedGoal.Name}'";
-        LiveOnlineSummaryText = $"LIVE HEADLESS MONITOR: {onlineCount}/{ordered.Count} akun online ({activeServer}) • Update otomatis tiap 2.5d ({DateTime.Now:HH:mm:ss})";
+        string headlessTag = headlessCount > 0 ? $" ({headlessCount} Headless)" : string.Empty;
+        LiveOnlineSummaryText = $"LIVE HEADLESS MONITOR: {onlineCount}/{ordered.Count} akun online{headlessTag} di {activeServer} • Auto-refresh 2.5d ({DateTime.Now:HH:mm:ss})";
 
         List<string> recentLogs = ArmyLiveIpcHelper.ReadActivityLog();
         LatestActivityFeedText = recentLogs.Count > 0
@@ -732,9 +775,10 @@ public sealed partial class ProgressionRecapViewModel : BotControlViewModelBase,
         string cellText = string.IsNullOrWhiteSpace(tel.Cell) ? string.Empty : $" [{tel.Cell}]";
         string clsText = string.IsNullOrWhiteSpace(tel.ClassName) ? string.Empty : $" • {tel.ClassName}";
         string srvText = string.IsNullOrWhiteSpace(tel.ServerName) ? string.Empty : $" • {tel.ServerName}";
+        string headlessPrefix = tel.HeadlessMode ? "[HEADLESS] " : string.Empty;
         string meta = string.IsNullOrWhiteSpace(mapText)
-            ? $"{tel.ClassName}{srvText}".Trim(' ', '•')
-            : $"/{mapText}{cellText}{clsText}{srvText}";
+            ? $"{headlessPrefix}{tel.ClassName}{srvText}".Trim(' ', '•')
+            : $"{headlessPrefix}/{mapText}{cellText}{clsText}{srvText}";
 
         string activity = !string.IsNullOrWhiteSpace(tel.CurrentActivity)
             ? tel.CurrentActivity

@@ -352,7 +352,79 @@ public sealed class ArmyCoordinatorService : IArmyCoordinatorService
 
             _isRunning = true;
             _cts = new CancellationTokenSource();
+            _ = Task.Run(CleanupStaleRuntimeFiles);
             _loopTask = Task.Run(() => LoopAsync(_cts.Token));
+        }
+    }
+
+    public static void CleanupStaleRuntimeFiles()
+    {
+        try
+        {
+            DateTime tmpCutoff = DateTime.UtcNow.AddMinutes(-5);
+            if (Directory.Exists(LiveDir))
+            {
+                foreach (string file in Directory.EnumerateFiles(LiveDir))
+                {
+                    try
+                    {
+                        string name = Path.GetFileName(file);
+                        if (name.EndsWith(".tmp", StringComparison.OrdinalIgnoreCase))
+                        {
+                            if (File.GetLastWriteTimeUtc(file) < tmpCutoff)
+                                File.Delete(file);
+                            continue;
+                        }
+
+                        int parsedPid = 0;
+                        if (name.StartsWith("pid_", StringComparison.OrdinalIgnoreCase) && name.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
+                            int.TryParse(name.Substring(4, name.Length - 9), out parsedPid);
+                        else if (name.StartsWith("cmd_pid_", StringComparison.OrdinalIgnoreCase) && name.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
+                            int.TryParse(name.Substring(8, name.Length - 13), out parsedPid);
+
+                        if (parsedPid > 0 && parsedPid != Environment.ProcessId && !IsOsProcessAlive(parsedPid))
+                            File.Delete(file);
+                    }
+                    catch { }
+                }
+            }
+
+            string tabsDir = Path.Combine(Path.GetTempPath(), "VibeSkuaTabs");
+            if (Directory.Exists(tabsDir))
+            {
+                foreach (string file in Directory.EnumerateFiles(tabsDir))
+                {
+                    try
+                    {
+                        string name = Path.GetFileName(file);
+                        if (name.EndsWith(".tmp", StringComparison.OrdinalIgnoreCase))
+                        {
+                            if (File.GetLastWriteTimeUtc(file) < tmpCutoff)
+                                File.Delete(file);
+                            continue;
+                        }
+
+                        int dotIdx = name.IndexOf('.');
+                        if (dotIdx > 0 && int.TryParse(name[..dotIdx], out int pid) && pid > 0 && pid != Environment.ProcessId && !IsOsProcessAlive(pid))
+                            File.Delete(file);
+                    }
+                    catch { }
+                }
+            }
+        }
+        catch { }
+    }
+
+    private static bool IsOsProcessAlive(int pid)
+    {
+        try
+        {
+            using Process p = Process.GetProcessById(pid);
+            return !p.HasExited;
+        }
+        catch
+        {
+            return false;
         }
     }
 
@@ -2373,6 +2445,8 @@ public sealed class ArmyCoordinatorService : IArmyCoordinatorService
 
         long ramMb = 0;
         try { ramMb = Process.GetCurrentProcess().WorkingSet64 / (1024 * 1024); } catch { }
+        bool headlessMode = false;
+        try { headlessMode = bot.Options.HeadlessMode; } catch { }
 
         bool isBusy;
         string currentActivity;
@@ -2490,7 +2564,8 @@ public sealed class ArmyCoordinatorService : IArmyCoordinatorService
             OwnedKeyItems = [.. _cachedOwnedItems],
             IsBusy = isBusy,
             CurrentActivity = currentActivity,
-            ActivityUpdatedUtc = cmdBusy ? _activeCommandUpdatedUtc : DateTime.UtcNow
+            ActivityUpdatedUtc = cmdBusy ? _activeCommandUpdatedUtc : DateTime.UtcNow,
+            HeadlessMode = headlessMode
         };
     }
 
@@ -2680,6 +2755,20 @@ public sealed class ArmyCoordinatorService : IArmyCoordinatorService
         }, token);
     }
 
+    private static async Task<bool> WaitUntilAliveInGameAsync(IScriptInterface bot, CancellationToken token, int maxWaitMs = 12000)
+    {
+        if (!IsPlayerInGame(bot))
+            return false;
+
+        int waited = 0;
+        while (!token.IsCancellationRequested && IsPlayerInGame(bot) && !bot.Player.Alive && waited < maxWaitMs)
+        {
+            await Task.Delay(400, token);
+            waited += 400;
+        }
+        return IsPlayerInGame(bot) && bot.Player.Alive;
+    }
+
     private async Task ExecuteCommandAsync(IScriptInterface bot, ArmyCommandEnvelope cmd, CancellationToken token)
     {
         string action = cmd.Action;
@@ -2704,7 +2793,7 @@ public sealed class ArmyCoordinatorService : IArmyCoordinatorService
                     string cell = p.GetValueOrDefault("cell", "Enter");
                     string pad = p.GetValueOrDefault("pad", "Spawn");
                     string targetUser = p.GetValueOrDefault("username", string.Empty);
-                    if (!string.IsNullOrWhiteSpace(map) && bot.Player.Playing)
+                    if (!string.IsNullOrWhiteSpace(map) && await WaitUntilAliveInGameAsync(bot, token))
                     {
                         string dest = string.Equals(map, "house", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(targetUser)
                             ? $"house ({targetUser})"
@@ -2719,8 +2808,8 @@ public sealed class ArmyCoordinatorService : IArmyCoordinatorService
                 {
                     string leader = p.GetValueOrDefault("username", string.Empty);
                     if (!string.IsNullOrWhiteSpace(leader)
-                        && bot.Player.Playing
-                        && !string.Equals(bot.Player.Username, leader, StringComparison.OrdinalIgnoreCase))
+                        && !string.Equals(bot.Player.Username, leader, StringComparison.OrdinalIgnoreCase)
+                        && await WaitUntilAliveInGameAsync(bot, token))
                     {
                         SetCommandActivity($"Goto ke {leader}...");
                         AppendActivityLog($"[{user}] Goto ke {leader}...");
@@ -2831,7 +2920,7 @@ public sealed class ArmyCoordinatorService : IArmyCoordinatorService
                 }
                 case "ApplyRole":
                 {
-                    if (!bot.Player.Playing)
+                    if (!await WaitUntilAliveInGameAsync(bot, token))
                         break;
                     string roleName = p.GetValueOrDefault("role", string.Empty);
                     string className = p.GetValueOrDefault("className", string.Empty);
@@ -2953,7 +3042,7 @@ public sealed class ArmyCoordinatorService : IArmyCoordinatorService
                 }
                 case "RestAll":
                 {
-                    if (bot.Player.Playing)
+                    if (await WaitUntilAliveInGameAsync(bot, token))
                     {
                         SetCommandActivity("Beristirahat / healing...");
                         bot.Player.Rest(true);
@@ -2971,7 +3060,7 @@ public sealed class ArmyCoordinatorService : IArmyCoordinatorService
                 }
                 case "CoordinatedReset":
                 {
-                    if (!bot.Player.Playing)
+                    if (!await WaitUntilAliveInGameAsync(bot, token))
                         break;
 
                     SetCommandActivity("Coordinated Reset: healing di /battleon...");
@@ -3006,7 +3095,7 @@ public sealed class ArmyCoordinatorService : IArmyCoordinatorService
                 }
                 case "RestockEnrage":
                 {
-                    if (!bot.Player.Playing)
+                    if (!await WaitUntilAliveInGameAsync(bot, token))
                         break;
                     SetCommandActivity("Menuju /spellcraft untuk restock...");
                     AppendActivityLog($"[{user}] Menuju /spellcraft (restock Scroll/Potion)...");
@@ -3016,7 +3105,7 @@ public sealed class ArmyCoordinatorService : IArmyCoordinatorService
                 }
                 case "SmartEnhanceNow":
                 {
-                    if (!bot.Player.Playing)
+                    if (!await WaitUntilAliveInGameAsync(bot, token))
                         break;
                     SetCommandActivity("Menyesuaikan Class & Smart Enhance...");
                     PreparePreQuestLoadoutAndRoom(p.GetValueOrDefault("scriptPath", string.Empty));
@@ -3024,7 +3113,7 @@ public sealed class ArmyCoordinatorService : IArmyCoordinatorService
                 }
                 case "GatherToLeader":
                 {
-                    if (!bot.Player.Playing)
+                    if (!await WaitUntilAliveInGameAsync(bot, token))
                         break;
                     string map = p.GetValueOrDefault("map", string.Empty);
                     int.TryParse(p.GetValueOrDefault("room", "0"), out int room);
@@ -3041,7 +3130,7 @@ public sealed class ArmyCoordinatorService : IArmyCoordinatorService
                 }
                 case "ParkPartySafeRoom":
                 {
-                    if (!bot.Player.Playing)
+                    if (!await WaitUntilAliveInGameAsync(bot, token))
                         break;
                     int.TryParse(p.GetValueOrDefault("room", "0"), out int safeRoom);
                     if (bot.Manager.ScriptRunning)
@@ -3052,6 +3141,34 @@ public sealed class ArmyCoordinatorService : IArmyCoordinatorService
                     AppendActivityLog($"[{user}] Parkir & istirahat di /{dest}.");
                     SafeJoinMap(bot, "yulgar", safeRoom, "Enter", "Spawn");
                     try { bot.Player.Rest(true); } catch { }
+                    break;
+                }
+                case "SetHeadlessMode":
+                {
+                    string mode = p.GetValueOrDefault("mode", "toggle").Trim();
+                    bool newVal = string.Equals(mode, "true", StringComparison.OrdinalIgnoreCase)
+                        ? true
+                        : string.Equals(mode, "false", StringComparison.OrdinalIgnoreCase)
+                            ? false
+                            : !bot.Options.HeadlessMode;
+                    try { bot.Options.HeadlessMode = newVal; } catch { }
+                    AppendActivityLog($"[{user}] Headless Mode {(newVal ? "ON (hemat CPU/GPU)" : "OFF (layar aktif)")}.");
+                    break;
+                }
+                case "TrimMemoryNow":
+                {
+                    try
+                    {
+                        IMemoryGuardService? memGuard = CommunityToolkit.Mvvm.DependencyInjection.Ioc.Default.GetService<IMemoryGuardService>();
+                        bool inUltra = UltraFourManMaps.Contains(bot.Map.Name ?? string.Empty) && bot.Player.InCombat;
+                        if (memGuard != null)
+                            memGuard.TrimNow(aggressive: !inUltra);
+                        else
+                            Skua.Core.Utils.MemoryUtils.TrimWorkingSet(!inUltra);
+                        long afterMb = Process.GetCurrentProcess().WorkingSet64 / (1024 * 1024);
+                        AppendActivityLog($"[{user}] RAM di-trim → {afterMb} MB.");
+                    }
+                    catch { }
                     break;
                 }
             }
@@ -3499,6 +3616,10 @@ public sealed class ArmyCoordinatorService : IArmyCoordinatorService
         try
         {
             IScriptInterface bot = _lazyBot.Value;
+            if (!IsPlayerInGame(bot))
+                return;
+            for (int w = 0; w < 28 && IsPlayerInGame(bot) && !bot.Player.Alive; w++)
+                Thread.Sleep(400);
             if (!bot.Player.Playing || !bot.Flash.IsWorldLoaded)
                 return;
 
