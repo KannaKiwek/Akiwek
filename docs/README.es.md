@@ -3,7 +3,8 @@
 <img src="assets/banner.png" alt="Banner de KannaKiwek" width="100%" />
 
 <p align="center">
-  <a href="https://github.com/KannaKiwek/Akiwek/releases"><img src="https://img.shields.io/badge/Versi%C3%B3n-v2.2.0-f59e0b?style=for-the-badge&logo=github" alt="Versión v2.2.0" /></a>
+  <a href="https://github.com/KannaKiwek/Akiwek/releases"><img src="https://img.shields.io/badge/Versi%C3%B3n-v2.4.0-f59e0b?style=for-the-badge&logo=github" alt="Versión v2.4.0" /></a>
+  <img src="https://img.shields.io/badge/Rust-Hybrid%20Core-dea584?style=for-the-badge&logo=rust" alt="Rust Hybrid Core" />
   <img src="https://img.shields.io/badge/.NET-9.0-7c3aed?style=for-the-badge&logo=dotnet" alt=".NET 9.0" />
   <img src="https://img.shields.io/badge/Avalonia-12-8b5cf6?style=for-the-badge" alt="Avalonia 12" />
   <img src="https://img.shields.io/badge/Plataforma-Windows%20x64-0284c7?style=for-the-badge&logo=windows" alt="Windows x64" />
@@ -64,13 +65,16 @@ Supervisa el avance capítulo a capítulo en sagas y eventos mensuales con filtr
 ## ✨ Características Principales
 
 ### ⚡ Rendimiento Multicliente Ultraligero
+- **Hybrid Rust Core (`kannakiwek_rust.dll`):** Bus IPC Zero-Disk SharedMemory v3 (`512 KB`) y escáner paralelo Rayon para telemetría instantánea entre pestañas.
 - **Caché Roslyn Compartida:** Compilación compartida atómica entre procesos para iniciar scripts en segundos.
-- **Control Automático de Memoria y Ghost Viewport:** Suspende ciclos Flash `WM_PAINT`/`WM_ERASEBKGND` en segundo plano y reduce pestañas inactivas a **1 FPS** tras completar el inicio de sesión.
-- **Reingreso Escalonado y Tolerancia a Fallos:** Turnos escalonados entre pestañas para evitar saturación al reconectar múltiples cuentas.
+- **Control de Memoria, Ghost Viewport y Headless Remoto:** Reduce pestañas inactivas a **1 FPS** y añade controles de 1 clic **Headless ON/OFF** y **Trim RAM** desde el Manager.
+- **Reingreso Escalonado y 13 Servidores AQW:** Soporte completo para los 13 servidores AQW (`Yokai (SEA)`, `Twig`, `Alteon`, `Sepulchure`, etc.).
 - **Host en Pestañas y Vista en Cuadrícula:** Administra, organiza y controla múltiples clientes desde una sola ventana unificada (`Ctrl+Shift+L`).
 
 ### 🤖 Administrador y Ecosistema de Plugins
-- **Army Command Hub y Barra Rápida:** Centro integral de coordinación de grupo.
+- **Manager `Army Ops`, `Seasons & Scripts` y Watchdog Inteligente:** Lanzador de misiones en 1 clic, detección de cierre manual por el usuario, modo Strict Ultra Meta y cola obligatoria de las 9 clases Ultra F2P con Auto Carry.
+- **Panel en Vivo Headless (`F2P Roadmap Planner` y `AFK Session Recap`):** Columna dedicada `LIVE AKTIVITAS / MAP` con badges `[HEADLESS]`, seguimiento en vivo de `TempInv`/compras, velocidad + ETA (`+X/h • ETA`) y botón **Copy Live Log**.
+- **Army Command Hub y Barra Rápida:** Centro integral con líder fijo anti-disband y comandos tolerantes a respawn.
 - **Event Tracker Plugin:** Calendario estacional mensual automático (hora `EST` del servidor + detección en vivo), progreso por capítulo y ejecución por lotes.
 - **Empire Vault:** Inventario, banco, Oro, ACs, clases y misiones consolidadas de todas tus cuentas.
 - **Matriz Diaria y Semanal:** Verifica misiones pendientes en todo el equipo con envío directo al programador de tareas.
@@ -101,7 +105,7 @@ Servicio HTTP integrado en el puerto **8088** (configurable en Opciones) para su
 
 ```mermaid
 flowchart LR
-    UI["Army Command Hub & Manager<br/>Avalonia 12 (.NET 9)"] --> CFG["Estado Compartido<br/>army_live/army_config.json + colas cmd"]
+    UI["Army Command Hub & Manager<br/>Avalonia 12 (.NET 9)"] --> CFG["Zero-Disk Rust SharedMemory v3 (512 KB)<br/>kannakiwek_rust.dll + fallback army_live"]
     CFG --> COORD["ArmyCoordinatorService Entre Procesos<br/>Tick 1.5s + Gate SemaphoreSlim"]
     COORD --> PARTY["Suscriptor Messenger Party<br/>Auto-Aceptar pi/ps + Barreras"]
     COORD --> ULTRA["Ultrasv2/*.cfg & Roles<br/>Banco + Boost Gear + Scrolls"]
@@ -116,7 +120,7 @@ Las compilaciones portables para Windows x64 están publicadas en **[Releases de
 
 | Paquete | Contenido y Uso |
 | :--- | :--- |
-| **ZIP Portable (`KannaKiwek-v2.2.0-win-x64-Portable.zip`)** | Descomprime en cualquier carpeta y abre `KannaKiwek.Manager.exe` o `KannaKiwek.exe` (requiere [.NET 9 Desktop Runtime Windows x64](https://dotnet.microsoft.com/en-us/download/dotnet/9.0)). Incluye todos los plugins, Java 21, FFDec y `QuestData.json`. |
+| **ZIP Portable (`KannaKiwek-v2.4.0-win-x64-Portable.zip`)** | Descomprime en cualquier carpeta y abre `KannaKiwek.Manager.exe` o `KannaKiwek.exe` (requiere [.NET 9 Desktop Runtime Windows x64](https://dotnet.microsoft.com/en-us/download/dotnet/9.0)). Incluye `kannakiwek_rust.dll`, los 6 plugins, Java 21, FFDec y `QuestData.json`. |
 
 ---
 
@@ -143,6 +147,7 @@ Los binarios y plugins empaquetados se generan en `Build\`.
 | `KannaKiwek.App.Avalonia/` | Cliente de escritorio principal (`KannaKiwek.exe`). |
 | `KannaKiwek.Manager.Avalonia/` | Administrador de cuentas y automatización (`KannaKiwek.Manager.exe`). |
 | `KannaKiwek.Core*` | Servicios centrales, coordinador IPC, APIs de script y modelos. |
+| `KannaKiwek.Native.Rust/` | Núcleo nativo Rust x86_64 (`kannakiwek_rust.dll`): SharedMemory v3 Zero-Disk y escáner Rayon. |
 | `KannaKiwek.Shared.Avalonia/` | Componentes compartidos de Avalonia, temas e iconos. |
 | `KannaKiwek.Plugin.*` | Plugins integrados (`ArmyHub`, `EventTracker`, `Omniscope`, `ButlerV5`, `Cosmetics`, `DailyTracker`). |
 | `KannaKiwek.AS3/` | Código fuente del puente ActionScript 3 Flash. |

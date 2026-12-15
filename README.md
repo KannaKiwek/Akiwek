@@ -3,7 +3,8 @@
 <img src="docs/assets/banner.png" alt="KannaKiwek Banner" width="100%" />
 
 <p align="center">
-  <a href="https://github.com/KannaKiwek/Akiwek/releases"><img src="https://img.shields.io/badge/Release-v2.2.0-f59e0b?style=for-the-badge&logo=github" alt="Release v2.2.0" /></a>
+  <a href="https://github.com/KannaKiwek/Akiwek/releases"><img src="https://img.shields.io/badge/Release-v2.4.0-f59e0b?style=for-the-badge&logo=github" alt="Release v2.4.0" /></a>
+  <img src="https://img.shields.io/badge/Rust-Hybrid%20Core-dea584?style=for-the-badge&logo=rust" alt="Rust Hybrid Core" />
   <img src="https://img.shields.io/badge/.NET-9.0-7c3aed?style=for-the-badge&logo=dotnet" alt=".NET 9.0" />
   <img src="https://img.shields.io/badge/Avalonia-12-8b5cf6?style=for-the-badge" alt="Avalonia 12" />
   <img src="https://img.shields.io/badge/Platform-Windows%20x64-0284c7?style=for-the-badge&logo=windows" alt="Windows x64" />
@@ -64,13 +65,16 @@ Track account progress chapter-by-chapter across sagas and seasonal events with 
 ## ✨ Key Highlights
 
 ### ⚡ Ultra-Lean Multi-Client Performance
+- **Hybrid Rust Core (`kannakiwek_rust.dll`):** Zero-Disk Win32 Named Shared-Memory v3 IPC (`512 KB` config bus) & multi-core Rayon chapter/vault scanner for sub-millisecond cross-tab telemetry.
 - **Shared Roslyn Script Cache:** Atomic cross-process compilation cache (`SaveGeneratedCode = false`, MVID invalidation) for near-instant multi-tab script startup.
-- **Auto Working-Set Memory Guard & Deferred Ghost Viewport:** Suspends background Flash `WM_PAINT`/`WM_ERASEBKGND` cycles and drops idle background tabs to **1 FPS** after login and world load complete, minimizing RAM & CPU usage without breaking login.
-- **Staggered Multi-Tab Relogin & Fleet Server Failover:** Cross-process staggered login slots and shared latency/health tracking prevent simultaneous login storms.
+- **Auto Working-Set Memory Guard, Deferred Ghost Viewport & Remote Headless Mode:** Suspends background Flash `WM_PAINT`/`WM_ERASEBKGND` cycles, drops idle tabs to **1 FPS**, and offers 1-click **Headless ON/OFF** & **Trim RAM** directly from Manager.
+- **Staggered Multi-Tab Relogin & Fleet Server Failover:** Cross-process staggered login slots and shared latency/health tracking across all 13 AQW servers (`Yokai (SEA)`, `Twig`, `Alteon`, `Sepulchure`, etc.).
 - **Tabbed Client Host & Quick Launch:** Launch, tile (Grid View), resize, broadcast scripts, and control tabs from one unified window (`Ctrl+Shift+L`).
 
 ### 🤖 Manager & Plugin Ecosystem
-- **Army Command Hub & Quick Army Bar:** Full multi-account command center detailed below.
+- **Manager `Army Ops`, `Seasons & Scripts` Hub & Smart Process Watchdog:** 1-click mission launcher, intentional user-close detection (never re-opens manually closed windows/tabs), direct seasonal & newly updated script runner, and Strict Best-For-Ultra Meta + **Mandatory 9-Class All-Account Ultra Roster (`Wajib Semua Class Ultra (+Carry)`)**.
+- **Headless Live Dashboard (`F2P Roadmap Planner` & `AFK Session Recap`):** Dedicated `LIVE AKTIVITAS / MAP` column with `[HEADLESS]` badges, real-time `TempInv` & shop-buy reagent tracking, multi-tier `Exalted Apotheosis` progress, live farming rate & ETA (`+X/hr • ETA`), and 1-click **Copy Live Log**.
+- **Army Command Hub & Quick Army Bar:** Full multi-account command center with sticky Party Leader anti-disband protection & respawn-safe command execution.
 - **Event Tracker Plugin:** Automatic monthly AQW seasonal calendar (`EST` server time + live release detection + carry-over awareness), chapter quest progress, batch **Check Semua Live**, **Baru Diupdate** filter, and 1-click seasonal launchers.
 - **Empire Vault:** Unified cross-account overview for inventories, banks, Gold, AdventureCoins, classes, and quests.
 - **Daily & Weekly Reset Matrix:** Cross-account daily/weekly completion matrix with 1-click Task Scheduler queueing and live playlist dispatch.
@@ -107,7 +111,7 @@ Built-in HTTP remote-control service on port **8088** (configurable in Options) 
 
 ```mermaid
 flowchart LR
-    UI["Army Command Hub & Manager<br/>Avalonia 12 (.NET 9)"] --> CFG["Shared Live State<br/>army_live/army_config.json + cmd queues"]
+    UI["Army Command Hub & Manager<br/>Avalonia 12 (.NET 9)"] --> CFG["Zero-Disk Rust SharedMemory v3 (512 KB)<br/>kannakiwek_rust.dll + army_live fallback"]
     CFG --> COORD["Cross-Process ArmyCoordinatorService<br/>Per-Tab 1.5s Tick + Semaphore Gate"]
     COORD --> PARTY["Messenger Party Listener<br/>pi / ps Auto-Accept + Staged Barriers"]
     COORD --> ULTRA["Ultrasv2/*.cfg & Role Equip<br/>Bank Load + Boost Gear + Scrolls"]
@@ -122,7 +126,7 @@ Pre-built Windows x64 portable packages are available on the **[KannaKiwek (Akiw
 
 | Package | Contents & Usage |
 | :--- | :--- |
-| **Portable ZIP (`KannaKiwek-v2.2.0-win-x64-Portable.zip`)** | Extract anywhere and launch `KannaKiwek.Manager.exe` or `KannaKiwek.exe` (requires [.NET 9 Desktop Runtime (Windows x64)](https://dotnet.microsoft.com/en-us/download/dotnet/9.0)). Includes all plugins, bundled Java 21 runtime, FFDec, and `QuestData.json`. |
+| **Portable ZIP (`KannaKiwek-v2.4.0-win-x64-Portable.zip`)** | Extract anywhere and launch `KannaKiwek.Manager.exe` or `KannaKiwek.exe` (requires [.NET 9 Desktop Runtime (Windows x64)](https://dotnet.microsoft.com/en-us/download/dotnet/9.0)). Includes native `kannakiwek_rust.dll`, all 6 plugins, bundled Java 21 runtime, FFDec, and `QuestData.json`. |
 
 ---
 
@@ -150,6 +154,7 @@ Packaged binaries, plugins, and `QuestData.json` are output to `Build\`.
 | `KannaKiwek.App.Avalonia/` | Main desktop client (`KannaKiwek.exe`). |
 | `KannaKiwek.Manager.Avalonia/` | Account & automation Manager (`KannaKiwek.Manager.exe`). |
 | `KannaKiwek.Core*` | Core runtime services, coordinator IPC, APIs, models, and utilities. |
+| `KannaKiwek.Native.Rust/` | Native x86_64 Rust Core (`kannakiwek_rust.dll`): Zero-Disk SharedMemory v3 & Rayon scanner. |
 | `KannaKiwek.Shared.Avalonia/` | Shared Avalonia UI components, dark/light themes, and icons. |
 | `KannaKiwek.Plugin.*` | Bundled plugins (`ArmyHub`, `EventTracker`, `Omniscope`, `ButlerV5`, `Cosmetics`, `DailyTracker`). |
 | `KannaKiwek.AS3/` | ActionScript 3 Flash bridge sources and SWF build setup. |

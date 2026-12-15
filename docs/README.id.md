@@ -3,7 +3,8 @@
 <img src="assets/banner.png" alt="Banner KannaKiwek" width="100%" />
 
 <p align="center">
-  <a href="https://github.com/KannaKiwek/Akiwek/releases"><img src="https://img.shields.io/badge/Rilis-v2.2.0-f59e0b?style=for-the-badge&logo=github" alt="Rilis v2.2.0" /></a>
+  <a href="https://github.com/KannaKiwek/Akiwek/releases"><img src="https://img.shields.io/badge/Rilis-v2.4.0-f59e0b?style=for-the-badge&logo=github" alt="Rilis v2.4.0" /></a>
+  <img src="https://img.shields.io/badge/Rust-Hybrid%20Core-dea584?style=for-the-badge&logo=rust" alt="Rust Hybrid Core" />
   <img src="https://img.shields.io/badge/.NET-9.0-7c3aed?style=for-the-badge&logo=dotnet" alt=".NET 9.0" />
   <img src="https://img.shields.io/badge/Avalonia-12-8b5cf6?style=for-the-badge" alt="Avalonia 12" />
   <img src="https://img.shields.io/badge/Platform-Windows%20x64-0284c7?style=for-the-badge&logo=windows" alt="Windows x64" />
@@ -64,13 +65,16 @@ Lacak progres Story dan Event Bulanan chapter per chapter across seluruh akun de
 ## ✨ Fitur Unggulan
 
 ### ⚡ Performa Multi-Client Ultra-Lean
+- **Hybrid Rust Core (`kannakiwek_rust.dll`):** Bus IPC Zero-Disk Win32 SharedMemory v3 (`512 KB`) & scanner Rayon multi-core untuk telemetri lintas tab instan tanpa membebani SSD.
 - **Shared Roslyn Script Cache:** Cache kompilasi lintas proses atomik untuk startup script multi-tab yang instan.
-- **Auto Working-Set Memory Guard & Deferred Ghost Viewport:** Menangguhkan render `WM_PAINT`/`WM_ERASEBKGND` Flash pada tab latar dan menurunkan FPS tab tidak aktif ke **1 FPS** setelah login selesai — memangkas RAM tanpa mengganggu proses login banyak akun.
-- **Staggered Multi-Tab Relogin & Fleet Server Failover:** Antrean relog bertahap antar-tab beserta cache latensi/kesehatan server untuk mencegah bentrok login serentak.
+- **Memory Guard, Deferred Ghost Viewport & Remote Headless Mode:** Menangguhkan render Flash latar ke **1 FPS**, plus tombol 1-klik **Headless ON/OFF** & **Trim RAM** langsung dari Manager.
+- **Staggered Multi-Tab Relogin & 13 Server AQW Lengkap:** Antrean relog bertahap antar-tab dengan dukungan penuh 13 server AQW (`Yokai (SEA)`, `Twig`, `Alteon`, `Sepulchure`, dll.).
 - **Tabbed Client Host & Quick Launch:** Jalankan, susun grid (Grid View), ubah ukuran, sebar script, dan kontrol banyak akun dari satu jendela terpadu (`Ctrl+Shift+L`).
 
 ### 🤖 Manager & Ekosistem Plugin
-- **Army Command Hub & Quick Army Bar:** Pusat komando tim multi-akun (dijelaskan lengkap di bawah).
+- **Manager `Army Ops`, Hub `Seasons & Scripts` & Smart Process Watchdog:** Peluncur misi 1-klik, deteksi close manual (tidak membuka ulang tab yang ditutup user), peluncur langsung script seasonal/terbaru, mode **Strict Best-For-Ultra Meta**, serta antrean **Wajib Semua Class Ultra (+Carry)** (9 class F2P bertahap).
+- **Dashboard Live Headless (`F2P Roadmap Planner` & `AFK Session Recap`):** Kolom khusus `LIVE AKTIVITAS / MAP` dengan badge `[HEADLESS]`, pelacakan `TempInv` & pembelian merge shop real-time, progress multi-tier `Exalted Apotheosis`, kecepatan farm & ETA (`+X/j • ETA`), serta tombol 1-klik **Copy Live Log**.
+- **Army Command Hub & Quick Army Bar:** Pusat komando tim multi-akun dengan proteksi Sticky Party Leader anti-disband & eksekusi perintah tahan respawn.
 - **Event Tracker Plugin:** Kalender event bulanan AQW otomatis (waktu server `EST` + deteksi rilis live + overlap bulan), tracking quest per-chapter, **Check Semua Live**, filter **Baru Diupdate**, serta peluncuran 1-klik.
 - **Empire Vault:** Ringkasan terpadu Inventory, Bank, Gold, AC, Class, dan Quest seluruh akun.
 - **Daily & Weekly Reset Matrix:** Cek misi harian/mingguan yang belum tuntas di semua akun dengan antrean Task Scheduler sekali klik.
@@ -107,7 +111,7 @@ Layanan HTTP remote-control bawaan pada port **8088** (dapat diatur di Options) 
 
 ```mermaid
 flowchart LR
-    UI["Army Command Hub & Manager<br/>Avalonia 12 (.NET 9)"] --> CFG["Shared Live State<br/>army_live/army_config.json + cmd queues"]
+    UI["Army Command Hub & Manager<br/>Avalonia 12 (.NET 9)"] --> CFG["Zero-Disk Rust SharedMemory v3 (512 KB)<br/>kannakiwek_rust.dll + fallback army_live"]
     CFG --> COORD["ArmyCoordinatorService Lintas-Proses<br/>Tick 1.5s + Semaphore Command Gate"]
     COORD --> PARTY["Messenger Party Listener<br/>Auto-Accept pi/ps + Barrier Bertahap"]
     COORD --> ULTRA["Ultrasv2/*.cfg & Role Equip<br/>Auto Load Bank + Boost Gear + Scroll"]
@@ -122,7 +126,7 @@ Paket portabel Windows x64 siap pakai tersedia di halaman **[Releases KannaKiwek
 
 | Paket | Isi & Cara Pakai |
 | :--- | :--- |
-| **ZIP Portabel (`KannaKiwek-v2.2.0-win-x64-Portable.zip`)** | Ekstrak ke folder mana saja lalu jalankan `KannaKiwek.Manager.exe` atau `KannaKiwek.exe` (membutuhkan [.NET 9 Desktop Runtime Windows x64](https://dotnet.microsoft.com/en-us/download/dotnet/9.0)). Sudah termasuk seluruh plugin, runtime Java 21, FFDec, dan `QuestData.json`. |
+| **ZIP Portabel (`KannaKiwek-v2.4.0-win-x64-Portable.zip`)** | Ekstrak ke folder mana saja lalu jalankan `KannaKiwek.Manager.exe` atau `KannaKiwek.exe` (membutuhkan [.NET 9 Desktop Runtime Windows x64](https://dotnet.microsoft.com/en-us/download/dotnet/9.0)). Sudah termasuk native `kannakiwek_rust.dll`, 6 plugin, runtime Java 21, FFDec, dan `QuestData.json`. |
 
 ---
 
@@ -150,6 +154,7 @@ Hasil biner, plugin, dan `QuestData.json` akan dikumpulkan di folder `Build\`.
 | `KannaKiwek.App.Avalonia/` | Aplikasi utama client game (`KannaKiwek.exe`). |
 | `KannaKiwek.Manager.Avalonia/` | Manager akun & penjadwalan otomasi (`KannaKiwek.Manager.exe`). |
 | `KannaKiwek.Core*` | Layanan inti, koordinator army, API script, model, dan utilitas. |
+| `KannaKiwek.Native.Rust/` | Core native Rust x86_64 (`kannakiwek_rust.dll`): Zero-Disk SharedMemory v3 & scanner Rayon. |
 | `KannaKiwek.Shared.Avalonia/` | Komponen UI Avalonia bersama, tema gelap/terang, dan ikon aplikasi. |
 | `KannaKiwek.Plugin.*` | Plugin bawaan (`ArmyHub`, `EventTracker`, `Omniscope`, `ButlerV5`, `Cosmetics`, `DailyTracker`). |
 | `KannaKiwek.AS3/` | Source bridge ActionScript 3 Flash dan skrip kompilasi SWF. |

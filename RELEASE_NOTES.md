@@ -16,6 +16,9 @@
 - **Respawn-Safe IPC Commands & Healer-Safe Script Watchdog**: `ApplyRole`, `JoinRoom`, `GatherToLeader`, `SmartEnhanceNow`, and `PreparePreQuestLoadoutAndRoom` wait up to 12s for respawn instead of dropping commands during death; `ScriptWatchdogService` now counts healer/buffer actions as progress and skips destructive `Map.Reload()` during active Ultra Boss combat.
 - **Smart Process Watchdog & Full 13-Server Parity**: Distinguishes intentional user closes (`X` window, tab close, Launcher `Stop`, Manager `ExitAll`/`TrayExit`) from genuine crashes, eliminates `skua_global_playlist.json` multi-tab races via per-PID `RunScriptPlaylist` IPC, and aligns all 13 AQW servers (`Yokai (SEA)`, `Twig`, `Alteon`, `Sepulchure`, etc.) across Manager.
 
+### Portable Requirements
+- Extract `KannaKiwek-v2.4.0-win-x64-Portable.zip` anywhere and launch `KannaKiwek.Manager.exe` or `KannaKiwek.exe` (requires [.NET 9 Desktop Runtime (Windows x64)](https://dotnet.microsoft.com/en-us/download/dotnet/9.0)). Includes native `kannakiwek_rust.dll`, all 6 plugins, bundled Java 21 runtime, FFDec, and `QuestData.json`.
+
 # KannaKiwek v2.3.0
 
 ## What's New in 2.3.0

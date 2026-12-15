@@ -1,5 +1,6 @@
 param(
-    [string]$RootDir
+    [string]$RootDir,
+    [switch]$SkipAs3Compile
 )
 
 $ErrorActionPreference = "Stop"
@@ -27,29 +28,33 @@ if (-not (Test-Path -LiteralPath $FlexSetupScript -PathType Leaf)) {
     throw "The Apache Flex setup script is missing: $FlexSetupScript"
 }
 
-Write-Host "Preparing Apache Flex SDK for the ActionScript build..." -ForegroundColor Cyan
-& $FlexSetupScript
+if (-not $SkipAs3Compile) {
+    Write-Host "Preparing Apache Flex SDK for the ActionScript build..." -ForegroundColor Cyan
+    & $FlexSetupScript
 
-# Compile once during packaging. BuildProject.bat deliberately delegates AS3 work here
-# so the packaged client always contains the output from the current ActionScript sources.
-$SwfDirectory = Split-Path -Parent $SwfSource
-$SwfBuildTemp = Join-Path $SwfDirectory "skua.build-$PID-$([guid]::NewGuid().ToString('N')).tmp.swf"
+    # Compile once during packaging. BuildProject.bat deliberately delegates AS3 work here
+    # so the packaged client always contains the output from the current ActionScript sources.
+    $SwfDirectory = Split-Path -Parent $SwfSource
+    $SwfBuildTemp = Join-Path $SwfDirectory "skua.build-$PID-$([guid]::NewGuid().ToString('N')).tmp.swf"
 
-try {
-    Write-Host "Compiling ActionScript sources into a temporary SWF..." -ForegroundColor Cyan
-    & $As3BuildScript -OutputPath $SwfBuildTemp
+    try {
+        Write-Host "Compiling ActionScript sources into a temporary SWF..." -ForegroundColor Cyan
+        & $As3BuildScript -OutputPath $SwfBuildTemp
 
-    if (-not (Test-Path -LiteralPath $SwfBuildTemp -PathType Leaf)) {
-        throw "The AS3 compiler completed without producing the expected SWF: $SwfBuildTemp"
+        if (-not (Test-Path -LiteralPath $SwfBuildTemp -PathType Leaf)) {
+            throw "The AS3 compiler completed without producing the expected SWF: $SwfBuildTemp"
+        }
+
+        # Replace the previous SWF only after compilation succeeds.
+        Move-Item -LiteralPath $SwfBuildTemp -Destination $SwfSource -Force
     }
-
-    # Replace the previous SWF only after compilation succeeds.
-    Move-Item -LiteralPath $SwfBuildTemp -Destination $SwfSource -Force
-}
-finally {
-    if (Test-Path -LiteralPath $SwfBuildTemp -PathType Leaf) {
-        Remove-Item -LiteralPath $SwfBuildTemp -Force
+    finally {
+        if (Test-Path -LiteralPath $SwfBuildTemp -PathType Leaf) {
+            Remove-Item -LiteralPath $SwfBuildTemp -Force
+        }
     }
+} else {
+    Write-Host "Skipping AS3 recompile (-SkipAs3Compile); validating existing skua.swf..." -ForegroundColor Yellow
 }
 
 if (-not (Test-Path -LiteralPath $SwfSource -PathType Leaf)) {
@@ -128,7 +133,7 @@ foreach ($Target in $Targets) {
     # 1. Copy Root Files from AppBin
     $RootAppFiles = @(
         "KannaKiwek.exe", "KannaKiwek.dll", "KannaKiwek.runtimeconfig.json", "KannaKiwek.deps.json",
-        "QuestData.json", "AdvancedSkills.json", "ScriptDates.json"
+        "kannakiwek_rust.dll", "QuestData.json", "AdvancedSkills.json", "ScriptDates.json"
     )
     foreach ($file in $RootAppFiles) {
         $src = Join-Path $AppBin $file
@@ -233,7 +238,8 @@ foreach ($Target in $Targets) {
         @{ Dir = "KannaKiwek.Plugin.ButlerV5\bin\Release\net9.0"; Dll = "ButlerV5.dll" },
         @{ Dir = "KannaKiwek.Plugin.Cosmetics\bin\Release\net9.0"; Dll = "KannaKiwek.Plugin.Cosmetics.dll" },
         @{ Dir = "KannaKiwek.Plugin.EventTracker\bin\Release\net9.0"; Dll = "KannaKiwek.Plugin.EventTracker.dll" },
-        @{ Dir = "KannaKiwek.Plugin.ArmyHub\bin\Release\net9.0"; Dll = "KannaKiwek.Plugin.ArmyHub.dll" }
+        @{ Dir = "KannaKiwek.Plugin.ArmyHub\bin\Release\net9.0"; Dll = "KannaKiwek.Plugin.ArmyHub.dll" },
+        @{ Dir = "KannaKiwek.Plugin.Omniscope\bin\Release\net9.0"; Dll = "KannaKiwek.Plugin.Omniscope.dll" }
     )
     foreach ($plugin in $PluginCopies) {
         $srcDll = Join-Path $RootDir (Join-Path $plugin.Dir $plugin.Dll)
@@ -266,7 +272,7 @@ foreach ($Target in $Targets) {
     $AllowedRootFiles = @(
         "KannaKiwek.exe", "KannaKiwek.dll", "KannaKiwek.runtimeconfig.json", "KannaKiwek.deps.json",
         "KannaKiwek.Manager.exe", "KannaKiwek.Manager.dll", "KannaKiwek.Manager.runtimeconfig.json", "KannaKiwek.Manager.deps.json",
-        "Velopack.dll", "skua.swf", "AdvancedSkills.json", "QuestData.json", "ScriptDates.json", "upstream_head.txt"
+        "kannakiwek_rust.dll", "Velopack.dll", "skua.swf", "AdvancedSkills.json", "QuestData.json", "ScriptDates.json", "upstream_head.txt"
     )
 
     Get-ChildItem -Path $Target -File | Where-Object {

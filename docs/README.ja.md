@@ -3,7 +3,8 @@
 <img src="assets/banner.png" alt="KannaKiwek バナー" width="100%" />
 
 <p align="center">
-  <a href="https://github.com/KannaKiwek/Akiwek/releases"><img src="https://img.shields.io/badge/リリース-v2.2.0-f59e0b?style=for-the-badge&logo=github" alt="リリース v2.2.0" /></a>
+  <a href="https://github.com/KannaKiwek/Akiwek/releases"><img src="https://img.shields.io/badge/リリース-v2.4.0-f59e0b?style=for-the-badge&logo=github" alt="リリース v2.4.0" /></a>
+  <img src="https://img.shields.io/badge/Rust-Hybrid%20Core-dea584?style=for-the-badge&logo=rust" alt="Rust Hybrid Core" />
   <img src="https://img.shields.io/badge/.NET-9.0-7c3aed?style=for-the-badge&logo=dotnet" alt=".NET 9.0" />
   <img src="https://img.shields.io/badge/Avalonia-12-8b5cf6?style=for-the-badge" alt="Avalonia 12" />
   <img src="https://img.shields.io/badge/対応OS-Windows%20x64-0284c7?style=for-the-badge&logo=windows" alt="Windows x64" />
@@ -64,13 +65,16 @@
 ## ✨ 主な特徴
 
 ### ⚡ 超軽量マルチクライアント性能
+- **Hybrid Rust Core (`kannakiwek_rust.dll`):** ゼロディスク Win32 共有メモリ v3 IPC（`512 KB`）＆ Rayon 並列スキャナーで多窓テレメトリを高速化。
 - **共有 Roslyn スクリプトキャッシュ:** プロセス間でコンパイル済みキャッシュを安全に共有し、多窓スクリプト起動を高速化。
-- **メモリ自動保護 & Ghost Viewport:** ログインとマップ読み込み完了後、バックグラウンドタブの Flash 再描画を抑止し **1 FPS** に落とすことで CPU・メモリ使用量を大幅に削減します。
-- **段階的リログイン & サーバーフェイルオーバー:** 多窓同時再ログインによる混雑を防ぎ、健全なサーバーへ自動調整します。
+- **メモリ自動保護・Ghost Viewport・リモート Headless 制御:** バックグラウンドタブを **1 FPS** へ抑止し、Manager からワンクリックで **Headless ON/OFF** と **Trim RAM** を実行可能。
+- **段階的リログイン & 全 13 AQW サーバー対応:** `Yokai (SEA)`、`Twig`、`Alteon`、`Sepulchure` を含む全 13 サーバーに対応。
 - **統合タブホスト & クイックランチャー:** 1 つのウィンドウからタブの起動・グリッド配置・一括スクリプト実行を操作できます（`Ctrl+Shift+L`）。
 
 ### 🤖 マネージャー & プラグイン群
-- **Army Command Hub & クイック Army バー:** 複数アカウントを統括するコマンドセンター。
+- **Manager `Army Ops`・`Seasons & Scripts`・スマート Watchdog:** ワンクリックミッション起動、手動終了検知（意図的に閉じたタブを再起動しない）、Strict Ultra Meta モード＆全アカウント 9 クラス取得キュー（Auto Carry 付き）。
+- **Headless ライブダッシュボード（`F2P Roadmap Planner` / `AFK Session Recap`）:** 専用の `LIVE AKTIVITAS / MAP` 列、`[HEADLESS]` 表示、`TempInv`・ショップ購入のリアルタイム反映、時速・ETA 表示、ワンクリック **Copy Live Log**。
+- **Army Command Hub & クイック Army バー:** リーダー固定の解散防止ロジック＆リスポーン待機対応コマンドを搭載。
 - **Event Tracker Plugin:** サーバー時間（`EST`）基準の月例イベントカレンダー、チャプター別進捗表示、一括起動を搭載。
 - **Empire Vault:** 全アカウントのインベントリ、バンク、Gold、AC、クラス、クエスト状況を横断表示。
 - **Daily & Weekly Reset Matrix:** 日課・週課の未完了アカウントを一覧化し、ワンクリックでスケジュール登録。
@@ -101,7 +105,7 @@
 
 ```mermaid
 flowchart LR
-    UI["Army Command Hub & Manager<br/>Avalonia 12 (.NET 9)"] --> CFG["共有ライブ状態<br/>army_live/army_config.json + 指令キュー"]
+    UI["Army Command Hub & Manager<br/>Avalonia 12 (.NET 9)"] --> CFG["Zero-Disk Rust SharedMemory v3 (512 KB)<br/>kannakiwek_rust.dll + army_live フォールバック"]
     CFG --> COORD["プロセス間 ArmyCoordinatorService<br/>1.5秒 Tick + SemaphoreSlim 制御"]
     COORD --> PARTY["Messenger パーティ受信<br/>pi / ps 自動承認 + 段階的バリア"]
     COORD --> ULTRA["Ultrasv2/*.cfg & ロール装備<br/>自動バンク読込 + ブースト装備 + スクロール"]
@@ -116,7 +120,7 @@ Windows x64 向けポータブル版は **[KannaKiwek (Akiwek) Releases](https:/
 
 | パッケージ | 内容・使い方 |
 | :--- | :--- |
-| **ポータブル ZIP (`KannaKiwek-v2.2.0-win-x64-Portable.zip`)** | 任意のフォルダに展開し、`KannaKiwek.Manager.exe` または `KannaKiwek.exe` を起動してください（[.NET 9 Desktop Runtime Windows x64](https://dotnet.microsoft.com/en-us/download/dotnet/9.0) が必要）。全プラグイン、Java 21、FFDec、`QuestData.json` が同梱されています。 |
+| **ポータブル ZIP (`KannaKiwek-v2.4.0-win-x64-Portable.zip`)** | 任意のフォルダに展開し、`KannaKiwek.Manager.exe` または `KannaKiwek.exe` を起動してください（[.NET 9 Desktop Runtime Windows x64](https://dotnet.microsoft.com/en-us/download/dotnet/9.0) が必要）。`kannakiwek_rust.dll`、全 6 プラグイン、Java 21、FFDec、`QuestData.json` が同梱されています。 |
 
 ---
 
@@ -143,6 +147,7 @@ powershell -ExecutionPolicy Bypass -File BuildTools\package-build.ps1
 | `KannaKiwek.App.Avalonia/` | メインデスクトップクライアント（`KannaKiwek.exe`）。 |
 | `KannaKiwek.Manager.Avalonia/` | アカウント・自動実行マネージャー（`KannaKiwek.Manager.exe`）。 |
 | `KannaKiwek.Core*` | コアサービス、Army コーディネーター、スクリプト API、モデル群。 |
+| `KannaKiwek.Native.Rust/` | ネイティブ Rust x86_64 コア（`kannakiwek_rust.dll`）：SharedMemory v3・Rayon スキャナー。 |
 | `KannaKiwek.Shared.Avalonia/` | 共有 Avalonia UI コンポーネント、テーマ、アイコン。 |
 | `KannaKiwek.Plugin.*` | 同梱プラグイン（`ArmyHub`、`EventTracker`、`Omniscope`、`ButlerV5`、`Cosmetics`、`DailyTracker`）。 |
 | `KannaKiwek.AS3/` | ActionScript 3 Flash ブリッジソース。 |
