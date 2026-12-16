@@ -114,6 +114,13 @@ public partial class ArmyHubWindow : Window
             GoalTargetBox.Text = Math.Max(1, cfg.GoalTargetQty).ToString();
             StaySupportCheck.IsChecked = cfg.StaySupportUntilAllDone;
             GoalNextScriptBox.Text = cfg.GoalNextScriptPath;
+
+            if (StrictMetaClassCheck != null)
+                StrictMetaClassCheck.IsChecked = cfg.StrictUltraMetaClasses;
+            if (PinnedUltraBox != null)
+                PinnedUltraBox.Text = cfg.PinnedUltraUsernames?.Count > 0 ? string.Join(", ", cfg.PinnedUltraUsernames) : "revus, charisna";
+            if (CarryFifthWaveCheck != null)
+                CarryFifthWaveCheck.IsChecked = cfg.UltraCarryFifthWaveEnabled;
         }
         finally
         {
@@ -884,7 +891,14 @@ public partial class ArmyHubWindow : Window
 
         ArmyMemberTelemetry? prefLeader = ResolveLeader();
         bool strictMeta = StrictMetaClassCheck?.IsChecked != false;
-        var (assignments, ready, missing) = UltraF2pTactician.AutoAssignF2pSquad(preset, playing, prefLeader?.Username, strictMeta);
+        List<string> pinnedUsers = UltraF2pTactician.ParsePinnedUsernames(PinnedUltraBox?.Text);
+        ArmySharedConfig prefCfg = _coordinator.LoadConfig();
+        prefCfg.StrictUltraMetaClasses = strictMeta;
+        prefCfg.PinnedUltraUsernames = pinnedUsers;
+        prefCfg.UltraCarryFifthWaveEnabled = CarryFifthWaveCheck?.IsChecked == true;
+        _coordinator.SaveConfig(prefCfg);
+
+        var (assignments, ready, missing) = UltraF2pTactician.AutoAssignF2pSquad(preset, playing, prefLeader?.Username, strictMeta, pinnedUsers);
         _compRoleRows.Clear();
         foreach (ArmyRoleAssignment a in assignments)
             _compRoleRows.Add(new CompRoleRow(a));
@@ -1228,6 +1242,8 @@ public partial class ArmyHubWindow : Window
         UltraTacticMeta? tactic = UltraF2pTactician.GetTacticMeta(preset.Id);
         ArmyMemberTelemetry? preferredLeader = ResolveLeader();
         bool strictMeta = StrictMetaClassCheck?.IsChecked != false;
+        bool carryFifthWave = CarryFifthWaveCheck?.IsChecked == true;
+        List<string> pinnedUsers = UltraF2pTactician.ParsePinnedUsernames(PinnedUltraBox?.Text);
         List<ArmyRoleAssignment> assignments;
         if (explicitRoles != null && explicitRoles.Count > 0)
         {
@@ -1235,21 +1251,21 @@ public partial class ArmyHubWindow : Window
             // If an Ultra tactic has duplicate classes in manually saved/old rows, re-auto-assign cleanly so taunts never collide
             if (tactic != null)
             {
-                var nonEmptyClasses = assignments
+                var nonEmptyFamilies = assignments
                     .Take(4)
-                    .Select(a => UltraF2pTactician.NormalizeClassName(a.ClassName))
+                    .Select(a => UltraF2pTactician.CanonicalClassFamily(a.ClassName))
                     .Where(c => !string.IsNullOrWhiteSpace(c))
                     .ToList();
-                if (nonEmptyClasses.Count != nonEmptyClasses.Distinct(StringComparer.OrdinalIgnoreCase).Count())
+                if (nonEmptyFamilies.Count != nonEmptyFamilies.Distinct(StringComparer.OrdinalIgnoreCase).Count())
                 {
-                    var (dedupAssigned, _, _) = UltraF2pTactician.AutoAssignF2pSquad(preset, playing, preferredLeader?.Username, strictMeta);
+                    var (dedupAssigned, _, _) = UltraF2pTactician.AutoAssignF2pSquad(preset, playing, preferredLeader?.Username, strictMeta, pinnedUsers);
                     assignments = dedupAssigned;
                 }
             }
         }
         else
         {
-            var (autoAssigned, _, _) = UltraF2pTactician.AutoAssignF2pSquad(preset, playing, preferredLeader?.Username, strictMeta);
+            var (autoAssigned, _, _) = UltraF2pTactician.AutoAssignF2pSquad(preset, playing, preferredLeader?.Username, strictMeta, pinnedUsers);
             assignments = autoAssigned;
 
             if (string.Equals(GetSelectedPreset()?.Id, preset.Id, StringComparison.OrdinalIgnoreCase))
@@ -1308,8 +1324,30 @@ public partial class ArmyHubWindow : Window
             }
         }
 
+        var wave2Plan = tactic != null && carryFifthWave && playing.Count > 4
+            ? UltraF2pTactician.BuildWave2F2pSquad(preset, playing, squadPairs.Select(x => x.Role).ToList(), preferredLeader?.Username, strictMeta, pinnedUsers)
+            : null;
+
         if (autoFarmMissing && missingJobs.Count > 0)
         {
+            ArmySharedConfig w2Cfg = _coordinator.LoadConfig();
+            w2Cfg.PinnedUltraUsernames = pinnedUsers;
+            w2Cfg.UltraCarryFifthWaveEnabled = carryFifthWave;
+            if (wave2Plan.HasValue)
+            {
+                w2Cfg.UltraWave2Pending = true;
+                w2Cfg.UltraWave2PresetId = preset.Id;
+                w2Cfg.UltraWave2OptionsStorage = wave2Plan.Value.OptionsStorage;
+                w2Cfg.UltraWave2ScriptPath = fullPath;
+                w2Cfg.UltraWave2SquadUsernames = wave2Plan.Value.Wave2Assignments.Select(r => r.AccountUsername).Where(u => !string.IsNullOrWhiteSpace(u)).ToList();
+                w2Cfg.UltraWave2Roles = wave2Plan.Value.Wave2Assignments;
+            }
+            else
+            {
+                w2Cfg.UltraWave2Pending = false;
+            }
+            _coordinator.SaveConfig(w2Cfg);
+
             List<ArmyMemberTelemetry> helpers = playing.Where(m => !missingPids.Contains(m.Pid)).ToList();
             LaunchHeroFarmQueue(
                 missingJobs,
@@ -1331,15 +1369,36 @@ public partial class ArmyHubWindow : Window
 
         ArmySharedConfig cfg = _coordinator.LoadConfig();
         cfg.LeaderUsername = partyLeader.Username;
+        cfg.PinnedUltraUsernames = pinnedUsers;
+        cfg.UltraCarryFifthWaveEnabled = carryFifthWave;
         if (tactic != null)
         {
             cfg.ActiveUltraSquadUsernames = squadPairs.Select(x => x.Member.Username).ToList();
             cfg.ActiveUltraPresetId = preset.Id;
+            cfg.UltraWave1DispatchedUtc = DateTime.UtcNow;
+            if (wave2Plan.HasValue)
+            {
+                cfg.UltraWave2Pending = true;
+                cfg.UltraWave2PresetId = preset.Id;
+                cfg.UltraWave2OptionsStorage = wave2Plan.Value.OptionsStorage;
+                cfg.UltraWave2ScriptPath = fullPath;
+                cfg.UltraWave2SquadUsernames = wave2Plan.Value.Wave2Assignments.Select(r => r.AccountUsername).Where(u => !string.IsNullOrWhiteSpace(u)).ToList();
+                cfg.UltraWave2Roles = wave2Plan.Value.Wave2Assignments;
+            }
+            else
+            {
+                cfg.UltraWave2Pending = false;
+                cfg.UltraWave2SquadUsernames.Clear();
+                cfg.UltraWave2Roles.Clear();
+            }
         }
         else
         {
             cfg.ActiveUltraSquadUsernames.Clear();
             cfg.ActiveUltraPresetId = string.Empty;
+            cfg.UltraWave2Pending = false;
+            cfg.UltraWave2SquadUsernames.Clear();
+            cfg.UltraWave2Roles.Clear();
         }
         cfg.StagedQueueActive = false;
         cfg.StagedQueueDispatchedIndex = -1;

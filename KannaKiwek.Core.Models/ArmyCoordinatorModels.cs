@@ -285,6 +285,33 @@ public sealed class ArmySharedConfig
     [JsonPropertyName("StrictUltraMetaClasses")]
     public bool StrictUltraMetaClasses { get; set; } = true;
 
+    [JsonPropertyName("PinnedUltraUsernames")]
+    public List<string> PinnedUltraUsernames { get; set; } = new() { "revus", "charisna" };
+
+    [JsonPropertyName("UltraCarryFifthWaveEnabled")]
+    public bool UltraCarryFifthWaveEnabled { get; set; }
+
+    [JsonPropertyName("UltraWave2Pending")]
+    public bool UltraWave2Pending { get; set; }
+
+    [JsonPropertyName("UltraWave2PresetId")]
+    public string UltraWave2PresetId { get; set; } = string.Empty;
+
+    [JsonPropertyName("UltraWave2OptionsStorage")]
+    public string UltraWave2OptionsStorage { get; set; } = string.Empty;
+
+    [JsonPropertyName("UltraWave2ScriptPath")]
+    public string UltraWave2ScriptPath { get; set; } = string.Empty;
+
+    [JsonPropertyName("UltraWave2SquadUsernames")]
+    public List<string> UltraWave2SquadUsernames { get; set; } = new();
+
+    [JsonPropertyName("UltraWave2Roles")]
+    public List<ArmyRoleAssignment> UltraWave2Roles { get; set; } = new();
+
+    [JsonPropertyName("UltraWave1DispatchedUtc")]
+    public DateTime UltraWave1DispatchedUtc { get; set; }
+
     [JsonPropertyName("UltraClassQueueActive")]
     public bool UltraClassQueueActive { get; set; }
 

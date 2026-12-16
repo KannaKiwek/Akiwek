@@ -83,7 +83,12 @@
                         <ComboBox ItemsSource="{Binding AvailableServers}" SelectedItem="{Binding MissionServer}" Width="105" Height="28" />
                     </StackPanel>
                     <CheckBox IsChecked="{Binding MissionUseTabbedHost}" Content="Tabbed Host" FontSize="11" VerticalAlignment="Center" Margin="0,0,10,4" />
-                    <CheckBox IsChecked="{Binding StrictUltraMetaClasses}" Content="Wajib Meta Terbaik" IsVisible="{Binding IsUltraKind}" FontSize="11" VerticalAlignment="Center" Margin="0,0,10,4" ToolTip.Tip="Wajib pakai Class Meta #1 terbaik untuk boss Ultra (tidak turun ke class cadangan). Jika ada akun belum punya, langsung diberi quest farm + dibantu Carry!" />
+                    <CheckBox IsChecked="{Binding StrictUltraMetaClasses}" Content="Meta Hybrid (Calendar+F2P)" IsVisible="{Binding IsUltraKind}" FontSize="11" VerticalAlignment="Center" Margin="0,0,8,4" ToolTip.Tip="Prioritaskan Class Calendar yang dimiliki &amp; cocok dengan boss Ultra (CSH/QCM/OPC/IK/SWoT), dipadukan dengan Class F2P Meta wajib (LoO/AP/VDK/SC). Jika F2P Meta belum punya, langsung auto-farm + Carry!" />
+                    <StackPanel Orientation="Horizontal" Spacing="4" Margin="0,0,8,4" IsVisible="{Binding IsUltraKind}">
+                        <TextBlock Text="Wajib Hadir:" VerticalAlignment="Center" FontSize="11" Foreground="{DynamicResource SkuaMutedTextBrush}" />
+                        <TextBox Text="{Binding PinnedUltraUsernamesText}" Width="140" Height="26" FontSize="11" PlaceholderText="revus, charisna" ToolTip.Tip="Daftar username yang WAJIB selalu masuk party Ultra 4-pemain (pisahkan dengan koma). 2 slot sisanya dipilih otomatis paling efektif!" />
+                    </StackPanel>
+                    <CheckBox IsChecked="{Binding UltraCarryFifthWaveEnabled}" Content="Carry Akun ke-5 (2-Wave)" IsVisible="{Binding IsUltraKind}" FontSize="11" VerticalAlignment="Center" Margin="0,0,8,4" ToolTip.Tip="Jika ada 5 akun, setelah Wave 1 selesai otomatis lanjut Wave 2 membawa akun ke-5 bersama akun wajib hadir + helper terkuat!" />
                     <CheckBox IsChecked="{Binding MissionAutoFarmHero}" Content="Auto Farm Hero Kurang" IsVisible="{Binding IsUltraKind}" FontSize="11" VerticalAlignment="Center" Margin="0,0,10,4" />
                     <Button Classes="skua-button small" Height="26" Padding="8,0" Margin="0,0,8,4" IsVisible="{Binding IsUltraKind}" Command="{Binding LaunchMandatoryUltraClassesOnAllAccountsCommand}" ToolTip.Tip="Wajibkan SEMUA akun memiliki 9 Class Meta Ultra secara bertahap; akun yang sudah punya otomatis bantu Carry akun lain satu per satu!">
                         <StackPanel Orientation="Horizontal" Spacing="4">

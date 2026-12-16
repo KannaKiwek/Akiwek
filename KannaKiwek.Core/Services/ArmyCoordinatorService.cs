@@ -139,7 +139,19 @@ public sealed class ArmyCoordinatorService : IArmyCoordinatorService
         "King's Echo",
         "ArchFiend",
         "LightCaster",
+        "Chrono ShadowHunter",
+        "Chrono ShadowSlayer",
+        "Quantum Chronomancer",
+        "Continuum Chronomancer",
+        "Obsidian Paladin Chronomancer",
+        "Paladin Chronomancer",
+        "Interstellar Knight",
+        "Infinity Knight",
         "ShadowWeaver of Time",
+        "ShadowStalker of Time",
+        "ShadowWalker of Time",
+        "Phantom Chronomancer",
+        "Phantasm Chronomancer",
         "Legion DoomKnight",
         "ShadowScythe General",
         "Scarlet Sorceress",
@@ -215,6 +227,7 @@ public sealed class ArmyCoordinatorService : IArmyCoordinatorService
     private Dictionary<string, int> _cachedBankQuantities = new(StringComparer.OrdinalIgnoreCase);
     private DateTime _ultraClassStageDispatchedUtc = DateTime.MinValue;
     private DateTime _ultraClassStageAllIdleSinceUtc = DateTime.MinValue;
+    private DateTime _ultraWave1IdleSinceUtc = DateTime.MinValue;
     private DateTime _coordinatorVaultCacheUtc = DateTime.MinValue;
     private Dictionary<string, AccountVaultSnapshot> _coordinatorVaultCache = new(StringComparer.OrdinalIgnoreCase);
 
@@ -1865,6 +1878,235 @@ public sealed class ArmyCoordinatorService : IArmyCoordinatorService
         }
     }
 
+    private static void WriteUltraCfgForPreset(string presetId, string optionsStorage, List<ArmyRoleAssignment> assignments)
+    {
+        if (string.IsNullOrWhiteSpace(optionsStorage) || assignments.Count == 0)
+            return;
+
+        string dir = Path.Combine(ClientFileSources.SkuaDIR, "options");
+        Directory.CreateDirectory(dir);
+        string cfgPath = Path.Combine(dir, $"{optionsStorage}.cfg");
+
+        static string Norm(string cls)
+        {
+            string c = cls?.Trim() ?? string.Empty;
+            return c.Equals("Infinity Titan", StringComparison.OrdinalIgnoreCase) ? "StoneCrusher" : c;
+        }
+
+        string C(int idx, string fallback) =>
+            idx < assignments.Count && !string.IsNullOrWhiteSpace(assignments[idx].ClassName)
+                ? Norm(assignments[idx].ClassName)
+                : Norm(fallback);
+
+        int armySize = Math.Clamp(assignments.Count, 1, 4);
+        List<string> lines =
+        [
+            $"Options:ArmySize={armySize}",
+            "Options:DoEnh=True",
+            "Options:UsePotions=True",
+            "Options:PotionQuantity=10",
+            "Options:SkipOption=True"
+        ];
+
+        for (int i = 0; i < Math.Min(4, assignments.Count); i++)
+        {
+            ArmyRoleAssignment r = assignments[i];
+            string cls = Norm(r.ClassName);
+            if (!string.IsNullOrWhiteSpace(cls))
+                lines.Add($"Options:Class{i + 1}={cls},{r.AccountUsername.Trim()}");
+        }
+
+        switch ((presetId ?? string.Empty).Trim().ToLowerInvariant())
+        {
+            case "ultra_dailies_f2p":
+                lines.Add($"Options:WardenTaunter1={C(0, "ArchPaladin")}");
+                lines.Add($"Options:WardenTaunter2={C(2, "StoneCrusher")}");
+                lines.Add($"Options:Ball1Taunter={C(2, "StoneCrusher")}");
+                lines.Add($"Options:Ball2Killer={C(3, "King's Echo")}");
+                lines.Add($"Options:TynTaunter1={C(0, "ArchPaladin")}");
+                lines.Add($"Options:TynTaunter2={C(1, "Lord of Order")}");
+                break;
+            case "ultra_warden":
+                lines.Add($"Options:a={C(0, "Verus DoomKnight")}");
+                lines.Add($"Options:b={C(1, "ArchPaladin")}");
+                break;
+            case "ultra_tyndarius":
+                lines.Add($"Options:Ball1Taunter={C(1, "Verus DoomKnight")}");
+                lines.Add($"Options:Ball2Killer={C(3, "King's Echo")}");
+                lines.Add($"Options:TynTaunter1={C(0, "ArchPaladin")}");
+                lines.Add($"Options:TynTaunter2={C(2, "Lord of Order")}");
+                break;
+            case "ultra_speaker":
+                lines.Add($"Options:Taunter1={C(0, "Lord of Order")}");
+                lines.Add($"Options:Taunter2={C(1, "StoneCrusher")}");
+                lines.Add($"Options:Taunter3={C(2, "ArchPaladin")}");
+                break;
+            case "champion_drakath":
+                lines.Add($"Options:a={C(0, "ArchPaladin")}");
+                lines.Add($"Options:b={C(1, "Lord of Order")}");
+                lines.Add($"Options:c={C(2, "StoneCrusher")}");
+                lines.Add("Options:d=");
+                lines.Add("Options:SoloTaunt=False");
+                lines.Add("Options:HowManyTaunts=Three");
+                lines.Add("Options:ThresholdBuffer=250000");
+                break;
+            case "ultra_dage":
+                lines.Add($"Options:a={C(0, "ArchPaladin")}");
+                lines.Add($"Options:b={C(1, "StoneCrusher")}");
+                lines.Add($"Options:primaryDecayer={C(2, "Verus DoomKnight")}");
+                lines.Add("Options:secondaryDecayer=");
+                break;
+            case "ultra_nulgath":
+                lines.Add($"Options:a={C(0, "Lord of Order")}");
+                lines.Add($"Options:b={C(1, "ArchPaladin")}");
+                break;
+            case "ultra_darkon":
+                lines.Add($"Options:PrimaryTaunter={C(0, "Lord of Order")}");
+                lines.Add($"Options:SecondaryTaunter={C(1, "Verus DoomKnight")}");
+                break;
+            case "ultra_drago":
+                lines.Add($"Options:PrimaryTaunter={C(0, "ArchPaladin")}");
+                lines.Add($"Options:SecondaryTaunter={C(1, "Verus DoomKnight")}");
+                break;
+            case "ultra_gramiel":
+                lines.Add($"Options:LeftCrystalT1={C(0, "StoneCrusher")}");
+                lines.Add($"Options:RightCrystalT1={C(1, "Lord of Order")}");
+                lines.Add($"Options:LeftCrystalT2={C(2, "ArchPaladin")}");
+                lines.Add($"Options:RightCrystalT2={C(3, "ArchFiend")}");
+                break;
+        }
+
+        File.WriteAllLines(cfgPath, lines);
+    }
+
+    private void EvaluateUltraWave2Transition(List<ArmyMemberTelemetry> members, ArmySharedConfig config)
+    {
+        if (!config.UltraWave2Pending || config.CarrySupportEnabled || config.UltraClassQueueActive || config.StagedQueueActive)
+        {
+            _ultraWave1IdleSinceUtc = DateTime.MinValue;
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(config.UltraWave2ScriptPath)
+            || !File.Exists(config.UltraWave2ScriptPath)
+            || config.UltraWave2SquadUsernames.Count == 0)
+        {
+            config.UltraWave2Pending = false;
+            SaveConfig(config);
+            _ultraWave1IdleSinceUtc = DateTime.MinValue;
+            return;
+        }
+
+        // Wait at least 30s after Wave 1 dispatch so Wave-1 scripts have started running
+        if (config.UltraWave1DispatchedUtc != DateTime.MinValue
+            && (DateTime.UtcNow - config.UltraWave1DispatchedUtc).TotalSeconds < 30)
+        {
+            _ultraWave1IdleSinceUtc = DateTime.MinValue;
+            return;
+        }
+
+        List<ArmyMemberTelemetry> wave1Members = config.ActiveUltraSquadUsernames.Count > 0
+            ? members.Where(m => config.ActiveUltraSquadUsernames.Contains(m.Username, StringComparer.OrdinalIgnoreCase)).ToList()
+            : members;
+
+        if (wave1Members.Any(m => m.ScriptRunning))
+        {
+            _ultraWave1IdleSinceUtc = DateTime.MinValue;
+            return;
+        }
+
+        if (_ultraWave1IdleSinceUtc == DateTime.MinValue)
+        {
+            _ultraWave1IdleSinceUtc = DateTime.UtcNow;
+            return;
+        }
+
+        if ((DateTime.UtcNow - _ultraWave1IdleSinceUtc).TotalSeconds < 12)
+            return;
+
+        // Wave 1 finished cleanly -> transition into Wave 2 for the 5th+ account!
+        string wave2PresetId = config.UltraWave2PresetId;
+        string wave2OptionsStorage = config.UltraWave2OptionsStorage;
+        string wave2Script = config.UltraWave2ScriptPath;
+        List<string> wave2Names = config.UltraWave2SquadUsernames.Where(u => !string.IsNullOrWhiteSpace(u)).ToList();
+        List<ArmyRoleAssignment> wave2Roles = config.UltraWave2Roles?.ToList() ?? [];
+
+        config.UltraWave2Pending = false;
+        config.UltraWave2PresetId = string.Empty;
+        config.UltraWave2OptionsStorage = string.Empty;
+        config.UltraWave2ScriptPath = string.Empty;
+        config.UltraWave2SquadUsernames.Clear();
+        config.UltraWave2Roles.Clear();
+        _ultraWave1IdleSinceUtc = DateTime.MinValue;
+
+        List<ArmyMemberTelemetry> wave2Members = members
+            .Where(m => wave2Names.Contains(m.Username, StringComparer.OrdinalIgnoreCase))
+            .Take(4)
+            .ToList();
+
+        if (wave2Members.Count == 0)
+        {
+            SaveConfig(config);
+            return;
+        }
+
+        ArmyMemberTelemetry wave2Leader = wave2Members.FirstOrDefault(m =>
+            !string.IsNullOrWhiteSpace(config.LeaderUsername)
+            && string.Equals(m.Username, config.LeaderUsername, StringComparison.OrdinalIgnoreCase))
+            ?? wave2Members[0];
+
+        config.LeaderUsername = wave2Leader.Username;
+        config.ActiveUltraSquadUsernames = wave2Members.Select(m => m.Username).ToList();
+        config.ActiveUltraPresetId = wave2PresetId;
+        SaveConfig(config);
+
+        try
+        {
+            WriteUltraCfgForPreset(wave2PresetId, wave2OptionsStorage, wave2Roles);
+        }
+        catch { }
+
+        // Park resting Wave-1 member(s) who are not in Wave 2
+        foreach (ArmyMemberTelemetry resting in members.Where(m => !wave2Members.Any(w => w.Pid == m.Pid)))
+        {
+            SendTargetedCommand(resting.Pid, "ParkForUltra", new Dictionary<string, string>
+            {
+                ["parkMap"] = "battleon"
+            });
+        }
+
+        ClearStaleUltraSyncFiles();
+
+        if (wave2Members.Count >= 2)
+        {
+            string inviteTargets = string.Join(",", wave2Members.Where(m => m.Pid != wave2Leader.Pid).Select(m => m.Username));
+            if (!string.IsNullOrWhiteSpace(inviteTargets))
+                SendTargetedCommand(wave2Leader.Pid, "PartyInvite", new Dictionary<string, string> { ["targets"] = inviteTargets });
+        }
+
+        foreach (ArmyMemberTelemetry w2 in wave2Members)
+        {
+            ArmyRoleAssignment? role = wave2Roles.FirstOrDefault(r =>
+                string.Equals(r.AccountUsername, w2.Username, StringComparison.OrdinalIgnoreCase));
+            if (role != null)
+            {
+                SendTargetedCommand(w2.Pid, "ApplyRole", new Dictionary<string, string>
+                {
+                    ["role"] = role.RoleName,
+                    ["className"] = role.ClassName,
+                    ["weapon"] = role.WeaponName,
+                    ["helm"] = role.HelmName,
+                    ["cape"] = role.CapeName,
+                    ["potion"] = role.PotionOrScroll,
+                    ["skillMode"] = role.SkillMode
+                });
+            }
+            SendTargetedCommand(w2.Pid, "RunScript", new Dictionary<string, string> { ["path"] = wave2Script });
+        }
+
+        AppendActivityLog($"[Ultra Wave 2] Wave 1 selesai! Otomatis lanjut Wave 2 ({Path.GetFileName(wave2Script)}) untuk carry akun ke-5: {string.Join(", ", wave2Members.Select(m => m.Username))}.");
+    }
+
     private void EvaluateLeaderGroupAutomation(IScriptInterface bot, ArmySharedConfig config)
     {
         List<ArmyMemberTelemetry> members = ReadLiveMembers().Where(m => m.Playing).ToList();
@@ -1915,6 +2157,9 @@ public sealed class ArmyCoordinatorService : IArmyCoordinatorService
 
         // Mandatory All-Account Ultra Class Roster Queue (+Snowball Carry Support)
         EvaluateMandatoryUltraClassQueue(members, config);
+
+        // Optional Wave-2 Carry for 5th+ parked account after Wave-1 Ultra finishes
+        EvaluateUltraWave2Transition(members, config);
 
         // Auto-advance Sticky Focus-First target & auto-finish Carry Support
         if (config.CarrySupportEnabled && !config.StagedQueueActive && !config.UltraClassQueueActive)
@@ -1997,6 +2242,7 @@ public sealed class ArmyCoordinatorService : IArmyCoordinatorService
                                 config.LeaderUsername = ultraLeader.Username;
                                 config.ActiveUltraSquadUsernames = squadNames;
                                 config.ActiveUltraPresetId = nextUltraPresetId;
+                                config.UltraWave1DispatchedUtc = DateTime.UtcNow;
                                 SaveConfig(config);
 
                                 // Park any 5th+ helper account outside party & Ultra room before starting Ultra!

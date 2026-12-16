@@ -147,6 +147,11 @@ public sealed partial class ArmyOperationsViewModel : BotControlViewModelBase, I
         _followLeaderWhenIdle = sharedCfg.FollowLeaderWhenIdle;
         _partyAntiLagEnabled = sharedCfg.PartyAntiLagEnabled;
         _partyAutoBoostsEnabled = sharedCfg.PartyAutoBoostsEnabled;
+        _strictUltraMetaClasses = sharedCfg.StrictUltraMetaClasses;
+        _pinnedUltraUsernamesText = sharedCfg.PinnedUltraUsernames?.Count > 0
+            ? string.Join(", ", sharedCfg.PinnedUltraUsernames)
+            : "revus, charisna";
+        _ultraCarryFifthWaveEnabled = sharedCfg.UltraCarryFifthWaveEnabled;
 
         _accountManager.Accounts.CollectionChanged += (_, _) => Dispatcher.UIThread.Post(RefreshLeaderOptions);
 
@@ -259,7 +264,15 @@ public sealed partial class ArmyOperationsViewModel : BotControlViewModelBase, I
     [ObservableProperty]
     private bool _strictUltraMetaClasses = true;
 
+    [ObservableProperty]
+    private string _pinnedUltraUsernamesText = "revus, charisna";
+
+    [ObservableProperty]
+    private bool _ultraCarryFifthWaveEnabled = false;
+
     partial void OnStrictUltraMetaClassesChanged(bool value) => PersistPartyPreferencesToConfig();
+    partial void OnPinnedUltraUsernamesTextChanged(string value) => PersistPartyPreferencesToConfig();
+    partial void OnUltraCarryFifthWaveEnabledChanged(bool value) => PersistPartyPreferencesToConfig();
 
     partial void OnPrivatePartyRoomEnabledChanged(bool value) => PersistPartyPreferencesToConfig();
     partial void OnPrivatePartyRoomNumberChanged(int value) => PersistPartyPreferencesToConfig();
@@ -383,6 +396,8 @@ public sealed partial class ArmyOperationsViewModel : BotControlViewModelBase, I
             cfg.PartyAntiLagEnabled = PartyAntiLagEnabled;
             cfg.PartyAutoBoostsEnabled = PartyAutoBoostsEnabled;
             cfg.StrictUltraMetaClasses = StrictUltraMetaClasses;
+            cfg.PinnedUltraUsernames = ArmyLiveIpcHelper.ParsePinnedUltraUsernames(PinnedUltraUsernamesText);
+            cfg.UltraCarryFifthWaveEnabled = UltraCarryFifthWaveEnabled;
             cfg.UltraClassQueueActive = false;
             cfg.UltraClassQueueDispatchedIndex = -1;
             ArmyLiveIpcHelper.SaveConfig(cfg);
@@ -803,6 +818,7 @@ public sealed partial class ArmyOperationsViewModel : BotControlViewModelBase, I
 
         selected = OrderWithPreferredLeader(selected, a => a.Username);
 
+        List<string> pinnedUltraUsers = ArmyLiveIpcHelper.ParsePinnedUltraUsernames(PinnedUltraUsernamesText);
         List<string> preParkedUltraUsers = [];
         if (IsUltraKind && selected.Count > 4)
         {
@@ -814,24 +830,31 @@ public sealed partial class ArmyOperationsViewModel : BotControlViewModelBase, I
                 ExplicitLeaderUsername,
                 preLive,
                 preVaults,
-                MissionAutoFarmHero,
-                StrictUltraMetaClasses);
+                MissionAutoFarmHero || UltraCarryFifthWaveEnabled,
+                StrictUltraMetaClasses,
+                pinnedUltraUsers);
 
-            HashSet<string> chosenSet = new(chosenUsers, StringComparer.OrdinalIgnoreCase);
-            selected = chosenUsers
-                .Select(u => selected.FirstOrDefault(a => string.Equals(a.Username, u, StringComparison.OrdinalIgnoreCase)))
-                .Where(a => a != null)
-                .Cast<IAccountItemViewModel>()
-                .ToList();
-            preParkedUltraUsers = parkedUsers;
-
-            if (parkedUsers.Count > 0)
+            if (UltraCarryFifthWaveEnabled)
             {
-                LogWatchdog($"[Ultra Pre-Check] Dari {chosenUsers.Count + parkedUsers.Count} akun, dipilih 4 akun optimal ({string.Join(", ", chosenUsers)}; Leader: {selected[0].Username}). Diparkir di luar party/room: {string.Join(", ", parkedUsers)}.");
+                LogWatchdog($"[Ultra Pre-Check 2-Wave] Meluncurkan semua {selected.Count} akun (Wajib Hadir: {string.Join(", ", pinnedUltraUsers)}). Akun ke-5 akan diparkir saat Wave 1 lalu otomatis di-carry di Wave 2.");
             }
-            else if (!allOwned && MissionAutoFarmHero)
+            else
             {
-                LogWatchdog($"[Ultra Pre-Check] Ada hero Ultra yang belum dimiliki → meluncurkan {selected.Count} akun untuk Carry Farm Hero dulu sebelum masuk Ultra 4-pemain.");
+                selected = chosenUsers
+                    .Select(u => selected.FirstOrDefault(a => string.Equals(a.Username, u, StringComparison.OrdinalIgnoreCase)))
+                    .Where(a => a != null)
+                    .Cast<IAccountItemViewModel>()
+                    .ToList();
+                preParkedUltraUsers = parkedUsers;
+
+                if (parkedUsers.Count > 0)
+                {
+                    LogWatchdog($"[Ultra Pre-Check] Dari {chosenUsers.Count + parkedUsers.Count} akun, dipilih 4 akun optimal ({string.Join(", ", chosenUsers)}; Leader: {selected[0].Username}). Diparkir di luar party/room: {string.Join(", ", parkedUsers)}.");
+                }
+                else if (!allOwned && MissionAutoFarmHero)
+                {
+                    LogWatchdog($"[Ultra Pre-Check] Ada hero Ultra yang belum dimiliki → meluncurkan {selected.Count} akun untuk Carry Farm Hero dulu sebelum masuk Ultra 4-pemain.");
+                }
             }
         }
 
@@ -860,6 +883,8 @@ public sealed partial class ArmyOperationsViewModel : BotControlViewModelBase, I
             cfg.PartyAntiLagEnabled = PartyAntiLagEnabled;
             cfg.PartyAutoBoostsEnabled = PartyAutoBoostsEnabled;
             cfg.StrictUltraMetaClasses = StrictUltraMetaClasses;
+            cfg.PinnedUltraUsernames = pinnedUltraUsers;
+            cfg.UltraCarryFifthWaveEnabled = UltraCarryFifthWaveEnabled;
             cfg.UltraClassQueueActive = false;
             cfg.UltraClassQueueDispatchedIndex = -1;
             if (IsUltraKind && preParkedUltraUsers.Count > 0)
@@ -871,6 +896,7 @@ public sealed partial class ArmyOperationsViewModel : BotControlViewModelBase, I
             {
                 cfg.ActiveUltraSquadUsernames.Clear();
                 cfg.ActiveUltraPresetId = string.Empty;
+                cfg.UltraWave2Pending = false;
             }
             ArmyLiveIpcHelper.SaveConfig(cfg);
             ArmyLiveIpcHelper.SyncPartyAndPreQuestCboForSquad(selected.Select(a => a.Username).ToList(), cfg);
@@ -990,19 +1016,41 @@ public sealed partial class ArmyOperationsViewModel : BotControlViewModelBase, I
         if (IsUltraKind)
         {
             // Screen ALL online accounts BEFORE forming party so the optimal 4 unique-class accounts are chosen
-            // and any 5th+ account is cleanly parked outside the party & Ultra room!
+            // (with Pinned Core accounts guaranteed present) and any 5th+ account is cleanly parked (or queued for Wave 2)!
+            List<string> pinnedUltraUsers = ArmyLiveIpcHelper.ParsePinnedUltraUsernames(PinnedUltraUsernamesText);
             List<AccountVaultSnapshot> vaults = ArmyLiveIpcHelper.ReadVaultSnapshots();
             var (ultraSquad, roles, scriptFull, missingJobs) = ArmyLiveIpcHelper.PrepareUltraPresetForSquad(
                 MissionUltraPresetId,
                 squad,
                 vaults,
                 ExplicitLeaderUsername,
-                StrictUltraMetaClasses);
+                StrictUltraMetaClasses,
+                pinnedUltraUsers);
 
             if (ultraSquad.Count == 0)
             {
                 MissionStatusText = "Tidak ada akun yang tersedia untuk misi Ultra.";
                 return;
+            }
+
+            var wave2Plan = UltraCarryFifthWaveEnabled && squad.Count > 4
+                ? ArmyLiveIpcHelper.BuildWave2UltraPlan(
+                    MissionUltraPresetId,
+                    squad,
+                    ultraSquad,
+                    vaults,
+                    ExplicitLeaderUsername,
+                    StrictUltraMetaClasses,
+                    pinnedUltraUsers)
+                : null;
+
+            if (wave2Plan.HasValue && wave2Plan.Value.MissingHeroJobs.Count > 0)
+            {
+                foreach (var w2Job in wave2Plan.Value.MissingHeroJobs)
+                {
+                    if (!missingJobs.Any(j => j.Member.Pid == w2Job.Member.Pid && string.Equals(j.ClassName, w2Job.ClassName, StringComparison.OrdinalIgnoreCase)))
+                        missingJobs.Add(w2Job);
+                }
             }
 
             if (MissionAutoFarmHero && missingJobs.Count > 0)
@@ -1038,6 +1086,21 @@ public sealed partial class ArmyOperationsViewModel : BotControlViewModelBase, I
                 cfg.CarryNextTargetUsernames = ultraSquad.Select(m => m.Username).ToList();
                 cfg.CarryNextUltraPresetId = MissionUltraPresetId;
                 cfg.CarryNextUltraRoles = roles;
+                if (wave2Plan.HasValue)
+                {
+                    cfg.UltraWave2Pending = true;
+                    cfg.UltraWave2PresetId = MissionUltraPresetId;
+                    cfg.UltraWave2OptionsStorage = wave2Plan.Value.OptionsStorage;
+                    cfg.UltraWave2ScriptPath = File.Exists(wave2Plan.Value.ScriptFullPath) ? wave2Plan.Value.ScriptFullPath : scriptFull;
+                    cfg.UltraWave2SquadUsernames = wave2Plan.Value.Wave2Squad.Select(m => m.Username).ToList();
+                    cfg.UltraWave2Roles = wave2Plan.Value.Wave2Assignments;
+                }
+                else
+                {
+                    cfg.UltraWave2Pending = false;
+                    cfg.UltraWave2SquadUsernames.Clear();
+                    cfg.UltraWave2Roles.Clear();
+                }
                 ArmyLiveIpcHelper.SaveConfig(cfg);
 
                 if (squad.Count >= 2)
@@ -1053,7 +1116,7 @@ public sealed partial class ArmyOperationsViewModel : BotControlViewModelBase, I
                 foreach (var job in missingJobs)
                     ArmyLiveIpcHelper.SendTargetedCommand(job.Member.Pid, "RunScript", new Dictionary<string, string> { ["path"] = job.FarmFullPath });
 
-                string msg = $"[Mission Ultra] {missingJobs.Count} akun belum punya hero → Auto Farm (+Carry {squad.Count} akun) dulu sebelum lanjut Ultra 4-pemain.";
+                string msg = $"[Mission Ultra] {missingJobs.Count} akun belum punya hero F2P Meta → Auto Farm (+Carry {squad.Count} akun) dulu sebelum lanjut Ultra 4-pemain.";
                 MissionStatusText = msg;
                 LogWatchdog(msg);
                 ArmyLiveIpcHelper.AppendActivityLog(msg);
@@ -1070,6 +1133,25 @@ public sealed partial class ArmyOperationsViewModel : BotControlViewModelBase, I
             cleanCfg.LeaderUsername = ultraLeader.Username;
             cleanCfg.ActiveUltraSquadUsernames = ultraSquad.Select(m => m.Username).ToList();
             cleanCfg.ActiveUltraPresetId = MissionUltraPresetId;
+            cleanCfg.UltraWave1DispatchedUtc = DateTime.UtcNow;
+            if (wave2Plan.HasValue)
+            {
+                cleanCfg.UltraWave2Pending = true;
+                cleanCfg.UltraWave2PresetId = MissionUltraPresetId;
+                cleanCfg.UltraWave2OptionsStorage = wave2Plan.Value.OptionsStorage;
+                cleanCfg.UltraWave2ScriptPath = File.Exists(wave2Plan.Value.ScriptFullPath) ? wave2Plan.Value.ScriptFullPath : scriptFull;
+                cleanCfg.UltraWave2SquadUsernames = wave2Plan.Value.Wave2Squad.Select(m => m.Username).ToList();
+                cleanCfg.UltraWave2Roles = wave2Plan.Value.Wave2Assignments;
+            }
+            else
+            {
+                cleanCfg.UltraWave2Pending = false;
+                cleanCfg.UltraWave2PresetId = string.Empty;
+                cleanCfg.UltraWave2OptionsStorage = string.Empty;
+                cleanCfg.UltraWave2ScriptPath = string.Empty;
+                cleanCfg.UltraWave2SquadUsernames.Clear();
+                cleanCfg.UltraWave2Roles.Clear();
+            }
             cleanCfg.UltraClassQueueActive = false;
             cleanCfg.UltraClassQueueDispatchedIndex = -1;
             cleanCfg.RoomGuardEnabled = false;
@@ -1126,7 +1208,9 @@ public sealed partial class ArmyOperationsViewModel : BotControlViewModelBase, I
             }
 
             string parkedNote = parkedExtras.Count > 0
-                ? $" | Diparkir: {string.Join(", ", parkedExtras.Select(p => p.Username))}"
+                ? (wave2Plan.HasValue
+                    ? $" | Wave 2 Carry antre: {string.Join(", ", parkedExtras.Select(p => p.Username))}"
+                    : $" | Diparkir: {string.Join(", ", parkedExtras.Select(p => p.Username))}")
                 : string.Empty;
             string okMsg = $"[Mission Ultra] '{MissionUltraPresetId}' dimulai pada {ultraSquad.Count} akun ({string.Join(", ", roles.Select(r => $"{r.AccountUsername}={r.ClassName}"))}){parkedNote}!";
             MissionStatusText = okMsg;

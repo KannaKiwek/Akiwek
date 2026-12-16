@@ -483,9 +483,146 @@ public static partial class ArmyLiveIpcHelper
     private static string NormalizeUltraClassName(string? cls)
     {
         string trimmed = (cls ?? string.Empty).Trim();
-        return string.Equals(trimmed, "Lord Of Order", StringComparison.OrdinalIgnoreCase)
-            ? "Lord of Order"
-            : trimmed;
+        if (string.Equals(trimmed, "Lord Of Order", StringComparison.OrdinalIgnoreCase))
+            return "Lord of Order";
+        return trimmed;
+    }
+
+    public static string CanonicalUltraClassFamily(string? cls)
+    {
+        string norm = NormalizeUltraClassName(cls).ToLowerInvariant();
+        return norm switch
+        {
+            "chrono shadowhunter" or "chrono shadowslayer" => "chrono_shadowhunter",
+            "quantum chronomancer" or "continuum chronomancer" => "quantum_chronomancer",
+            "obsidian paladin chronomancer" or "paladin chronomancer" => "paladin_chronomancer",
+            "interstellar knight" or "infinity knight" => "infinity_knight",
+            "shadowweaver of time" or "shadowstalker of time" or "shadowwalker of time" => "swot",
+            "phantom chronomancer" or "phantasm chronomancer" => "phantom_chronomancer",
+            "stonecrusher" or "infinity titan" => "stonecrusher",
+            _ => norm
+        };
+    }
+
+    public static List<string> ParsePinnedUltraUsernames(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw))
+            return [];
+        return raw
+            .Split([',', ';', '\r', '\n'], StringSplitOptions.RemoveEmptyEntries)
+            .Select(s => s.Trim())
+            .Where(s => !string.IsNullOrWhiteSpace(s))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+    }
+
+    // Hybrid Best-For-Ultra slot options:
+    // Suitable owned Calendar classes rank first (0..k); the FINAL entry is ALWAYS the farmable F2P Meta Anchor.
+    // Calendar classes are never farmed; strict mechanic anchors (LoO, Speaker taunters, Drakath AP) remain locked.
+    private static readonly Dictionary<string, string[][]> HybridStrictSlotOptions = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["ultra_dailies_f2p"] =
+        [
+            ["Obsidian Paladin Chronomancer", "Paladin Chronomancer", "ArchPaladin"],
+            ["Lord of Order"],
+            ["Quantum Chronomancer", "Continuum Chronomancer", "StoneCrusher"],
+            ["Chrono ShadowHunter", "Chrono ShadowSlayer", "Interstellar Knight", "Infinity Knight", "ShadowWeaver of Time", "ShadowStalker of Time", "ShadowWalker of Time", "King's Echo"]
+        ],
+        ["ultra_ezrajal"] =
+        [
+            ["Quantum Chronomancer", "Continuum Chronomancer", "Verus DoomKnight"],
+            ["Lord of Order"],
+            ["Obsidian Paladin Chronomancer", "Paladin Chronomancer", "StoneCrusher"],
+            ["Chrono ShadowHunter", "Chrono ShadowSlayer", "Interstellar Knight", "Infinity Knight", "ShadowWeaver of Time", "ShadowStalker of Time", "ShadowWalker of Time", "King's Echo"]
+        ],
+        ["ultra_warden"] =
+        [
+            ["Quantum Chronomancer", "Continuum Chronomancer", "Verus DoomKnight"],
+            ["Obsidian Paladin Chronomancer", "Paladin Chronomancer", "ArchPaladin"],
+            ["Lord of Order"],
+            ["Chrono ShadowHunter", "Chrono ShadowSlayer", "Interstellar Knight", "Infinity Knight", "ShadowWeaver of Time", "ShadowStalker of Time", "ShadowWalker of Time", "King's Echo"]
+        ],
+        ["ultra_engineer"] =
+        [
+            ["Quantum Chronomancer", "Continuum Chronomancer", "Verus DoomKnight"],
+            ["Lord of Order"],
+            ["Obsidian Paladin Chronomancer", "Paladin Chronomancer", "StoneCrusher"],
+            ["Chrono ShadowHunter", "Chrono ShadowSlayer", "Interstellar Knight", "Infinity Knight", "ShadowWeaver of Time", "ShadowStalker of Time", "ShadowWalker of Time", "King's Echo"]
+        ],
+        ["ultra_tyndarius"] =
+        [
+            ["Obsidian Paladin Chronomancer", "Paladin Chronomancer", "ArchPaladin"],
+            ["Quantum Chronomancer", "Continuum Chronomancer", "Verus DoomKnight"],
+            ["Lord of Order"],
+            ["Chrono ShadowHunter", "Chrono ShadowSlayer", "Interstellar Knight", "Infinity Knight", "ShadowWeaver of Time", "ShadowStalker of Time", "ShadowWalker of Time", "King's Echo"]
+        ],
+        ["ultra_speaker"] =
+        [
+            ["Lord of Order"],
+            ["StoneCrusher"],
+            ["ArchPaladin"],
+            ["Quantum Chronomancer", "Continuum Chronomancer", "Chrono ShadowHunter", "Chrono ShadowSlayer", "Verus DoomKnight"]
+        ],
+        ["champion_drakath"] =
+        [
+            ["ArchPaladin"],
+            ["Lord of Order"],
+            ["Quantum Chronomancer", "Continuum Chronomancer", "StoneCrusher"],
+            ["Chrono ShadowHunter", "Chrono ShadowSlayer", "Shaman"]
+        ],
+        ["ultra_dage"] =
+        [
+            ["ArchPaladin"],
+            ["Quantum Chronomancer", "Continuum Chronomancer", "StoneCrusher"],
+            ["Verus DoomKnight"],
+            ["Chrono ShadowHunter", "Chrono ShadowSlayer", "Interstellar Knight", "Infinity Knight", "King's Echo"]
+        ],
+        ["ultra_nulgath"] =
+        [
+            ["Lord of Order"],
+            ["Obsidian Paladin Chronomancer", "Paladin Chronomancer", "ArchPaladin"],
+            ["Quantum Chronomancer", "Continuum Chronomancer", "Verus DoomKnight"],
+            ["Chrono ShadowHunter", "Chrono ShadowSlayer", "Interstellar Knight", "Infinity Knight", "ShadowWeaver of Time", "ShadowStalker of Time", "ShadowWalker of Time", "King's Echo"]
+        ],
+        ["ultra_darkon"] =
+        [
+            ["Lord of Order"],
+            ["Quantum Chronomancer", "Continuum Chronomancer", "Verus DoomKnight"],
+            ["Obsidian Paladin Chronomancer", "Paladin Chronomancer", "StoneCrusher"],
+            ["Chrono ShadowHunter", "Chrono ShadowSlayer", "Interstellar Knight", "Infinity Knight", "Phantom Chronomancer", "Phantasm Chronomancer", "King's Echo"]
+        ],
+        ["ultra_drago"] =
+        [
+            ["Obsidian Paladin Chronomancer", "Paladin Chronomancer", "ArchPaladin"],
+            ["Quantum Chronomancer", "Continuum Chronomancer", "Verus DoomKnight"],
+            ["Lord of Order"],
+            ["Chrono ShadowHunter", "Chrono ShadowSlayer", "Interstellar Knight", "Infinity Knight", "King's Echo"]
+        ],
+        ["ultra_gramiel"] =
+        [
+            ["Quantum Chronomancer", "Continuum Chronomancer", "StoneCrusher"],
+            ["Lord of Order"],
+            ["Obsidian Paladin Chronomancer", "Paladin Chronomancer", "ArchPaladin"],
+            ["Chrono ShadowHunter", "Chrono ShadowSlayer", "Interstellar Knight", "Infinity Knight", "ArchFiend"]
+        ]
+    };
+
+    private static string[] GetAllowedClassesForSlot(ManagerUltraPresetSpec spec, int slotIndex, bool strictMetaClasses)
+    {
+        string[]? hybrid = HybridStrictSlotOptions.TryGetValue(spec.Id, out string[][]? rows) && slotIndex < rows.Length
+            ? rows[slotIndex]
+            : null;
+
+        if (strictMetaClasses)
+            return hybrid ?? [NormalizeUltraClassName(spec.Roles[slotIndex].DefaultClass)];
+
+        IEnumerable<string> combined = (hybrid ?? [NormalizeUltraClassName(spec.Roles[slotIndex].DefaultClass)])
+            .Concat(slotIndex < spec.RoleFallbacks.Length ? spec.RoleFallbacks[slotIndex] : []);
+        return combined
+            .Select(NormalizeUltraClassName)
+            .Where(c => !string.IsNullOrWhiteSpace(c))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToArray();
     }
 
     private sealed record UltraCandidateAccount(
@@ -498,7 +635,8 @@ public static partial class ArmyLiveIpcHelper
             ManagerUltraPresetSpec spec,
             IReadOnlyList<UltraCandidateAccount> candidates,
             string? preferredLeaderUsername,
-            bool strictMetaClasses = true)
+            bool strictMetaClasses = true,
+            IReadOnlyCollection<string>? pinnedUsernames = null)
     {
         int slotCount = Math.Min(4, spec.Roles.Length);
         int accountCount = candidates.Count;
@@ -506,15 +644,29 @@ public static partial class ArmyLiveIpcHelper
         bool hasPrefLeader = !string.IsNullOrWhiteSpace(prefLeader)
             && !string.Equals(prefLeader, "Auto (Akun Pertama)", StringComparison.OrdinalIgnoreCase);
 
+        HashSet<string> pinnedSet = pinnedUsernames != null && pinnedUsernames.Count > 0
+            ? new HashSet<string>(pinnedUsernames.Where(u => !string.IsNullOrWhiteSpace(u)).Select(u => u.Trim()), StringComparer.OrdinalIgnoreCase)
+            : new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        bool[] isPinned = new bool[accountCount];
+        int totalPinnedPresent = 0;
+        for (int a = 0; a < accountCount; a++)
+        {
+            if (pinnedSet.Contains(candidates[a].Username))
+            {
+                isPinned[a] = true;
+                totalPinnedPresent++;
+            }
+        }
+        int maxNonPinnedAllowed = Math.Max(0, slotCount - Math.Min(slotCount, totalPinnedPresent));
+
         // Precompute feasible (accountIdx, className, rank) per slot
-        // In Strict Meta mode, each slot ONLY accepts its #1 Best-For-Ultra Meta class (never downgrades to weaker classes)
+        // In Hybrid Meta mode, each slot accepts suitable owned Calendar upgrades (ranked best-first) + its authoritative F2P Anchor.
         List<(int AccIdx, string ClassName, int Rank)>[] slotOptions = new List<(int, string, int)>[slotCount];
         for (int s = 0; s < slotCount; s++)
         {
             slotOptions[s] = [];
-            string[] allowed = strictMetaClasses
-                ? [NormalizeUltraClassName(spec.Roles[s].DefaultClass)]
-                : spec.RoleFallbacks[s];
+            string[] allowed = GetAllowedClassesForSlot(spec, s, strictMetaClasses);
             for (int a = 0; a < accountCount; a++)
             {
                 for (int r = 0; r < allowed.Length; r++)
@@ -527,26 +679,29 @@ public static partial class ArmyLiveIpcHelper
         }
 
         int bestFilled = -1;
+        int bestPinnedFilled = -1;
         int bestLeaderIncluded = -1;
         int bestRankSum = int.MaxValue;
         int bestRosterScore = -1;
         Dictionary<int, (int AccountIndex, string ClassName)> bestMatched = new();
 
         bool[] usedAcc = new bool[accountCount];
-        HashSet<string> usedClasses = new(StringComparer.OrdinalIgnoreCase);
+        HashSet<string> usedFamilies = new(StringComparer.OrdinalIgnoreCase);
         (int AccIdx, string ClassName)?[] current = new (int, string)?[slotCount];
 
-        void Search(int slot, int filled, int rankSum, int leaderInc, int rosterScore)
+        void Search(int slot, int filled, int pinnedFilled, int nonPinnedUsed, int rankSum, int leaderInc, int rosterScore)
         {
             if (slot == slotCount)
             {
                 bool better = filled > bestFilled
-                    || (filled == bestFilled && leaderInc > bestLeaderIncluded)
-                    || (filled == bestFilled && leaderInc == bestLeaderIncluded && rankSum < bestRankSum)
-                    || (filled == bestFilled && leaderInc == bestLeaderIncluded && rankSum == bestRankSum && rosterScore > bestRosterScore);
+                    || (filled == bestFilled && pinnedFilled > bestPinnedFilled)
+                    || (filled == bestFilled && pinnedFilled == bestPinnedFilled && leaderInc > bestLeaderIncluded)
+                    || (filled == bestFilled && pinnedFilled == bestPinnedFilled && leaderInc == bestLeaderIncluded && rankSum < bestRankSum)
+                    || (filled == bestFilled && pinnedFilled == bestPinnedFilled && leaderInc == bestLeaderIncluded && rankSum == bestRankSum && rosterScore > bestRosterScore);
                 if (better)
                 {
                     bestFilled = filled;
+                    bestPinnedFilled = pinnedFilled;
                     bestLeaderIncluded = leaderInc;
                     bestRankSum = rankSum;
                     bestRosterScore = rosterScore;
@@ -566,27 +721,32 @@ public static partial class ArmyLiveIpcHelper
 
             foreach (var opt in slotOptions[slot])
             {
-                if (usedAcc[opt.AccIdx] || usedClasses.Contains(opt.ClassName))
+                string family = CanonicalUltraClassFamily(opt.ClassName);
+                if (usedAcc[opt.AccIdx] || usedFamilies.Contains(family))
+                    continue;
+                int nextNonPinned = nonPinnedUsed + (isPinned[opt.AccIdx] ? 0 : 1);
+                if (nextNonPinned > maxNonPinnedAllowed)
                     continue;
 
                 usedAcc[opt.AccIdx] = true;
-                usedClasses.Add(opt.ClassName);
+                usedFamilies.Add(family);
                 current[slot] = (opt.AccIdx, opt.ClassName);
 
+                int addPinned = isPinned[opt.AccIdx] ? 1 : 0;
                 int addLeader = hasPrefLeader && string.Equals(candidates[opt.AccIdx].Username, prefLeader, StringComparison.OrdinalIgnoreCase) ? 1 : 0;
                 int addRoster = candidates[opt.AccIdx].Level + (candidates[opt.AccIdx].OwnedClasses.Count * 10);
-                Search(slot + 1, filled + 1, rankSum + opt.Rank, leaderInc + addLeader, rosterScore + addRoster);
+                Search(slot + 1, filled + 1, pinnedFilled + addPinned, nextNonPinned, rankSum + opt.Rank, leaderInc + addLeader, rosterScore + addRoster);
 
                 current[slot] = null;
-                usedClasses.Remove(opt.ClassName);
+                usedFamilies.Remove(family);
                 usedAcc[opt.AccIdx] = false;
             }
 
             // Allow leaving this slot unfilled only if fewer than 4 accounts can fill all slots uniquely
-            Search(slot + 1, filled, rankSum, leaderInc, rosterScore);
+            Search(slot + 1, filled, pinnedFilled, nonPinnedUsed, rankSum, leaderInc, rosterScore);
         }
 
-        Search(0, 0, 0, 0, 0);
+        Search(0, 0, 0, 0, 0, 0, 0);
         return (bestMatched, bestFilled);
     }
 
@@ -598,7 +758,8 @@ public static partial class ArmyLiveIpcHelper
             IReadOnlyList<ArmyMemberTelemetry> liveMembers,
             IReadOnlyList<AccountVaultSnapshot> snapshots,
             bool allowExtraHelpersIfMissingHero,
-            bool strictMetaClasses = true)
+            bool strictMetaClasses = true,
+            IReadOnlyCollection<string>? pinnedUsernames = null)
     {
         if (candidateUsernames.Count <= 4)
             return ([.. candidateUsernames], [], true);
@@ -641,8 +802,12 @@ public static partial class ArmyLiveIpcHelper
             candidates.Add(new UltraCandidateAccount(username, level, owned));
         }
 
+        HashSet<string> pinnedSet = pinnedUsernames != null && pinnedUsernames.Count > 0
+            ? new HashSet<string>(pinnedUsernames.Where(u => !string.IsNullOrWhiteSpace(u)).Select(u => u.Trim()), StringComparer.OrdinalIgnoreCase)
+            : new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
         int slotCount = Math.Min(4, spec.Roles.Length);
-        var (matched, filledCount) = SolveBestUniqueUltraAssignment(spec, candidates, preferredLeaderUsername, strictMetaClasses);
+        var (matched, filledCount) = SolveBestUniqueUltraAssignment(spec, candidates, preferredLeaderUsername, strictMetaClasses, pinnedSet);
         bool allOwned = filledCount >= Math.Min(slotCount, candidateUsernames.Count);
 
         // If hero farming is needed and AutoFarmHero is enabled, allow all 5 accounts to launch so extras help carry the farm first
@@ -654,7 +819,8 @@ public static partial class ArmyLiveIpcHelper
         {
             foreach (int idx in Enumerable.Range(0, candidates.Count)
                 .Where(i => !chosenIdx.Contains(i))
-                .OrderByDescending(i => !string.IsNullOrWhiteSpace(preferredLeaderUsername)
+                .OrderByDescending(i => pinnedSet.Contains(candidates[i].Username) ? 1 : 0)
+                .ThenByDescending(i => !string.IsNullOrWhiteSpace(preferredLeaderUsername)
                     && string.Equals(candidates[i].Username, preferredLeaderUsername.Trim(), StringComparison.OrdinalIgnoreCase) ? 1 : 0)
                 .ThenByDescending(i => candidates[i].OwnedClasses.Count)
                 .ThenByDescending(i => candidates[i].Level))
@@ -668,6 +834,7 @@ public static partial class ArmyLiveIpcHelper
         List<string> selectedUsers = chosenIdx
             .OrderBy(i => !string.IsNullOrWhiteSpace(preferredLeaderUsername)
                 && string.Equals(candidates[i].Username, preferredLeaderUsername.Trim(), StringComparison.OrdinalIgnoreCase) ? 0 : 1)
+            .ThenBy(i => pinnedSet.Contains(candidates[i].Username) ? 0 : 1)
             .ThenBy(i => i)
             .Select(i => candidates[i].Username)
             .ToList();
@@ -683,7 +850,9 @@ public static partial class ArmyLiveIpcHelper
             List<ArmyMemberTelemetry> squadMembers,
             List<AccountVaultSnapshot> snapshots,
             string? preferredLeaderUsername = null,
-            bool strictMetaClasses = true)
+            bool strictMetaClasses = true,
+            IReadOnlyCollection<string>? pinnedUsernames = null,
+            bool writeCfg = true)
     {
         ManagerUltraPresetSpec spec = UltraPresets.FirstOrDefault(p => string.Equals(p.Id, presetId, StringComparison.OrdinalIgnoreCase))
             ?? UltraPresets[0];
@@ -716,17 +885,22 @@ public static partial class ArmyLiveIpcHelper
             candidates.Add(new UltraCandidateAccount(m.Username, level, owned));
         }
 
+        HashSet<string> pinnedSet = pinnedUsernames != null && pinnedUsernames.Count > 0
+            ? new HashSet<string>(pinnedUsernames.Where(u => !string.IsNullOrWhiteSpace(u)).Select(u => u.Trim()), StringComparer.OrdinalIgnoreCase)
+            : new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
         int slotCount = Math.Min(4, spec.Roles.Length);
-        var (matched, _) = SolveBestUniqueUltraAssignment(spec, candidates, preferredLeaderUsername, strictMetaClasses);
+        var (matched, _) = SolveBestUniqueUltraAssignment(spec, candidates, preferredLeaderUsername, strictMetaClasses, pinnedSet);
 
         HashSet<int> usedAccIdx = matched.Values.Select(v => v.AccountIndex).ToHashSet();
-        HashSet<string> usedClasses = matched.Values
-            .Select(v => NormalizeUltraClassName(v.ClassName))
+        HashSet<string> usedFamilies = matched.Values
+            .Select(v => CanonicalUltraClassFamily(v.ClassName))
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
         List<int> leftoverIdx = Enumerable.Range(0, squadMembers.Count)
             .Where(i => !usedAccIdx.Contains(i))
-            .OrderByDescending(i => !string.IsNullOrWhiteSpace(preferredLeaderUsername)
+            .OrderByDescending(i => pinnedSet.Contains(squadMembers[i].Username) ? 1 : 0)
+            .ThenByDescending(i => !string.IsNullOrWhiteSpace(preferredLeaderUsername)
                 && string.Equals(squadMembers[i].Username, preferredLeaderUsername.Trim(), StringComparison.OrdinalIgnoreCase) ? 1 : 0)
             .ThenByDescending(i => candidates[i].OwnedClasses.Count)
             .ThenByDescending(i => candidates[i].Level)
@@ -751,14 +925,14 @@ public static partial class ArmyLiveIpcHelper
             else if (leftCursor < leftoverIdx.Count)
             {
                 accIdx = leftoverIdx[leftCursor++];
-                // In Strict Meta mode, assign the exact #1 Best-For-Ultra Meta class so the account immediately gets the quest to farm it!
+                // Unfilled slot ALWAYS assigns the farmable F2P Meta Anchor (never a Calendar class!)
                 chosenClass = strictMetaClasses
                     ? NormalizeUltraClassName(baseRole.DefaultClass)
                     : (spec.RoleFallbacks[i]
                         .Select(NormalizeUltraClassName)
-                        .FirstOrDefault(c => !usedClasses.Contains(c))
+                        .FirstOrDefault(c => !usedFamilies.Contains(CanonicalUltraClassFamily(c)))
                         ?? NormalizeUltraClassName(baseRole.DefaultClass));
-                usedClasses.Add(chosenClass);
+                usedFamilies.Add(CanonicalUltraClassFamily(chosenClass));
             }
             else
             {
@@ -800,9 +974,55 @@ public static partial class ArmyLiveIpcHelper
             }
         }
 
-        WriteUltraCfg(spec, assignments);
+        if (writeCfg)
+            WriteUltraCfg(spec, assignments);
         string scriptFull = Path.Combine(ClientFileSources.SkuaScriptsDIR, spec.ScriptPath);
         return (selectedSquad, assignments, scriptFull, missingJobs);
+    }
+
+    public static (List<ArmyMemberTelemetry> Wave2Squad, List<ArmyRoleAssignment> Wave2Assignments, string OptionsStorage, string ScriptFullPath, List<(ArmyMemberTelemetry Member, string ClassName, string FarmFullPath)> MissingHeroJobs)?
+        BuildWave2UltraPlan(
+            string presetId,
+            List<ArmyMemberTelemetry> allMembers,
+            List<ArmyMemberTelemetry> wave1Squad,
+            List<AccountVaultSnapshot> snapshots,
+            string? preferredLeaderUsername = null,
+            bool strictMetaClasses = true,
+            IReadOnlyCollection<string>? pinnedUsernames = null)
+    {
+        HashSet<string> wave1Set = wave1Squad
+            .Select(m => m.Username)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        List<ArmyMemberTelemetry> parked = allMembers
+            .Where(m => !wave1Set.Contains(m.Username))
+            .ToList();
+
+        if (parked.Count == 0)
+            return null;
+
+        ManagerUltraPresetSpec spec = UltraPresets.FirstOrDefault(p => string.Equals(p.Id, presetId, StringComparison.OrdinalIgnoreCase))
+            ?? UltraPresets[0];
+
+        // Wave 2 MUST include the parked 5th+ account(s) + core pinned accounts (revus, charisna) + strongest Wave-1 helper
+        List<string> wave2Pinned = parked
+            .Select(m => m.Username)
+            .Concat(pinnedUsernames ?? [])
+            .Where(u => !string.IsNullOrWhiteSpace(u))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Take(4)
+            .ToList();
+
+        var (w2Squad, w2Assignments, w2Script, w2Missing) = PrepareUltraPresetForSquad(
+            presetId,
+            allMembers,
+            snapshots,
+            preferredLeaderUsername,
+            strictMetaClasses,
+            wave2Pinned,
+            writeCfg: false);
+
+        return (w2Squad, w2Assignments, spec.OptionsStorage, w2Script, w2Missing);
     }
 
     private static void WriteUltraCfg(ManagerUltraPresetSpec spec, List<ArmyRoleAssignment> assignments)

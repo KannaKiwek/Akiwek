@@ -290,6 +290,122 @@ public static class UltraF2pTactician
             : trimmed;
     }
 
+    public static string CanonicalClassFamily(string? cls)
+    {
+        string norm = NormalizeClassName(cls).ToLowerInvariant();
+        return norm switch
+        {
+            "chrono shadowhunter" or "chrono shadowslayer" => "chrono_shadowhunter",
+            "quantum chronomancer" or "continuum chronomancer" => "quantum_chronomancer",
+            "obsidian paladin chronomancer" or "paladin chronomancer" => "paladin_chronomancer",
+            "interstellar knight" or "infinity knight" => "infinity_knight",
+            "shadowweaver of time" or "shadowstalker of time" or "shadowwalker of time" => "swot",
+            "phantom chronomancer" or "phantasm chronomancer" => "phantom_chronomancer",
+            "stonecrusher" or "infinity titan" => "stonecrusher",
+            _ => norm
+        };
+    }
+
+    public static List<string> ParsePinnedUsernames(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw))
+            return [];
+        return raw
+            .Split([',', ';', '\r', '\n'], StringSplitOptions.RemoveEmptyEntries)
+            .Select(s => s.Trim())
+            .Where(s => !string.IsNullOrWhiteSpace(s))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+    }
+
+    private static readonly Dictionary<string, string[][]> HybridStrictSlotOptions = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["ultra_dailies_f2p"] =
+        [
+            ["Obsidian Paladin Chronomancer", "Paladin Chronomancer", "ArchPaladin"],
+            ["Lord of Order"],
+            ["Quantum Chronomancer", "Continuum Chronomancer", "StoneCrusher"],
+            ["Chrono ShadowHunter", "Chrono ShadowSlayer", "Interstellar Knight", "Infinity Knight", "ShadowWeaver of Time", "ShadowStalker of Time", "ShadowWalker of Time", "King's Echo"]
+        ],
+        ["ultra_ezrajal"] =
+        [
+            ["Quantum Chronomancer", "Continuum Chronomancer", "Verus DoomKnight"],
+            ["Lord of Order"],
+            ["Obsidian Paladin Chronomancer", "Paladin Chronomancer", "StoneCrusher"],
+            ["Chrono ShadowHunter", "Chrono ShadowSlayer", "Interstellar Knight", "Infinity Knight", "ShadowWeaver of Time", "ShadowStalker of Time", "ShadowWalker of Time", "King's Echo"]
+        ],
+        ["ultra_warden"] =
+        [
+            ["Quantum Chronomancer", "Continuum Chronomancer", "Verus DoomKnight"],
+            ["Obsidian Paladin Chronomancer", "Paladin Chronomancer", "ArchPaladin"],
+            ["Lord of Order"],
+            ["Chrono ShadowHunter", "Chrono ShadowSlayer", "Interstellar Knight", "Infinity Knight", "ShadowWeaver of Time", "ShadowStalker of Time", "ShadowWalker of Time", "King's Echo"]
+        ],
+        ["ultra_engineer"] =
+        [
+            ["Quantum Chronomancer", "Continuum Chronomancer", "Verus DoomKnight"],
+            ["Lord of Order"],
+            ["Obsidian Paladin Chronomancer", "Paladin Chronomancer", "StoneCrusher"],
+            ["Chrono ShadowHunter", "Chrono ShadowSlayer", "Interstellar Knight", "Infinity Knight", "ShadowWeaver of Time", "ShadowStalker of Time", "ShadowWalker of Time", "King's Echo"]
+        ],
+        ["ultra_tyndarius"] =
+        [
+            ["Obsidian Paladin Chronomancer", "Paladin Chronomancer", "ArchPaladin"],
+            ["Quantum Chronomancer", "Continuum Chronomancer", "Verus DoomKnight"],
+            ["Lord of Order"],
+            ["Chrono ShadowHunter", "Chrono ShadowSlayer", "Interstellar Knight", "Infinity Knight", "ShadowWeaver of Time", "ShadowStalker of Time", "ShadowWalker of Time", "King's Echo"]
+        ],
+        ["ultra_speaker"] =
+        [
+            ["Lord of Order"],
+            ["StoneCrusher"],
+            ["ArchPaladin"],
+            ["Quantum Chronomancer", "Continuum Chronomancer", "Chrono ShadowHunter", "Chrono ShadowSlayer", "Verus DoomKnight"]
+        ],
+        ["champion_drakath"] =
+        [
+            ["ArchPaladin"],
+            ["Lord of Order"],
+            ["Quantum Chronomancer", "Continuum Chronomancer", "StoneCrusher"],
+            ["Chrono ShadowHunter", "Chrono ShadowSlayer", "Shaman"]
+        ],
+        ["ultra_dage"] =
+        [
+            ["ArchPaladin"],
+            ["Quantum Chronomancer", "Continuum Chronomancer", "StoneCrusher"],
+            ["Verus DoomKnight"],
+            ["Chrono ShadowHunter", "Chrono ShadowSlayer", "Interstellar Knight", "Infinity Knight", "King's Echo"]
+        ],
+        ["ultra_nulgath"] =
+        [
+            ["Lord of Order"],
+            ["Obsidian Paladin Chronomancer", "Paladin Chronomancer", "ArchPaladin"],
+            ["Quantum Chronomancer", "Continuum Chronomancer", "Verus DoomKnight"],
+            ["Chrono ShadowHunter", "Chrono ShadowSlayer", "Interstellar Knight", "Infinity Knight", "ShadowWeaver of Time", "ShadowStalker of Time", "ShadowWalker of Time", "King's Echo"]
+        ],
+        ["ultra_darkon"] =
+        [
+            ["Lord of Order"],
+            ["Quantum Chronomancer", "Continuum Chronomancer", "Verus DoomKnight"],
+            ["Obsidian Paladin Chronomancer", "Paladin Chronomancer", "StoneCrusher"],
+            ["Chrono ShadowHunter", "Chrono ShadowSlayer", "Interstellar Knight", "Infinity Knight", "Phantom Chronomancer", "Phantasm Chronomancer", "King's Echo"]
+        ],
+        ["ultra_drago"] =
+        [
+            ["Obsidian Paladin Chronomancer", "Paladin Chronomancer", "ArchPaladin"],
+            ["Quantum Chronomancer", "Continuum Chronomancer", "Verus DoomKnight"],
+            ["Lord of Order"],
+            ["Chrono ShadowHunter", "Chrono ShadowSlayer", "Interstellar Knight", "Infinity Knight", "King's Echo"]
+        ],
+        ["ultra_gramiel"] =
+        [
+            ["Quantum Chronomancer", "Continuum Chronomancer", "StoneCrusher"],
+            ["Lord of Order"],
+            ["Obsidian Paladin Chronomancer", "Paladin Chronomancer", "ArchPaladin"],
+            ["Chrono ShadowHunter", "Chrono ShadowSlayer", "Interstellar Knight", "Infinity Knight", "ArchFiend"]
+        ]
+    };
+
     public static Dictionary<string, AccountVaultSnapshot> LoadVaultSnapshotsCached(bool forceRefresh = false)
     {
         lock (_vaultCacheLock)
@@ -397,7 +513,8 @@ public static class UltraF2pTactician
         ArmyCompPreset preset,
         List<ArmyMemberTelemetry> playing,
         string? preferredLeaderUsername = null,
-        bool strictMetaClasses = true)
+        bool strictMetaClasses = true,
+        IReadOnlyCollection<string>? pinnedUsernames = null)
     {
         UltraTacticMeta? meta = GetTacticMeta(preset.Id);
         Dictionary<string, AccountVaultSnapshot> snapshots = LoadVaultSnapshotsCached(forceRefresh: true);
@@ -406,21 +523,28 @@ public static class UltraF2pTactician
         int slotCount = meta != null ? Math.Min(4, preset.Roles.Count) : preset.Roles.Count;
 
         // Build ordered candidate classes for each slot (normalized)
-        // In Strict Meta mode, each slot ONLY accepts the authoritative #1 Best-For-Ultra Meta class!
+        // In Hybrid Meta mode, each slot accepts suitable owned Calendar upgrades (ranked best-first) + its authoritative F2P Anchor.
         string[][] slotCandidates = new string[slotCount][];
+        string[] slotF2pAnchors = new string[slotCount];
         for (int i = 0; i < slotCount; i++)
         {
             string primary = meta != null && i < meta.PrimaryMetaClasses.Length && !string.IsNullOrWhiteSpace(meta.PrimaryMetaClasses[i])
                 ? NormalizeClassName(meta.PrimaryMetaClasses[i])
                 : NormalizeClassName(preset.Roles[i].ClassName);
+            slotF2pAnchors[i] = primary;
+
+            string[]? hybrid = meta != null && HybridStrictSlotOptions.TryGetValue(preset.Id, out string[][]? rows) && i < rows.Length
+                ? rows[i]
+                : null;
+
             if (strictMetaClasses && meta != null)
             {
-                slotCandidates[i] = [primary];
+                slotCandidates[i] = hybrid ?? [primary];
             }
             else
             {
                 string[] fb = meta != null && i < meta.RoleFallbacks.Length ? meta.RoleFallbacks[i] : [];
-                slotCandidates[i] = new[] { primary }
+                slotCandidates[i] = (hybrid ?? [primary])
                     .Concat(fb.Select(NormalizeClassName))
                     .Where(c => !string.IsNullOrWhiteSpace(c))
                     .Distinct(StringComparer.OrdinalIgnoreCase)
@@ -451,6 +575,22 @@ public static class UltraF2pTactician
             ownedPerMember[a] = owned;
         }
 
+        HashSet<string> pinnedSet = pinnedUsernames != null && pinnedUsernames.Count > 0
+            ? new HashSet<string>(pinnedUsernames.Where(u => !string.IsNullOrWhiteSpace(u)).Select(u => u.Trim()), StringComparer.OrdinalIgnoreCase)
+            : new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        bool[] isPinned = new bool[pool.Count];
+        int totalPinnedPresent = 0;
+        for (int a = 0; a < pool.Count; a++)
+        {
+            if (pinnedSet.Contains(pool[a].Username))
+            {
+                isPinned[a] = true;
+                totalPinnedPresent++;
+            }
+        }
+        int maxNonPinnedAllowed = Math.Max(0, slotCount - Math.Min(slotCount, totalPinnedPresent));
+
         List<(int AccIdx, string ClassName, int Rank)>[] slotOptions = new List<(int, string, int)>[slotCount];
         for (int s = 0; s < slotCount; s++)
         {
@@ -471,26 +611,29 @@ public static class UltraF2pTactician
         bool enforceUniqueClasses = meta != null;
 
         int bestFilled = -1;
+        int bestPinnedFilled = -1;
         int bestLeaderInc = -1;
         int bestRankSum = int.MaxValue;
         int bestRosterScore = -1;
         Dictionary<int, (int AccIdx, string ChosenClass)> matchedBySlot = new();
 
         bool[] usedAcc = new bool[pool.Count];
-        HashSet<string> usedClasses = new(StringComparer.OrdinalIgnoreCase);
+        HashSet<string> usedFamilies = new(StringComparer.OrdinalIgnoreCase);
         (int AccIdx, string ClassName)?[] current = new (int, string)?[slotCount];
 
-        void Search(int slot, int filled, int rankSum, int leaderInc, int rosterScore)
+        void Search(int slot, int filled, int pinnedFilled, int nonPinnedUsed, int rankSum, int leaderInc, int rosterScore)
         {
             if (slot == slotCount)
             {
                 bool better = filled > bestFilled
-                    || (filled == bestFilled && leaderInc > bestLeaderInc)
-                    || (filled == bestFilled && leaderInc == bestLeaderInc && rankSum < bestRankSum)
-                    || (filled == bestFilled && leaderInc == bestLeaderInc && rankSum == bestRankSum && rosterScore > bestRosterScore);
+                    || (filled == bestFilled && pinnedFilled > bestPinnedFilled)
+                    || (filled == bestFilled && pinnedFilled == bestPinnedFilled && leaderInc > bestLeaderInc)
+                    || (filled == bestFilled && pinnedFilled == bestPinnedFilled && leaderInc == bestLeaderInc && rankSum < bestRankSum)
+                    || (filled == bestFilled && pinnedFilled == bestPinnedFilled && leaderInc == bestLeaderInc && rankSum == bestRankSum && rosterScore > bestRosterScore);
                 if (better)
                 {
                     bestFilled = filled;
+                    bestPinnedFilled = pinnedFilled;
                     bestLeaderInc = leaderInc;
                     bestRankSum = rankSum;
                     bestRosterScore = rosterScore;
@@ -509,39 +652,45 @@ public static class UltraF2pTactician
 
             foreach (var opt in slotOptions[slot])
             {
+                string family = CanonicalClassFamily(opt.ClassName);
                 if (usedAcc[opt.AccIdx])
                     continue;
-                if (enforceUniqueClasses && usedClasses.Contains(opt.ClassName))
+                if (enforceUniqueClasses && usedFamilies.Contains(family))
+                    continue;
+                int nextNonPinned = nonPinnedUsed + (isPinned[opt.AccIdx] ? 0 : 1);
+                if (nextNonPinned > maxNonPinnedAllowed)
                     continue;
 
                 usedAcc[opt.AccIdx] = true;
                 if (enforceUniqueClasses)
-                    usedClasses.Add(opt.ClassName);
+                    usedFamilies.Add(family);
                 current[slot] = (opt.AccIdx, opt.ClassName);
 
+                int addPinned = isPinned[opt.AccIdx] ? 1 : 0;
                 int addLeader = hasPrefLeader && string.Equals(pool[opt.AccIdx].Username, prefLeader, StringComparison.OrdinalIgnoreCase) ? 1 : 0;
                 int addRoster = pool[opt.AccIdx].Level + (ownedPerMember[opt.AccIdx].Count * 10);
-                Search(slot + 1, filled + 1, rankSum + opt.Rank, leaderInc + addLeader, rosterScore + addRoster);
+                Search(slot + 1, filled + 1, pinnedFilled + addPinned, nextNonPinned, rankSum + opt.Rank, leaderInc + addLeader, rosterScore + addRoster);
 
                 current[slot] = null;
                 if (enforceUniqueClasses)
-                    usedClasses.Remove(opt.ClassName);
+                    usedFamilies.Remove(family);
                 usedAcc[opt.AccIdx] = false;
             }
 
-            Search(slot + 1, filled, rankSum, leaderInc, rosterScore);
+            Search(slot + 1, filled, pinnedFilled, nonPinnedUsed, rankSum, leaderInc, rosterScore);
         }
 
-        Search(0, 0, 0, 0, 0);
+        Search(0, 0, 0, 0, 0, 0, 0);
 
         HashSet<int> usedAccIndices = matchedBySlot.Values.Select(v => v.AccIdx).ToHashSet();
-        HashSet<string> finalUsedClasses = matchedBySlot.Values
-            .Select(v => NormalizeClassName(v.ChosenClass))
+        HashSet<string> finalUsedFamilies = matchedBySlot.Values
+            .Select(v => CanonicalClassFamily(v.ChosenClass))
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
         List<int> leftoverIndices = Enumerable.Range(0, pool.Count)
             .Where(i => !usedAccIndices.Contains(i))
-            .OrderByDescending(i => hasPrefLeader && string.Equals(pool[i].Username, prefLeader, StringComparison.OrdinalIgnoreCase) ? 1 : 0)
+            .OrderByDescending(i => isPinned[i] ? 1 : 0)
+            .ThenByDescending(i => hasPrefLeader && string.Equals(pool[i].Username, prefLeader, StringComparison.OrdinalIgnoreCase) ? 1 : 0)
             .ThenByDescending(i => ownedPerMember[i].Count)
             .ThenByDescending(i => pool[i].Level)
             .ToList();
@@ -554,7 +703,7 @@ public static class UltraF2pTactician
         {
             ArmyRoleAssignment baseRole = preset.Roles[i];
             string assignedUser = baseRole.AccountUsername;
-            string assignedClass = NormalizeClassName(baseRole.ClassName);
+            string assignedClass = slotF2pAnchors[i];
 
             if (matchedBySlot.TryGetValue(i, out var match))
             {
@@ -567,10 +716,13 @@ public static class UltraF2pTactician
                 int fallbackIdx = leftoverIndices[leftIdx++];
                 ArmyMemberTelemetry fallbackMember = pool[fallbackIdx];
                 assignedUser = fallbackMember.Username;
-                assignedClass = enforceUniqueClasses
-                    ? (slotCandidates[i].FirstOrDefault(c => !finalUsedClasses.Contains(c)) ?? NormalizeClassName(baseRole.ClassName))
-                    : NormalizeClassName(baseRole.ClassName);
-                finalUsedClasses.Add(assignedClass);
+                // Unfilled slot ALWAYS assigns the farmable F2P Meta Anchor (never a Calendar class!)
+                assignedClass = strictMetaClasses || !enforceUniqueClasses
+                    ? slotF2pAnchors[i]
+                    : ((meta != null && i < meta.RoleFallbacks.Length ? meta.RoleFallbacks[i] : [])
+                        .Select(NormalizeClassName)
+                        .FirstOrDefault(c => !finalUsedFamilies.Contains(CanonicalClassFamily(c))) ?? slotF2pAnchors[i]);
+                finalUsedFamilies.Add(CanonicalClassFamily(assignedClass));
 
                 if (ownedPerMember[fallbackIdx].Contains(assignedClass))
                     ready++;
@@ -594,6 +746,42 @@ public static class UltraF2pTactician
         }
 
         return (result, ready, missing);
+    }
+
+    public static (List<ArmyRoleAssignment> Wave2Assignments, string OptionsStorage)? BuildWave2F2pSquad(
+        ArmyCompPreset preset,
+        List<ArmyMemberTelemetry> playing,
+        List<ArmyRoleAssignment> wave1Assignments,
+        string? preferredLeaderUsername = null,
+        bool strictMetaClasses = true,
+        IReadOnlyCollection<string>? pinnedUsernames = null)
+    {
+        UltraTacticMeta? meta = GetTacticMeta(preset.Id);
+        if (meta == null)
+            return null;
+
+        HashSet<string> wave1Users = wave1Assignments
+            .Select(r => r.AccountUsername)
+            .Where(u => !string.IsNullOrWhiteSpace(u))
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        List<ArmyMemberTelemetry> parked = playing
+            .Where(m => !wave1Users.Contains(m.Username))
+            .ToList();
+
+        if (parked.Count == 0)
+            return null;
+
+        List<string> wave2Pinned = parked
+            .Select(m => m.Username)
+            .Concat(pinnedUsernames ?? [])
+            .Where(u => !string.IsNullOrWhiteSpace(u))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Take(4)
+            .ToList();
+
+        var (w2Roles, _, _) = AutoAssignF2pSquad(preset, playing, preferredLeaderUsername, strictMetaClasses, wave2Pinned);
+        return (w2Roles, meta.OptionsStorage);
     }
 
     public static string? WriteUltraV2Config(string presetId, List<ArmyRoleAssignment> assignments, int armySize)
