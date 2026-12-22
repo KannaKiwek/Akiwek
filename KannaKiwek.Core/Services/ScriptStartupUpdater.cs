@@ -1,6 +1,7 @@
 using Skua.Core.Interfaces;
 using Skua.Core.Models.GitHub;
 using System;
+using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 
@@ -14,9 +15,15 @@ public static class ScriptStartupUpdater
     /// <param name="reportSuccess">Also tell the user how many scripts were downloaded when all of them succeed (the game client does, the Manager stays quiet, as in Skua).</param>
     public static async Task DownloadMissingAndOutdatedAsync(IGetScriptsService scripts, IDialogService dialogService, bool reportSuccess = false)
     {
-        Func<ScriptInfo, bool> needsDownload = s => !s.Downloaded || s.Outdated;
+        Func<ScriptInfo, bool> needsDownload = s => (!s.Downloaded || s.Outdated) && !GetScriptsService.IsKannaKiwekPatchedUltraFile(s);
         int expected = scripts.Scripts.Count(needsDownload);
         int downloaded = await scripts.DownloadAllWhereAsync(needsDownload);
+
+        // Ensure custom Calendar Ultra patches remain applied even if a script folder was refreshed externally.
+        GetScriptsService.ApplyKannaKiwekUltraPatchIfNeeded(
+            Path.Combine(Skua.Core.Models.ClientFileSources.SkuaScriptsDIR, "Ultrasv3", "DependenciesUltras", "CoreEnginev3.cs"));
+        GetScriptsService.ApplyKannaKiwekUltraPatchIfNeeded(
+            Path.Combine(Skua.Core.Models.ClientFileSources.SkuaScriptsDIR, "Ultrasv3", "DependenciesUltras", "UltraEnhancements.cs"));
 
         if (downloaded < expected)
         {

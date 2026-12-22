@@ -384,8 +384,87 @@ public partial class GetScriptsService : ObservableObject, IGetScriptsService
             try { File.Delete(temporaryFile); } catch { }
         }
 
+        // Preserve KannaKiwek Calendar Ultra rotations & Forge presets after upstream script updates.
+        ApplyKannaKiwekUltraPatchIfNeeded(info.LocalFile);
+
         info.CachedDownloaded = true;
-        info.CachedLocalSize = scriptBytes.Length;
+        info.CachedLocalSize = File.Exists(info.LocalFile) ? (int)new FileInfo(info.LocalFile).Length : scriptBytes.Length;
+    }
+
+    public static void ApplyKannaKiwekUltraPatchIfNeeded(string localFile)
+    {
+        if (string.IsNullOrWhiteSpace(localFile) || !File.Exists(localFile))
+            return;
+
+        string norm = localFile.Replace('/', '\\');
+        try
+        {
+            if (norm.EndsWith(@"\Ultrasv3\DependenciesUltras\CoreEnginev3.cs", StringComparison.OrdinalIgnoreCase))
+            {
+                string content = File.ReadAllText(localFile);
+                if (content.Contains("void InterstellarKnightClass()", StringComparison.Ordinal))
+                    return;
+
+                bool changed = false;
+                string switchTarget = "            case \"legion paladin\":\n            case \"obsidian paladin chronomancer\":\n                ObsidianPaladinChronomancerClass();\n                break;\n            case \"chrono shadowslayer\":\n            case \"chrono shadowhunter\":\n                ChronoShadowSlayerClass();\n                break;\n            case \"Phantom Chronmancer\":\n            case \"Phantasm Chronmancer\":\n                PhantomPhantasmChronomancer();\n                break;";
+                string switchReplacement = "            case \"legion paladin\":\n            case \"paladin chronomancer\":\n            case \"obsidian paladin chronomancer\":\n                ObsidianPaladinChronomancerClass();\n                break;\n            case \"chrono shadowslayer\":\n            case \"chrono shadowhunter\":\n                ChronoShadowSlayerClass();\n                break;\n            case \"phantom chronomancer\":\n            case \"phantasm chronomancer\":\n            case \"Phantom Chronmancer\":\n            case \"Phantasm Chronmancer\":\n                PhantomPhantasmChronomancer();\n                break;\n            case \"interstellar knight\":\n            case \"infinity knight\":\n                InterstellarKnightClass();\n                break;";
+
+                string nl = content.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
+                string sT = switchTarget.Replace("\n", nl);
+                string sR = switchReplacement.Replace("\n", nl);
+                if (content.Contains(sT, StringComparison.Ordinal))
+                {
+                    content = content.Replace(sT, sR, StringComparison.Ordinal);
+                    changed = true;
+                }
+
+                string methodTarget = "    void ChronoDataKnightClass()\n    {\n        if (Stacks(\"Temporal Rift\", 4, true))\n            if (Cast(4))\n                return;\n        if (Cast(1))\n            return;\n        if (Cast(2))\n            return;\n        if (Cast(3))\n            return;\n    }";
+                string methodReplacement = methodTarget + "\n\n    void InterstellarKnightClass()\n    {\n        if (IsHealthLow(60))\n            if (Cast(3))\n                return;\n        if (Stacks(\"Temporal Rift\", 4, true))\n            if (Cast(4))\n                return;\n        if (Cast(1))\n            return;\n        if (Cast(2))\n            return;\n        if (Cast(3))\n            return;\n        if (Cast(4))\n            return;\n    }";
+                string mT = methodTarget.Replace("\n", nl);
+                string mR = methodReplacement.Replace("\n", nl);
+                if (content.Contains(mT, StringComparison.Ordinal))
+                {
+                    content = content.Replace(mT, mR, StringComparison.Ordinal);
+                    changed = true;
+                }
+
+                if (changed)
+                    File.WriteAllText(localFile, content);
+            }
+            else if (norm.EndsWith(@"\Ultrasv3\DependenciesUltras\UltraEnhancements.cs", StringComparison.OrdinalIgnoreCase))
+            {
+                string content = File.ReadAllText(localFile);
+                if (content.Contains("Calendar / Chrono Ultra Classes", StringComparison.Ordinal))
+                    return;
+
+                string nl = content.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
+                string target = "            case \"Chaos Avenger\":\n                Adv.EnhanceEquipped(\n                    type: EnhancementType.Lucky,\n                    hSpecial: HelmSpecial.Anima,\n                    wSpecial: WeaponSpecial.Dauntless,\n                    cSpecial: CapeSpecial.Vainglory\n                );\n                break;";
+                string replacement = target + "\n\n            // ── Calendar / Chrono Ultra Classes ──────────────────────────────\n\n            case \"Chrono ShadowHunter\":\n            case \"Chrono ShadowSlayer\":\n                Adv.EnhanceEquipped(\n                    type: EnhancementType.Lucky,\n                    hSpecial: HelmSpecial.Forge,\n                    wSpecial: WeaponSpecial.Valiance,\n                    cSpecial: CapeSpecial.Vainglory\n                );\n                break;\n\n            case \"Quantum Chronomancer\":\n            case \"Continuum Chronomancer\":\n                Adv.EnhanceEquipped(\n                    type: EnhancementType.Lucky,\n                    hSpecial: HelmSpecial.Forge,\n                    wSpecial: WeaponSpecial.Valiance,\n                    cSpecial: CapeSpecial.Lament\n                );\n                break;\n\n            case \"Obsidian Paladin Chronomancer\":\n            case \"Paladin Chronomancer\":\n                Adv.EnhanceEquipped(\n                    type: EnhancementType.Fighter,\n                    hSpecial: HelmSpecial.Forge,\n                    wSpecial: WeaponSpecial.Valiance,\n                    cSpecial: CapeSpecial.Absolution\n                );\n                break;\n\n            case \"Interstellar Knight\":\n            case \"Infinity Knight\":\n                Adv.EnhanceEquipped(\n                    type: EnhancementType.Wizard,\n                    hSpecial: HelmSpecial.Forge,\n                    wSpecial: Adv.uElysium() ? WeaponSpecial.Elysium : WeaponSpecial.Valiance,\n                    cSpecial: CapeSpecial.Vainglory\n                );\n                break;\n\n            case \"ShadowWeaver of Time\":\n            case \"ShadowStalker of Time\":\n            case \"ShadowWalker of Time\":\n                Adv.EnhanceEquipped(\n                    type: EnhancementType.Lucky,\n                    hSpecial: HelmSpecial.Vim,\n                    wSpecial: WeaponSpecial.Valiance,\n                    cSpecial: CapeSpecial.Vainglory\n                );\n                break;\n\n            case \"Phantom Chronomancer\":\n            case \"Phantasm Chronomancer\":\n                Adv.EnhanceEquipped(\n                    type: EnhancementType.Wizard,\n                    hSpecial: HelmSpecial.Examen,\n                    wSpecial: Adv.uElysium() ? WeaponSpecial.Elysium : WeaponSpecial.Valiance,\n                    cSpecial: CapeSpecial.Lament\n                );\n                break;";
+
+                string t = target.Replace("\n", nl);
+                string r = replacement.Replace("\n", nl);
+                if (content.Contains(t, StringComparison.Ordinal))
+                    File.WriteAllText(localFile, content.Replace(t, r, StringComparison.Ordinal));
+            }
+        }
+        catch { }
+    }
+
+    public static bool IsKannaKiwekPatchedUltraFile(ScriptInfo info)
+    {
+        if (info?.LocalFile == null || !File.Exists(info.LocalFile))
+            return false;
+
+        string norm = info.LocalFile.Replace('/', '\\');
+        try
+        {
+            if (norm.EndsWith(@"\Ultrasv3\DependenciesUltras\CoreEnginev3.cs", StringComparison.OrdinalIgnoreCase))
+                return File.ReadAllText(info.LocalFile).Contains("void InterstellarKnightClass()", StringComparison.Ordinal);
+            if (norm.EndsWith(@"\Ultrasv3\DependenciesUltras\UltraEnhancements.cs", StringComparison.OrdinalIgnoreCase))
+                return File.ReadAllText(info.LocalFile).Contains("Calendar / Chrono Ultra Classes", StringComparison.Ordinal);
+        }
+        catch { }
+        return false;
     }
 
     public async Task<int> DownloadAllWhereAsync(
